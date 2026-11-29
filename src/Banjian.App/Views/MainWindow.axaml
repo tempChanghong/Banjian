@@ -1,0 +1,933 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Banjian.Views.MainWindow"
+        x:CompileBindings="False"
+        Title="班笺"
+        Width="1500"
+        Height="900"
+        MinWidth="820"
+        MinHeight="540"
+        WindowDecorations="BorderOnly"
+        WindowStartupLocation="CenterScreen"
+        Background="#171918"
+        Foreground="#EEF0EC"
+        FontFamily="Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC, Segoe UI, sans-serif">
+
+    <Window.Styles>
+        <!-- Window Chrome Buttons -->
+        <Style Selector="Button.chrome-btn">
+            <Setter Property="Width" Value="48" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="MinWidth" Value="44" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#C2C8C1" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.chrome-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#272B27" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+        </Style>
+        <Style Selector="Button.chrome-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#313631" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+        </Style>
+
+        <Style Selector="Button.chrome-close">
+            <Setter Property="Width" Value="50" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="MinWidth" Value="44" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#C2C8C1" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.chrome-close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#B94335" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+        <Style Selector="Button.chrome-close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#9B3529" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+        </Style>
+
+        <!-- Primary Amber CTA -->
+        <Style Selector="Button.primary-btn">
+            <Setter Property="MinHeight" Value="46" />
+            <Setter Property="MinWidth" Value="116" />
+            <Setter Property="Padding" Value="22,10" />
+            <Setter Property="Background" Value="#F2B56B" />
+            <Setter Property="Foreground" Value="#171918" />
+            <Setter Property="BorderBrush" Value="#F2B56B" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.primary-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#F6C585" />
+            <Setter Property="BorderBrush" Value="#F6C585" />
+            <Setter Property="Foreground" Value="#171918" />
+        </Style>
+        <Style Selector="Button.primary-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#DF9E52" />
+            <Setter Property="BorderBrush" Value="#DF9E52" />
+            <Setter Property="Foreground" Value="#171918" />
+        </Style>
+        <Style Selector="Button.primary-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#343834" />
+            <Setter Property="BorderBrush" Value="#343834" />
+            <Setter Property="Foreground" Value="#7A8279" />
+        </Style>
+
+        <!-- Secondary Action Button -->
+        <Style Selector="Button.secondary-btn">
+            <Setter Property="MinHeight" Value="46" />
+            <Setter Property="MinWidth" Value="96" />
+            <Setter Property="Padding" Value="18,10" />
+            <Setter Property="Background" Value="#252925" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+            <Setter Property="BorderBrush" Value="#3D443D" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.secondary-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#2F352F" />
+            <Setter Property="BorderBrush" Value="#525B52" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+        </Style>
+        <Style Selector="Button.secondary-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#202420" />
+            <Setter Property="BorderBrush" Value="#3D443D" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+        </Style>
+        <Style Selector="Button.secondary-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1E211E" />
+            <Setter Property="BorderBrush" Value="#2B302B" />
+            <Setter Property="Foreground" Value="#6F776E" />
+        </Style>
+
+        <!-- Amber Outline Action (Verify Receipt) -->
+        <Style Selector="Button.amber-outline-btn">
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="MinWidth" Value="108" />
+            <Setter Property="Padding" Value="16,8" />
+            <Setter Property="Background" Value="#2B241B" />
+            <Setter Property="Foreground" Value="#F2B56B" />
+            <Setter Property="BorderBrush" Value="#7A5A32" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.amber-outline-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#382E21" />
+            <Setter Property="BorderBrush" Value="#F2B56B" />
+            <Setter Property="Foreground" Value="#F6C585" />
+        </Style>
+        <Style Selector="Button.amber-outline-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#241E16" />
+            <Setter Property="BorderBrush" Value="#C88D48" />
+            <Setter Property="Foreground" Value="#F2B56B" />
+        </Style>
+
+        <!-- Homework Card Button -->
+        <Style Selector="Button.card-btn">
+            <Setter Property="Background" Value="#202320" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+            <Setter Property="BorderBrush" Value="#2E332E" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.card-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#252925" />
+            <Setter Property="BorderBrush" Value="#464E46" />
+        </Style>
+        <Style Selector="Button.card-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1D201D" />
+            <Setter Property="BorderBrush" Value="#F2B56B" />
+        </Style>
+
+        <!-- Featured Spotlight Card Button -->
+        <Style Selector="Button.featured-btn">
+            <Setter Property="Background" Value="#232722" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+            <Setter Property="BorderBrush" Value="#4E4230" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.featured-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#282D27" />
+            <Setter Property="BorderBrush" Value="#F2B56B" />
+        </Style>
+        <Style Selector="Button.featured-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1F231E" />
+            <Setter Property="BorderBrush" Value="#DF9E52" />
+        </Style>
+
+        <!-- Subject Switcher Tab -->
+        <Style Selector="Button.subject-tab">
+            <Setter Property="MinHeight" Value="52" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="#202320" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+            <Setter Property="BorderBrush" Value="#303630" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.subject-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#282C28" />
+            <Setter Property="BorderBrush" Value="#4C554C" />
+        </Style>
+        <Style Selector="Button.subject-tab:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#1E211E" />
+            <Setter Property="BorderBrush" Value="#F2B56B" />
+        </Style>
+
+        <!-- Podium Multiline Editor -->
+        <Style Selector="TextBox.editor-box">
+            <Setter Property="Background" Value="#171918" />
+            <Setter Property="Foreground" Value="#EEF0EC" />
+            <Setter Property="CaretBrush" Value="#F2B56B" />
+            <Setter Property="SelectionBrush" Value="#5C4529" />
+            <Setter Property="BorderBrush" Value="#373D37" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="FontSize" Value="18" />
+        </Style>
+        <Style Selector="TextBox.editor-box:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="#191C1A" />
+            <Setter Property="BorderBrush" Value="#4D564D" />
+        </Style>
+        <Style Selector="TextBox.editor-box:focus /template/ Border#PART_BorderElement">
+            <Setter Property="Background" Value="#161817" />
+            <Setter Property="BorderBrush" Value="#F2B56B" />
+            <Setter Property="BorderThickness" Value="1.5" />
+        </Style>
+        <Style Selector="TextBlock.receipt-status">
+            <Setter Property="Foreground" Value="#A9C0B1" />
+        </Style>
+        <Style Selector="TextBlock.receipt-status.pending">
+            <Setter Property="Foreground" Value="#F2B56B" />
+        </Style>
+    </Window.Styles>
+
+    <!-- Root Frame: 1px outer border so borderless window stays crisp against dark desktops -->
+    <Border BorderBrush="#2D322D" BorderThickness="1" Background="#171918">
+        <Grid RowDefinitions="44,*">
+
+            <!-- ROW 0: Custom Title Bar (always unobstructed, never covered by detail or entry) -->
+            <Border Grid.Row="0"
+                    Background="#141615"
+                    BorderBrush="#262A26"
+                    BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,Auto">
+                    <!-- Draggable Region -->
+                    <Border Grid.Column="0"
+                            Background="Transparent"
+                            PointerPressed="TitleBarPressed"
+                            Padding="20,0,12,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                            <Border Width="8" Height="8" CornerRadius="2" Background="#F2B56B" VerticalAlignment="Center" />
+                            <TextBlock Text="班笺"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="#EEF0EC"
+                                       VerticalAlignment="Center" />
+                            <Border Width="1"
+                                    Height="14"
+                                    Background="#323832"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding SyncLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            <TextBlock Text="{Binding SyncLabel}"
+                                       FontSize="13"
+                                       Foreground="#9DA59C"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Window Control Buttons (>= 44x44 DIP) -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="WindowMinimize"
+                                AutomationProperties.AutomationId="WindowMinimize"
+                                AutomationProperties.Name="最小化"
+                                Classes="chrome-btn"
+                                Click="MinimizeClicked"
+                                ToolTip.Tip="最小化">
+                            <Path Data="M0,5 H11"
+                                  Stroke="{Binding $parent[Button].Foreground}"
+                                  StrokeThickness="1.4"
+                                  Width="11"
+                                  Height="10"
+                                  Stretch="None" />
+                        </Button>
+                        <Button x:Name="WindowMaximize"
+                                AutomationProperties.AutomationId="WindowMaximize"
+                                AutomationProperties.Name="最大化或还原"
+                                Classes="chrome-btn"
+                                Click="ToggleMaximizeClicked"
+                                ToolTip.Tip="最大化 / 还原">
+                            <Path x:Name="MaximizeIcon" Data="M0.7,0.7 H10.3 V10.3 H0.7 Z"
+                                  Stroke="{Binding $parent[Button].Foreground}"
+                                  StrokeThickness="1.3"
+                                  Width="11"
+                                  Height="11"
+                                  Stretch="None" />
+                        </Button>
+                        <Button x:Name="WindowClose"
+                                AutomationProperties.AutomationId="WindowClose"
+                                AutomationProperties.Name="关闭"
+                                Classes="chrome-close"
+                                Click="CloseClicked"
+                                ToolTip.Tip="关闭">
+                            <Path Data="M1,1 L10,10 M10,1 L1,10"
+                                  Stroke="{Binding $parent[Button].Foreground}"
+                                  StrokeThickness="1.4"
+                                  Width="11"
+                                  Height="11"
+                                  Stretch="None" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ROW 1: Main Workspace (Split Board + Entry, plus in-window Detail overlay) -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="{Binding BoardWidth}" />
+                    <ColumnDefinition Width="{Binding EntryWidth}" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT COLUMN: Public Classroom Board -->
+                <Grid x:Name="BoardSurface"
+                      AutomationProperties.AutomationId="BoardSurface"
+                      Grid.Column="0"
+                      IsVisible="{Binding ShowBoard}"
+                      RowDefinitions="Auto,*">
+
+                    <!-- Board Header: Prominent Class Name, Date, and Fast Entry Trigger -->
+                    <Border Grid.Row="0"
+                            Padding="28,16,28,13"
+                            BorderBrush="#252925"
+                            BorderThickness="0,0,0,1"
+                            Background="#171918">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0"
+                                        VerticalAlignment="Center"
+                                        Spacing="4"
+                                        Margin="0,0,16,0">
+                                <TextBlock Text="{Binding ClassName}"
+                                           FontSize="30"
+                                           FontWeight="Bold"
+                                           Foreground="#EEF0EC"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BoardDateText}"
+                                           FontSize="18"
+                                           FontWeight="Medium"
+                                           Foreground="#F2B56B"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <Button x:Name="FullScreenToggle" Classes="secondary-btn" Click="BoardFullScreenClicked"
+                                        Content="全屏" ToolTip.Tip="F11 切换全屏" />
+                                <Button x:Name="OpenEntry"
+                                        AutomationProperties.AutomationId="OpenEntry"
+                                        Classes="primary-btn"
+                                        Command="{Binding OpenEntryCommand}"
+                                        Content="{Binding EntryActionLabel}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Scrollable Board Body: Notice + Featured Card + 2-3 Column Subject Grid -->
+                    <ScrollViewer Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="28,16,28,22">
+                        <StackPanel Spacing="14">
+
+                            <!-- Structured Long Notice Band -->
+                            <Border IsVisible="{Binding HasNotice}"
+                                    Background="#1D201D"
+                                    BorderBrush="#363B35"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    ClipToBounds="True">
+                                <Grid ColumnDefinitions="5,*">
+                                    <Border Grid.Column="0" Background="#F2B56B" />
+                                    <StackPanel Grid.Column="1" Margin="20,12,22,12" Spacing="5">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding NoticeTitle}"
+                                                       FontSize="20"
+                                                       FontWeight="Bold"
+                                                       Foreground="#F2B56B"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,0,16,0" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding NoticeMeta}"
+                                                       FontSize="15"
+                                                       Foreground="#B2BAB1"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding NoticeBody}"
+                                                   FontSize="18"
+                                                   LineHeight="29"
+                                                   Foreground="#EEF0EC"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Optional Double-Width Featured Spotlight Card -->
+                            <Button Classes="featured-btn"
+                                    IsVisible="{Binding HasFeatured}"
+                                    Command="{Binding OpenDetailCommand}"
+                                    CommandParameter="{Binding Featured}">
+                                <Grid ColumnDefinitions="6,*">
+                                    <Border Grid.Column="0"
+                                            Background="{Binding Featured.Accent}"
+                                            CornerRadius="10,0,0,10" />
+                                    <StackPanel Grid.Column="1" Margin="22,12,24,13" Spacing="6">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                                                <TextBlock Text="{Binding Featured.Subject}"
+                                                           FontSize="17"
+                                                           FontWeight="Bold"
+                                                           Foreground="#F2B56B" />
+                                                <TextBlock Text="重点"
+                                                           FontSize="14"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#C2C8C1"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding Featured.Deadline}"
+                                                       IsVisible="{Binding Featured.HasDeadline}"
+                                                       FontSize="16"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#F2B56B"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <TextBlock Text="{Binding Featured.Title}"
+                                                   FontSize="24"
+                                                   FontWeight="Bold"
+                                                   Foreground="#EEF0EC"
+                                                   TextWrapping="Wrap" />
+
+                                        <TextBlock Text="{Binding Featured.Body}"
+                                                   FontSize="19"
+                                                   LineHeight="26"
+                                                   Foreground="#E6EAE4"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <!-- 2-3 Column Subject Cards Grid -->
+                            <ItemsControl ItemsSource="{Binding BoardCards}" Margin="-7">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="{Binding $parent[Window].DataContext.BoardColumns}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Classes="card-btn"
+                                                Margin="7"
+                                                Command="{Binding $parent[Window].DataContext.OpenDetailCommand}"
+                                                CommandParameter="{Binding}">
+                                            <Grid ColumnDefinitions="5,*">
+                                                <Border Grid.Column="0"
+                                                        Background="{Binding Accent}"
+                                                        CornerRadius="10,0,0,10" />
+                                                <Grid Grid.Column="1"
+                                                      RowDefinitions="Auto,Auto,*,Auto"
+                                                      Margin="18,13,18,13">
+                                                    <!-- Subject Row -->
+                                                    <TextBlock Grid.Row="0"
+                                                               Text="{Binding Subject}"
+                                                               FontSize="16"
+                                                               FontWeight="Bold"
+                                                               Foreground="#C2C8C1"
+                                                               Margin="0,0,0,6" />
+
+                                                    <!-- Assignment Title -->
+                                                    <TextBlock Grid.Row="1"
+                                                               Text="{Binding Title}"
+                                                               FontSize="21"
+                                                               FontWeight="Bold"
+                                                               Foreground="#EEF0EC"
+                                                               TextWrapping="Wrap"
+                                                               Margin="0,0,0,7" />
+
+                                                    <!-- Assignment Body (Large Back-Row Readable Text) -->
+                                                    <TextBlock Grid.Row="2"
+                                                               Text="{Binding Body}"
+                                                               FontSize="18"
+                                                               LineHeight="28"
+                                                               Foreground="#E4E8E2"
+                                                               TextWrapping="Wrap" />
+
+                                                    <!-- Deadline Footer -->
+                                                    <Border Grid.Row="3"
+                                                            IsVisible="{Binding HasDeadline}"
+                                                            Margin="0,9,0,0"
+                                                            Padding="0,7,0,0"
+                                                            BorderBrush="#2D322D"
+                                                            BorderThickness="0,1,0,0">
+                                                        <TextBlock Text="{Binding Deadline}"
+                                                                   FontSize="15"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#F2B56B"
+                                                                   TextWrapping="Wrap" />
+                                                    </Border>
+                                                </Grid>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- RIGHT COLUMN (or Full Width on Narrow/Touch): Podium Fast Entry -->
+                <Border x:Name="EntrySurface"
+                        AutomationProperties.AutomationId="EntrySurface"
+                        Grid.Column="1"
+                        IsVisible="{Binding EntryOpen}"
+                        Padding="{Binding KeyboardPadding}"
+                        Background="#1C1F1D"
+                        BorderBrush="#2E332E"
+                        BorderThickness="1,0,0,0">
+                    <Grid RowDefinitions="Auto,Auto,*">
+
+                        <!-- Entry Header -->
+                        <Border Grid.Row="0"
+                                Padding="22,16,20,14"
+                                Background="#191C1A"
+                                BorderBrush="#2A2F2A"
+                                BorderThickness="0,0,0,1">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding ScopeLabel}"
+                                               FontSize="20"
+                                               FontWeight="Bold"
+                                               Foreground="#EEF0EC"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding TargetLabel}"
+                                               FontSize="14"
+                                               Foreground="#B5BCB4"
+                                               TextWrapping="Wrap"
+                                               IsVisible="{Binding Editing}" />
+                                </StackPanel>
+
+                                <Button x:Name="CloseEntry"
+                                        AutomationProperties.AutomationId="CloseEntry"
+                                        Grid.Column="1"
+                                        Classes="secondary-btn"
+                                        MinWidth="76"
+                                        MinHeight="44"
+                                        Padding="14,8"
+                                        Command="{Binding CloseEntryCommand}"
+                                        Content="收起" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Feedback Strip (Error / Info) -->
+                        <Border Grid.Row="1"
+                                IsVisible="{Binding HasFeedback}"
+                                Background="#2B241B"
+                                BorderBrush="#5C4529"
+                                BorderThickness="0,0,0,1"
+                                Padding="22,12">
+                            <TextBlock Text="{Binding Feedback}"
+                                       FontSize="15"
+                                       Foreground="#F6C585"
+                                       TextWrapping="Wrap" />
+                        </Border>
+
+                        <!-- Entry Body: Strictly One Active State (Editing / Reviewing / ShowingResults) -->
+                        <Grid Grid.Row="2">
+
+                            <!-- STATE 1: EDITING -->
+                            <Grid IsVisible="{Binding Editing}" RowDefinitions="*,Auto">
+                                <Grid Grid.Row="0" RowDefinitions="Auto,Auto,*" Margin="22,18,22,14">
+                                    <!-- 4-Subject Switcher -->
+                                    <ItemsControl Grid.Row="0" ItemsSource="{Binding EntryRows}" Margin="-4,0,-4,14">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="4" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Classes="subject-tab"
+                                                        Margin="4"
+                                                        Command="{Binding $parent[Window].DataContext.SelectSubjectCommand}"
+                                                        CommandParameter="{Binding}">
+                                                    <Grid RowDefinitions="*,3">
+                                                        <Grid Grid.Row="0" Margin="10,8" ColumnDefinitions="*,Auto">
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding Subject}"
+                                                                       FontSize="16"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#EEF0EC"
+                                                                       VerticalAlignment="Center"
+                                                                       HorizontalAlignment="Center"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <Border Grid.Column="1"
+                                                                    IsVisible="{Binding HasBody}"
+                                                                    Width="7"
+                                                                    Height="7"
+                                                                    CornerRadius="4"
+                                                                    Background="#F2B56B"
+                                                                    VerticalAlignment="Center"
+                                                                    Margin="4,0,0,0" />
+                                                        </Grid>
+                                                        <Border Grid.Row="1"
+                                                                IsVisible="{Binding IsSelected}"
+                                                                Background="#F2B56B"
+                                                                CornerRadius="0,0,7,7" />
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- Active Subject Label -->
+                                    <StackPanel Grid.Row="1"
+                                                Orientation="Horizontal"
+                                                Spacing="10"
+                                                Margin="0,0,0,10">
+                                        <Border Width="4" Height="18" CornerRadius="2" Background="#F2B56B" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding ActiveSubject}"
+                                                   FontSize="18"
+                                                   FontWeight="Bold"
+                                                   Foreground="#EEF0EC"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+
+                                    <!-- Main Multiline Editor (Preserves text across layout switches) -->
+                                    <TextBox x:Name="AssignmentEditor"
+                                             AutomationProperties.AutomationId="AssignmentEditor"
+                                             Grid.Row="2"
+                                             Classes="editor-box"
+                                             Text="{Binding EditorText, Mode=TwoWay}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             MinHeight="160"
+                                             VerticalContentAlignment="Top"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                             PlaceholderText="输入本科作业内容，可换行分段" />
+                                </Grid>
+
+                                <!-- Persistent Footer Bar (Editing) -->
+                                <Border Grid.Row="1"
+                                        Background="#191C1A"
+                                        BorderBrush="#2A2F2A"
+                                        BorderThickness="0,1,0,0"
+                                        Padding="22,14">
+                                    <Button x:Name="ReviewEntry"
+                                            AutomationProperties.AutomationId="ReviewEntry"
+                                            Classes="primary-btn"
+                                            HorizontalAlignment="Stretch"
+                                            Command="{Binding ReviewCommand}"
+                                            IsEnabled="{Binding CanReview}"
+                                            Content="核对内容" />
+                                </Border>
+                            </Grid>
+
+                            <!-- STATE 2: REVIEWING -->
+                            <Grid IsVisible="{Binding Reviewing}" RowDefinitions="*,Auto">
+                                <ScrollViewer Grid.Row="0"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              Padding="22,18,22,18">
+                                    <ItemsControl ItemsSource="{Binding EntryRows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#222622"
+                                                        BorderBrush="#323832"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Padding="16,14"
+                                                        Margin="0,0,0,12">
+                                                    <StackPanel Spacing="8">
+                                                        <Grid ColumnDefinitions="*,Auto">
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding Subject}"
+                                                                       FontSize="17"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="#F2B56B" />
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{Binding Scope}"
+                                                                       FontSize="14"
+                                                                       Foreground="#B5BCB4"
+                                                                       VerticalAlignment="Center" />
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding Body}"
+                                                                   IsVisible="{Binding HasBody}"
+                                                                   FontSize="17"
+                                                                   LineHeight="26"
+                                                                   Foreground="#EEF0EC"
+                                                                   TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding Summary}"
+                                                                   IsVisible="{Binding !HasBody}"
+                                                                   FontSize="15"
+                                                                   Foreground="#939B92"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <!-- Persistent Footer Bar (Reviewing) -->
+                                <Border Grid.Row="1"
+                                        Background="#191C1A"
+                                        BorderBrush="#2A2F2A"
+                                        BorderThickness="0,1,0,0"
+                                        Padding="22,14">
+                                    <Grid ColumnDefinitions="Auto,12,*">
+                                        <Button Grid.Column="0"
+                                                Classes="secondary-btn"
+                                                Command="{Binding ReturnToEditCommand}"
+                                                Content="返回修改" />
+                                        <Button x:Name="SubmitEntry"
+                                                AutomationProperties.AutomationId="SubmitEntry"
+                                                Grid.Column="2"
+                                                Classes="primary-btn"
+                                                HorizontalAlignment="Stretch"
+                                                Command="{Binding SubmitCommand}"
+                                                IsEnabled="{Binding CanSubmit}"
+                                                Content="确认发布" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- STATE 3: SHOWING RESULTS -->
+                            <Grid IsVisible="{Binding ShowingResults}" RowDefinitions="*,Auto">
+                                <ScrollViewer Grid.Row="0"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              Padding="22,18,22,18">
+                                    <StackPanel Spacing="14">
+                                        <!-- Result Summary Header -->
+                                        <Border Background="#222622"
+                                                BorderBrush="#373E37"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="16,14">
+                                            <StackPanel Spacing="6">
+                                                <TextBlock Text="{Binding ResultSummary}"
+                                                           FontSize="19"
+                                                           FontWeight="Bold"
+                                                           Foreground="#EEF0EC"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock IsVisible="{Binding HasPendingRows}"
+                                                           Text="核对待核实作业的原操作。"
+                                                           FontSize="14"
+                                                           Foreground="#F2B56B"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Per-Subject Receipt List -->
+                                        <ItemsControl ItemsSource="{Binding ResultRows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="#202320"
+                                                            BorderBrush="#303630"
+                                                            BorderThickness="1"
+                                                            CornerRadius="8"
+                                                            Padding="16,11"
+                                                            Margin="0,0,0,8">
+                                                        <Grid RowDefinitions="Auto,Auto,Auto">
+                                                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                                                                <TextBlock Grid.Column="0"
+                                                                           Text="{Binding Subject}"
+                                                                           FontSize="17"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#EEF0EC" />
+                                                                <TextBlock Grid.Column="1"
+                                                                           Text="{Binding Status}"
+                                                                           Classes="receipt-status"
+                                                                           Classes.pending="{Binding HasPending}"
+                                                                           FontSize="15"
+                                                                           FontWeight="SemiBold"
+                                                                           VerticalAlignment="Center" />
+                                                            </Grid>
+
+                                                            <StackPanel Grid.Row="1" Spacing="4" Margin="0,8,0,0">
+                                                                <TextBlock Text="{Binding Summary}"
+                                                                           FontSize="16"
+                                                                           LineHeight="24"
+                                                                           MaxLines="2"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           Foreground="#D8DDD6"
+                                                                           TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding RequestDisplay}"
+                                                                           IsVisible="{Binding HasPending}"
+                                                                           FontSize="14"
+                                                                           Foreground="#A4ACA3"
+                                                                           TextWrapping="Wrap" />
+                                                            </StackPanel>
+
+                                                            <Button x:Name="VerifyReceipt"
+                                                                    AutomationProperties.AutomationId="VerifyReceipt"
+                                                                    Grid.Row="2"
+                                                                    Classes="amber-outline-btn"
+                                                                    IsVisible="{Binding HasPending}"
+                                                                    HorizontalAlignment="Left"
+                                                                    Margin="0,12,0,0"
+                                                                    Command="{Binding $parent[Window].DataContext.VerifyCommand}"
+                                                                    CommandParameter="{Binding}"
+                                                                    Content="核对原操作" />
+                                                        </Grid>
+                                                    </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <!-- Persistent Footer Bar (Results) -->
+                                <Border Grid.Row="1"
+                                        Background="#191C1A"
+                                        BorderBrush="#2A2F2A"
+                                        BorderThickness="0,1,0,0"
+                                        Padding="22,14">
+                                    <Button Classes="primary-btn"
+                                            HorizontalAlignment="Stretch"
+                                            Command="{Binding FinishCommand}"
+                                            Content="完成并返回" />
+                                </Border>
+                            </Grid>
+
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- IN-WINDOW DETAIL OVERLAY (Strictly within Row 1 so Top Title Bar & 3 Buttons are NEVER obscured) -->
+                <Grid Grid.Column="0"
+                      Grid.ColumnSpan="2"
+                      IsVisible="{Binding HasDetail}"
+                      Background="#CC0F1110">
+                    <Border MaxWidth="860"
+                            Margin="48,32"
+                            Background="#202320"
+                            BorderBrush="#464E46"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center">
+                        <Grid RowDefinitions="Auto,*,Auto">
+                            <!-- Detail Header -->
+                            <Border Grid.Row="0"
+                                    Padding="28,22,24,18"
+                                    BorderBrush="#2E332E"
+                                    BorderThickness="0,0,0,1">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="6" Margin="0,0,20,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                            <TextBlock Text="{Binding Detail.Subject}"
+                                                       FontSize="17"
+                                                       FontWeight="Bold"
+                                                       Foreground="#F2B56B" />
+                                            <TextBlock Text="{Binding Detail.Deadline}"
+                                                       IsVisible="{Binding Detail.Deadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                       FontSize="16"
+                                                       Foreground="#C2C8C1" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Detail.Title}"
+                                                   FontSize="26"
+                                                   FontWeight="Bold"
+                                                   Foreground="#EEF0EC"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Classes="secondary-btn"
+                                            MinWidth="84"
+                                            MinHeight="44"
+                                            VerticalAlignment="Top"
+                                            Command="{Binding CloseDetailCommand}"
+                                            Content="关闭" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Scrollable Full Assignment Detail -->
+                            <ScrollViewer Grid.Row="1"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Padding="28,22,28,28">
+                                <TextBlock Text="{Binding Detail.Body}"
+                                           FontSize="21"
+                                           LineHeight="34"
+                                           Foreground="#EEF0EC"
+                                           TextWrapping="Wrap" />
+                            </ScrollViewer>
+
+                            <!-- Detail Footer -->
+                            <Border Grid.Row="2"
+                                    Padding="28,14"
+                                    Background="#1B1E1C"
+                                    BorderBrush="#2E332E"
+                                    BorderThickness="0,1,0,0"
+                                    CornerRadius="0,0,12,12">
+                                <Button Classes="secondary-btn"
+                                        HorizontalAlignment="Right"
+                                        MinWidth="112"
+                                        Command="{Binding CloseDetailCommand}"
+                                        Content="返回看板" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
