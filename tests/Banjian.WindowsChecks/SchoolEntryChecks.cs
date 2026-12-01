@@ -69,7 +69,7 @@ internal static partial class DesktopChecks
                 await Invoke(SubjectButton(window, "数学"));
                 Require(model.CanEditLiveDraft && model.HasSingleLiveTarget &&
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal) &&
-                    Named<TextBlock>(window, "LiveSingleTarget").IsEffectivelyVisible,
+                    Named<Border>(window, "LiveSingleTarget").IsEffectivelyVisible,
                     "A single administrative class is selected and visible in the fixed action row", checks);
                 body.Text = "练习册";
                 body.Focus();
@@ -86,9 +86,22 @@ internal static partial class DesktopChecks
                 var date = Named<CalendarDatePicker>(window, "LiveBringDate");
                 date.SelectedDate = fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue);
                 await WaitForLayout();
+                var form = Named<ScrollViewer>(window, "LiveFormScroll");
+                var sheet = Named<Border>(window, "LiveEntrySurface");
+                var footer = Named<Border>(window, "LiveFooter");
                 Require(model.CanPublishLive && model.BringDateValue?.Date == fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue) &&
-                    optional.TranslatePoint(default, window)?.X > body.TranslatePoint(default, window)?.X,
-                    "Wide composition keeps optional fields to the right and the carry date independent", checks);
+                    model.LiveSubjectColumns == 6 &&
+                    body.TranslatePoint(default, window)?.X == optional.TranslatePoint(default, window)?.X &&
+                    body.TranslatePoint(default, window)?.Y < optional.TranslatePoint(default, window)?.Y,
+                    "All fields align in the original single-column order above the fixed footer", checks);
+                Require(Math.Abs(sheet.Bounds.Width - 896) <= 1 && Math.Abs(sheet.Bounds.Height - 595) <= 1 &&
+                    Math.Abs(footer.Bounds.Height - 85) <= 1 && Math.Abs(body.Bounds.Height - 150) <= 1,
+                    "Wide sheet matches measured web reference in logical pixels", checks);
+                var quick = Named<ItemsControl>(window, "LiveQuickInput");
+                Require(quick.GetVisualDescendants().OfType<Button>().Count() == 12,
+                    "All four original quick-input groups provide their twelve actions", checks);
+                Named<Button>(window, "LiveCloseEditor").Focus();
+                form.ScrollToHome();
                 await Snapshot(window, output, "01-entry-wide.png");
 
                 window.Width = 840;
@@ -96,30 +109,43 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => window.ClientSize == new Size(840, 600));
                 await WaitForLayout();
                 size = WindowSize(window);
-                Require(body.Bounds.Height > 220 && body.Bounds.Width > 480 &&
-                    Named<Button>(window, "LivePublish").Bounds.Height >= 44 && !optional.IsEffectivelyVisible &&
-                    model.ShowLiveNarrowExtras && !window.GetVisualDescendants().OfType<Button>().Any(button =>
+                form.ScrollToHome();
+                await WaitForLayout();
+                var subjects = window.GetVisualDescendants().OfType<Button>().Where(button =>
+                    button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "LiveSubject").ToArray();
+                Require(Math.Abs(sheet.Bounds.Width - 588) <= 1 && Math.Abs(sheet.Bounds.Height - 489) <= 1 &&
+                    subjects.GroupBy(button => button.TranslatePoint(default, window)?.Y).Select(row => row.Count()).SequenceEqual([4, 2]) &&
+                    Named<Button>(window, "LivePublish").Bounds.Height >= 44 &&
+                    !window.GetVisualDescendants().OfType<Button>().Any(button =>
                         button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "ReviewEntry"),
-                    "At 840×600 the dominant editor, extras shortcuts and direct action fit together", checks);
+                    "At 840×600, the reference width and four-plus-two subject grid preserve direct save", checks);
                 await Snapshot(window, output, "02-entry-narrow.png");
-                await Invoke(Named<Button>(window, "LiveOpenBring"));
-                Require(optional.IsEffectivelyVisible && date.IsEffectivelyVisible && !body.IsEffectivelyVisible,
-                    "Narrow extras open only once in the same sheet and retain their data", checks);
-                await Snapshot(window, output, "03-narrow-extras.png");
-                await Invoke(Named<Button>(window, "LiveCloseExtras"));
-                Require(body.IsEffectivelyVisible && body.Text == mathDraft && model.OptionalText == "第九题选做。",
-                    "Returning from extras keeps both drafts intact", checks);
+                form.Offset = new Vector(0, Math.Max(0, form.Offset.Y + body.TranslatePoint(default, form)!.Value.Y - 16));
+                await Snapshot(window, output, "02c-narrow-body.png");
+                var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
+                date.BringIntoView();
+                await WaitForLayout();
+                Require(form.Offset.Y > 0 && footer.TranslatePoint(default, window)!.Value.Y == footerTop &&
+                    date.TranslatePoint(new(0, date.Bounds.Height), window) is { Y: var dateBottom } && dateBottom <= footerTop + 1,
+                    "One scroll surface reaches the carry date while the fixed footer stays in place", checks);
+                await Snapshot(window, output, "03-narrow-preparation.png");
                 body.Focus();
                 model.Resize(840, 600, true, 240);
                 await WaitForLayout();
+                body.BringIntoView();
+                await WaitForLayout();
                 var publish = Named<Button>(window, "LivePublish");
-                Require(!model.ShowLiveChoices && body.Bounds.Height > 100 &&
-                    publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { Y: <= 360 } &&
+                Require(body.Bounds.Height >= 90 && publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { Y: <= 360 } &&
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal),
-                    "Docked inset retains the editor, full destination and publish action above the keyboard", checks);
+                    "Docked inset retains the editor, full destination and save action above the keyboard", checks);
                 await Snapshot(window, output, "04-keyboard-inset.png");
                 model.Resize(840, 600, false, 0);
                 await WaitForLayout();
+
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(form.Offset.Y <= 1 && model.EditorText == mathDraft && model.OptionalText == "第九题选做。",
+                    "Cancel returns to the board and opening a saved draft resets only the scroll position", checks);
 
                 await Control("offline");
                 window.Close();
@@ -140,15 +166,15 @@ internal static partial class DesktopChecks
                 if (Environment.GetEnvironmentVariable("BANJIAN_NATIVE_KEYBOARD") == "1")
                 {
                     await CheckNativeEntryKeyboard(window, Named<TextBox>(window, "LiveAssignmentEditor"), checks, output);
-                    await WaitForNotice(() => model.ShowLiveChoices);
                 }
                 else await Invoke(Named<Button>(window, "LivePublish"));
-                await WaitForNotice(() => model.Feedback.Contains("数学已发布到", StringComparison.Ordinal) && !model.HasLiveJob);
+                await WaitForNotice(() => model.LiveSaveNotice.Contains("数学已保存到", StringComparison.Ordinal) && !model.HasLiveJob);
                 var first = await Control("stats");
-                Require(model.Editing && model.EditorText.Length == 0 && first.GetProperty("entryPosts").GetInt32() == 1 &&
+                Require(!model.EntryOpen && model.ShowLiveSaveNotice && model.EditorText.Length == 0 && first.GetProperty("entryPosts").GetInt32() == 1 &&
                     first.GetProperty("writes").EnumerateArray().Single().GetProperty("targets")[0].GetProperty("workspaceId").GetString() == fixture.RoomId,
-                    "One tap publishes only the selected class, in place, even with other drafts", checks);
-                await Snapshot(window, output, "05-published-in-place.png");
+                    "One save writes only the chosen class and closes to the board, retaining other drafts", checks);
+                await Snapshot(window, output, "05-return-to-board.png");
+                await Invoke(Named<Button>(window, "OpenEntry"));
 
                 await Invoke(SubjectButton(window, "物理"));
                 Require(!model.CanPublishLive && !model.CanEditLiveDraft && model.EditorText.Length == 0,
@@ -180,13 +206,12 @@ internal static partial class DesktopChecks
                     "Reopening offline shows the original pending request inside the editor", checks);
                 await Control("online");
                 await Invoke(Named<Button>(window, "LiveVerifyReceipt"));
-                await WaitForNotice(() => !model.HasLiveRecovery && model.Feedback.Contains("原编号已查回", StringComparison.Ordinal));
+                await WaitForNotice(() => !model.HasLiveRecovery && !model.EntryOpen && model.LiveSaveNotice.Contains("原编号已查回", StringComparison.Ordinal));
                 var afterLookup = await Control("stats");
                 AssertWrites(afterLookup, originalId);
                 Require(afterLookup.GetProperty("entryPosts").GetInt32() == 2 && afterLookup.GetProperty("receiptReads").GetInt32() == 1,
                     "Original-ID lookup is GET only and creates no duplicate publication", checks);
                 await Snapshot(window, output, "07-original-receipt.png");
-                await Invoke(Named<Button>(window, "LiveCloseEditor"));
                 await ConnectSchool(window, fixture.SecondLogin);
                 await WaitForNotice(() => model.ClassName == "高二 5 班" && model.LiveChoices.Any(row => row.Scope.Contains("B 组")));
                 await Invoke(Named<Button>(window, "CloseNotices"));

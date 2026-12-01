@@ -302,10 +302,19 @@
                                 HorizontalContentAlignment="Stretch"
                                 VerticalContentAlignment="Stretch"
                                 IsEnabled="{Binding !EntryOpen}" />
-                <Border IsVisible="{Binding EntryOpen}" Background="#AD0E0C0A" />
+                <Border IsVisible="{Binding ShowLiveSaveNotice}" IsHitTestVisible="False"
+                        AutomationProperties.AutomationId="LiveSavedNotice"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,92"
+                        Background="#262E26" BorderBrush="#596D55" BorderThickness="1" CornerRadius="5" Padding="16,10">
+                    <TextBlock Text="{Binding LiveSaveNotice}" FontSize="16" TextWrapping="Wrap" Foreground="#DDE9D9"/>
+                </Border>
+                <Border IsVisible="{Binding ShowDemoEditor}" Background="#AD0E0C0A" />
+                <Border IsVisible="{Binding ShowLiveComposer}" Background="#52000000" PointerReleased="CloseLiveComposerFromScrim" />
                 <views:LiveHomeworkComposer x:Name="LiveComposer"
                                             IsVisible="{Binding ShowLiveComposer}"
-                                            Margin="{Binding LiveComposerMargin}" MaxWidth="1328"
+                                            Margin="{Binding LiveComposerMargin}"
+                                            Width="{Binding LiveComposerWidth}" MaxHeight="{Binding LiveComposerMaxHeight}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
                                             KeyboardNavigation.TabNavigation="Cycle"/>
                 <Border x:Name="EntrySurface"
                         AutomationProperties.AutomationId="EntrySurface"

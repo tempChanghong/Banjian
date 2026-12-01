@@ -64,7 +64,6 @@ internal sealed partial class MainWindow : Window
         if (args.NewState == InputPaneState.Open && Model.ShowLiveComposer &&
             FocusManager?.GetFocusedElement() is Control focused)
         {
-            if (LiveComposer.IsInExtras(focused)) Model.KeepLiveExtrasForInput();
             Dispatcher.UIThread.Post(() =>
             {
                 if (Model.ShowLiveComposer && focused.IsEffectivelyVisible) focused.BringIntoView();
@@ -85,7 +84,12 @@ internal sealed partial class MainWindow : Window
 
     private void RestoreEntryFocus(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(BoardViewModel.EntryOpen) || Model.EntryOpen) return;
+        if (args.PropertyName != nameof(BoardViewModel.EntryOpen)) return;
+        if (Model.EntryOpen)
+        {
+            if (Model.ShowLiveComposer) LiveComposer.ResetScroll();
+            return;
+        }
         Dispatcher.UIThread.Post(() =>
         {
             if (!Model.EntryOpen && !Model.NoticeCenterOpen && IsVisible)
@@ -97,6 +101,13 @@ internal sealed partial class MainWindow : Window
     {
         if (Model.Editing && Model.ShowDemoEntry) AssignmentEditor.Focus();
     }, DispatcherPriority.Loaded);
+
+    private void CloseLiveComposerFromScrim(object? sender, PointerReleasedEventArgs args)
+    {
+        if (!Model.ShowLiveComposer || args.InitialPressMouseButton != MouseButton.Left) return;
+        Model.CloseEntryCommand.Execute(null);
+        args.Handled = true;
+    }
 
     private void TitleBarPressed(object? sender, PointerPressedEventArgs args)
     {

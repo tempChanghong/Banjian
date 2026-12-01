@@ -64,6 +64,7 @@ internal sealed partial class BoardViewModel
         if (_schoolNotices)
         {
             SetFeedback("");
+            SetLiveSaveNotice("");
             UpdateLiveDate();
         }
         ClearDetail();

@@ -121,8 +121,12 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
     public Thickness EntryMargin => _keyboardOpen ? new(14, 8) : new(26, 18);
-    public Thickness LiveComposerMargin => _keyboardOpen ? new(14, 3, 14, _layout.KeyboardInset + 3)
-        : new(20, Math.Clamp((_height - 545) * .28, 16, 66), 20, 0);
+    public double LiveComposerWidth => Math.Min(1120, _width * .70);
+    public double LiveComposerMaxHeight => Math.Max(1,
+        _height - (ShowWindowChrome ? 44 : 0) - (_keyboardOpen ? _layout.KeyboardInset : 0)) * (_keyboardOpen ? 1 : .88);
+    public double LiveEditorMaxHeight => _keyboardOpen ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
+    public double LiveEditorMinHeight => Math.Min(150, LiveEditorMaxHeight);
+    public Thickness LiveComposerMargin => new(0, 0, 0, _keyboardOpen ? _layout.KeyboardInset : 0);
     public Thickness KeyboardPadding => new(0, 0, 0, EntryOpen && !ShowLiveEntry ? _layout.KeyboardInset : 0);
 
     public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
@@ -262,6 +266,9 @@ internal sealed partial class BoardViewModel : ViewState
         _fullScreen = value;
         Changed(nameof(FullScreenLabel));
         Changed(nameof(ShowWindowChrome));
+        Changed(nameof(LiveComposerMaxHeight));
+        Changed(nameof(LiveEditorMinHeight));
+        Changed(nameof(LiveEditorMaxHeight));
     }
 
     public bool Back()
@@ -278,6 +285,7 @@ internal sealed partial class BoardViewModel : ViewState
         ClearDetail();
         if (ShowLiveEntry)
         {
+            SetLiveSaveNotice("");
             ChangeSection(Section.Editing);
             _ = RefreshLiveContextAsync();
         }
@@ -305,6 +313,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(Editing));
         Changed(nameof(ShowDemoEditor));
         Changed(nameof(ShowLiveComposer));
+        Changed(nameof(ShowLiveSaveNotice));
         Changed(nameof(Reviewing));
         Changed(nameof(ShowingResults));
         UpdateLayout();
@@ -395,9 +404,9 @@ internal sealed partial class BoardViewModel : ViewState
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
-            nameof(EntryMargin), nameof(KeyboardPadding), nameof(LiveComposerMargin), nameof(ShowLiveChoices),
-            nameof(IsLiveComposerWide), nameof(ShowLiveExtras), nameof(ShowLiveNarrowExtras),
-            nameof(LiveRailWidth), nameof(LiveExtrasColumn), nameof(ShowLiveExtrasClose), nameof(ShowLiveStage) })
+            nameof(EntryMargin), nameof(KeyboardPadding), nameof(LiveComposerMargin), nameof(LiveComposerWidth),
+            nameof(LiveComposerMaxHeight), nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
+            nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
             Changed(property);
         RaiseCommandStates();
     }

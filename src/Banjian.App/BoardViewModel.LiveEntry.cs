@@ -1,5 +1,6 @@
 using System.Net;
 using System.Windows.Input;
+using Avalonia.Threading;
 using Banjian.Core;
 
 namespace Banjian;
@@ -40,31 +41,31 @@ internal sealed partial class BoardViewModel
     private bool _liveCapabilityKnown;
     private Guid? _checkedMissing;
     private Guid? _confirmRetry;
-    private bool _liveExtrasOpen;
+    private readonly DispatcherTimer _saveNoticeTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+    private string _liveSaveNotice = "";
 
     public bool ShowLiveEntry => _schoolNotices;
     public bool ShowEntryAction => ShowDemoEntry || _liveWorkspace is not null && _noticeScreen is not null &&
         (_liveContext is { Choices.Length: > 0 } || _liveWorkspace.HasUnresolved);
-    public bool ShowLiveChoices => !_keyboardOpen || _liveSelected is null;
-    public bool IsLiveComposerWide => _width >= 1100 && ShowLiveChoices;
-    public bool ShowLiveNarrowExtras => ShowLiveChoices && !IsLiveComposerWide && !_liveExtrasOpen;
-    public bool ShowLiveExtras => IsLiveComposerWide || _liveExtrasOpen;
-    public bool ShowLiveStage => IsLiveComposerWide || !_liveExtrasOpen;
-    public bool ShowLiveExtrasClose => !IsLiveComposerWide && _liveExtrasOpen;
-    public double LiveRailWidth => IsLiveComposerWide ? 240 : 188;
-    public int LiveExtrasColumn => IsLiveComposerWide ? 3 : 2;
-    public string LiveOptionalSummary => string.IsNullOrWhiteSpace(OptionalText) ? "选做" : $"选做 · {OptionalText.Trim()}";
-    public string LiveBringSummary => !HasBringText ? "需带" : BringDateValue is { } date
-        ? $"需带 · {date.Month}/{date.Day} {BringText.Trim()}" : $"需带 · {BringText.Trim()}";
+    public int LiveSubjectColumns => LiveGridColumns(LiveSubjects.Count, 120);
+    public int LiveTargetColumns => LiveGridColumns(LiveTargets.Count, 190);
+    public string LiveSaveNotice => _liveSaveNotice;
+    public bool ShowLiveSaveNotice => !EntryOpen && _liveSaveNotice.Length > 0;
+
+    private int LiveGridColumns(int count, double minWidth) =>
+        Math.Clamp((int)((LiveComposerWidth - 40 + 10) / (minWidth + 10)), 1, Math.Max(1, count));
+
     public bool HasLiveJob => _liveJob is not null;
     public bool CanEditLiveDraft => Editing && !HasLiveJob && _liveSelected?.LiveChoice is { } choice &&
         _noticeScreen == _liveScreen && _noticeScreen is not null && _liveWorkspace is { } workspace &&
         !workspace.Results.Any(item => item.Choice.SubjectId == choice.SubjectId &&
             item.Choice.TargetId == choice.TargetId && item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
     public string LiveTargetLabel => _liveSelected is null ? "未选发布班级" : _liveSelected.Name;
-    public string LiveComposerHeading => LiveSubjects.FirstOrDefault(subject => subject.IsSelected)?.Name ?? "作业正文";
-    public string LiveBodyHint => _liveSubjectId is null ? "先选择科目" : HasMultipleLiveTargets && _liveSelected is null ?
-        "先选择发布班级" : "写下作业正文…";
+    public bool HasLiveEditorText => !string.IsNullOrEmpty(EditorText);
+    public bool HasLiveOptionalText => !string.IsNullOrEmpty(OptionalText);
+    public string LiveBodyCaption => HasLiveOptionalText ? "必做内容" : "作业内容";
+    public string LiveSaveDestination => _liveSelected?.LiveChoice is { } choice
+        ? $"{choice.Subject} · {choice.Target} · {BoardDateText}" : BoardDateText;
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
     public bool CanPublishLive => CanEditLiveDraft && _liveWorkspace is { HasUnresolved: false } &&
         _liveSelected?.LiveChoice is { } choice && DraftFor(choice) is { IsValid: true };
@@ -72,16 +73,17 @@ internal sealed partial class BoardViewModel
     public IReadOnlyList<EntryRow> LiveTargets { get; private set; } = [];
     public bool HasSingleLiveTarget => LiveTargets.Count == 1;
     public bool HasMultipleLiveTargets => LiveTargets.Count > 1;
-    public string SingleLiveTargetLabel => HasSingleLiveTarget ? LiveTargets[0].Scope : "";
+    public string SingleLiveTargetLabel => HasSingleLiveTarget ? LiveTargets[0].LiveChoice!.Target : "";
+    public string SingleLiveTargetDescription => HasSingleLiveTarget && LiveTargets[0].LiveChoice!.IsCourseGroup
+        ? "走班教学班，已自动选择" : "本行政班 · 随班科目，已自动选择";
     public ICommand SelectLiveSubjectCommand { get; private set; } = null!;
     public ICommand PublishLiveCommand { get; private set; } = null!;
-    public ICommand ToggleLiveExtrasCommand { get; private set; } = null!;
-    public string LivePublishLabel => HasLiveJob ? "处理中…" : "发布作业";
+    public string LivePublishLabel => HasLiveJob ? "处理中…" : "保存作业";
     public string LiveStatus => HasFeedback ? Feedback :
         HasLiveJob ? (HasLiveRecovery ? "正在处理原操作…" : "正在发布…") :
         HasLiveValidationText ? LiveValidationText :
-        _liveReachable && !HasNoticeStatus ? "草稿保存在本机" : "离线可继续编辑";
-    public string LiveFooterStatus => $"{BoardDateText} · {LiveStatus}";
+        _liveReachable && !HasNoticeStatus ? "大屏保存后会同步到作业板" : "离线可继续编辑";
+    public string LiveFooterStatus => LiveStatus;
     public IReadOnlyList<EntryRow> LiveChoices { get; private set; } = [];
     public ICommand SelectLiveChoiceCommand { get; private set; } = null!;
     public ICommand RetryLiveCommand { get; private set; } = null!;
@@ -89,8 +91,6 @@ internal sealed partial class BoardViewModel
     public EntryRow? LiveRecovery { get; private set; }
     public bool HasLiveRecovery => LiveRecovery is not null;
     public bool ShowLiveRecovery => HasLiveRecovery && !HasLiveJob;
-
-    public void KeepLiveExtrasForInput() => _liveExtrasOpen = true;
 
     public string OptionalText
     {
@@ -117,16 +117,17 @@ internal sealed partial class BoardViewModel
         set => BringDateText = value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
     }
     public bool HasBringText => !string.IsNullOrWhiteSpace(BringText);
+    public bool CanChooseLiveBringDate => CanEditLiveDraft && HasBringText;
 
     private void InitializeLiveEntry(string profile)
     {
         _entryProfile = profile;
+        _saveNoticeTimer.Tick += (_, _) => SetLiveSaveNotice("");
         SelectLiveSubjectCommand = Command(value =>
         {
             var subject = (LiveEntrySubject)value!;
             if (subject.Id == _liveSubjectId || !FlushDrafts()) return;
             SetFeedback("");
-            _liveExtrasOpen = false;
             SetLiveSubject(subject.Id);
             UpdateLiveEntry();
         }, value => Editing && !HasLiveJob && value is LiveEntrySubject subject && LiveSubjects.Contains(subject));
@@ -134,7 +135,6 @@ internal sealed partial class BoardViewModel
         {
             if (!FlushDrafts()) return;
             SetFeedback("");
-            _liveExtrasOpen = false;
             _liveSelected = (EntryRow)value!;
             UpdateLiveEntry();
         }, value => Editing && !HasLiveJob && value is EntryRow row && LiveTargets.Contains(row));
@@ -143,11 +143,6 @@ internal sealed partial class BoardViewModel
             if (_liveSelected?.LiveChoice is { } choice && FlushDrafts())
                 _ = PublishLiveAsync(choice);
         }, _ => CanPublishLive);
-        ToggleLiveExtrasCommand = Command(_ =>
-        {
-            _liveExtrasOpen = !_liveExtrasOpen;
-            UpdateLiveEntry();
-        }, _ => Editing && !IsLiveComposerWide && (_liveExtrasOpen || CanEditLiveDraft));
         VerifyLiveCommand = Command(value =>
         {
             if (((EntryRow)value!).LiveOperation is { } original) _ = VerifyLiveAsync(original);
@@ -178,12 +173,12 @@ internal sealed partial class BoardViewModel
         if (_liveScreen == _noticeScreen) return;
         if (_liveWorkspace is not null && !FlushDrafts()) return;
         StopLiveRequests();
+        SetLiveSaveNotice("");
         if (ShowLiveEntry && EntryOpen) ChangeSection(Section.Board);
         _liveScreen = _noticeScreen;
         _liveReachable = false;
         _liveCapabilityKnown = false;
         _liveContext = null;
-        _liveExtrasOpen = false;
         SetFeedback("");
         _liveWorkspace = null;
         RebuildLiveChoices();
@@ -197,6 +192,7 @@ internal sealed partial class BoardViewModel
     {
         _liveRead?.Cancel();
         _liveRead = null;
+        _saveNoticeTimer.Stop();
         _liveJob?.Cancel();
         _liveJob = null;
     }
@@ -278,6 +274,7 @@ internal sealed partial class BoardViewModel
         SetLiveSubject(subjectId, selected);
         Changed(nameof(LiveChoices));
         Changed(nameof(LiveSubjects));
+        Changed(nameof(LiveSubjectColumns));
     }
 
     private void SetLiveSubject(string? subjectId, SchoolEntryChoice? selected = null)
@@ -287,7 +284,7 @@ internal sealed partial class BoardViewModel
         _liveSelected = LiveTargets.FirstOrDefault(row => row.LiveChoice == selected) ??
             (LiveTargets.Count == 1 ? LiveTargets[0] : null);
         foreach (string property in new[] { nameof(LiveTargets), nameof(HasSingleLiveTarget),
-            nameof(HasMultipleLiveTargets), nameof(SingleLiveTargetLabel) })
+            nameof(HasMultipleLiveTargets), nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription), nameof(LiveTargetColumns) })
             Changed(property);
     }
 
@@ -337,9 +334,9 @@ internal sealed partial class BoardViewModel
         LiveRecovery = FindLiveRecovery();
         foreach (string property in new[] { nameof(EditorText), nameof(OptionalText), nameof(BringText),
             nameof(HasBringText), nameof(BringDateValue), nameof(CanEditLiveDraft), nameof(CanPublishLive),
-            nameof(ShowLiveChoices), nameof(ShowLiveExtras), nameof(ShowLiveNarrowExtras), nameof(ShowLiveExtrasClose), nameof(ShowLiveStage),
-            nameof(LiveOptionalSummary), nameof(LiveBringSummary), nameof(LiveTargetLabel), nameof(LiveComposerHeading),
-            nameof(LiveBodyHint), nameof(LivePublishLabel), nameof(LiveFooterStatus), nameof(HasLiveJob), nameof(LiveRecovery), nameof(ShowLiveRecovery),
+            nameof(LiveTargetLabel), nameof(LiveSaveDestination), nameof(CanChooseLiveBringDate),
+            nameof(HasLiveEditorText), nameof(HasLiveOptionalText), nameof(LiveBodyCaption), nameof(LivePublishLabel),
+            nameof(LiveFooterStatus), nameof(HasLiveJob), nameof(LiveRecovery), nameof(ShowLiveRecovery),
             nameof(ShowEntryAction), nameof(ShowLiveEntry), nameof(ScopeLabel), nameof(ActiveSubject), nameof(LiveValidationText) })
             Changed(property);
         RaiseCommandStates();
@@ -401,8 +398,7 @@ internal sealed partial class BoardViewModel
                 if (!IsCurrent()) return;
                 workspace.Accept(item.RequestId);
                 sent = true;
-                _liveExtrasOpen = false;
-                SetFeedback($"{choice.Subject}已发布到{choice.Target}");
+                CompleteLiveSave($"{choice.Subject}已保存到{choice.Target}");
             }
             catch (SchoolNoticeException error) when (IsDefinitiveRejection(error))
             {
@@ -450,7 +446,7 @@ internal sealed partial class BoardViewModel
             {
                 workspace.Accept(item.RequestId, recovered: true);
                 _checkedMissing = null;
-                SetFeedback($"{item.Choice.Subject}已发布到{item.Choice.Target} · 原编号已查回");
+                CompleteLiveSave($"{item.Choice.Subject}已保存到{item.Choice.Target} · 原编号已查回");
                 RequestLiveBoardRefresh();
             }
             else
@@ -472,6 +468,28 @@ internal sealed partial class BoardViewModel
                 UpdateLiveEntry();
             }
         }
+    }
+
+    private void CompleteLiveSave(string message)
+    {
+        if (_liveWorkspace?.HasUnresolved == true)
+        {
+            SetFeedback(message);
+            return;
+        }
+
+        SetFeedback("");
+        if (ShowLiveComposer) ChangeSection(Section.Board);
+        SetLiveSaveNotice(message);
+    }
+
+    private void SetLiveSaveNotice(string message)
+    {
+        _saveNoticeTimer.Stop();
+        _liveSaveNotice = message;
+        Changed(nameof(LiveSaveNotice));
+        Changed(nameof(ShowLiveSaveNotice));
+        if (message.Length > 0) _saveNoticeTimer.Start();
     }
 
     private void RequestLiveBoardRefresh()

@@ -61,6 +61,10 @@ internal static partial class DesktopChecks
             await WaitForLayout();
             var publish = Named<Button>(window, "LivePublish");
             Rect overlap = pane!.OccludedRect.Intersect(new Rect(window.ClientSize));
+            var form = Named<ScrollViewer>(window, "LiveFormScroll");
+            Require(editor.TranslatePoint(default, form) is {Y: >= -1} && editor.TranslatePoint(new(0, editor.Bounds.Height), form) is
+                    {Y: var editorBottom} && editorBottom <= form.Bounds.Height + 1,
+                "Native input pane scrolls the focused editor fully into its viewport", checks);
             Require(overlap.Height > 0 && publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { } bottom &&
                     bottom.Y <= overlap.Top + 1 && editor.IsFocused,
                 "The real keyboard leaves the focused editor and direct publish action above its occlusion", checks);
@@ -83,8 +87,8 @@ internal static partial class DesktopChecks
             editor.Text = before;
             await Invoke(publish);
             var model = (BoardViewModel)window.DataContext!;
-            await WaitForNotice(() => !model.HasLiveJob && model.Feedback.Contains("已发布到", StringComparison.Ordinal));
-            Require(model.Editing, "The direct publish button succeeds from the original editor while the native keyboard is up", checks);
+            await WaitForNotice(() => !model.HasLiveJob && model.LiveSaveNotice.Contains("已保存到", StringComparison.Ordinal));
+            Require(!model.EntryOpen && model.ShowLiveSaveNotice, "While the native keyboard is up, save succeeds and returns to the homework board", checks);
         }
         finally
         {
