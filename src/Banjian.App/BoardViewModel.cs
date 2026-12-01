@@ -296,6 +296,8 @@ internal sealed partial class BoardViewModel : ViewState
     private void CloseEntry()
     {
         if (!FlushDrafts()) return;
+        if (ShowLiveEntry)
+            _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
         ChangeSection(Section.Board);
     }

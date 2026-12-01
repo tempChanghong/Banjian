@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -67,10 +68,11 @@ internal static partial class DesktopChecks
                 const string physicsDraft = "复核实验数据和单位。将电路图和原始读数写在同一页。";
                 body.Text = physicsDraft;
                 await Invoke(SubjectButton(window, "数学"));
-                Require(model.CanEditLiveDraft && model.HasSingleLiveTarget &&
+                var singleTarget = Named<Border>(window, "LiveSingleTarget");
+                Require(model.CanEditLiveDraft && model.HasSingleLiveTarget && model.SingleLiveTargetDescription == "行政班" &&
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal) &&
-                    Named<Border>(window, "LiveSingleTarget").IsEffectivelyVisible,
-                    "A single administrative class is selected and visible in the fixed action row", checks);
+                    singleTarget.IsEffectivelyVisible && singleTarget.Bounds.Height is >= 27 and <= 38,
+                    "A single administrative class is shown in one compact row and in the fixed action row", checks);
                 var form = Named<ScrollViewer>(window, "LiveFormScroll");
                 var bodyHeading = Named<TextBlock>(window, "LiveBodyHeading");
                 Require(form.Offset.Y <= 1 && BodyPreviewVisible(form, bodyHeading, body),
@@ -120,6 +122,11 @@ internal static partial class DesktopChecks
                     "All four original quick-input groups provide their twelve actions", checks);
                 Named<Button>(window, "LiveCloseEditor").Focus();
                 form.ScrollToHome();
+                await WaitForLayout();
+                Require(quick.GetVisualDescendants().OfType<Button>().Take(5).All(button =>
+                    button.TranslatePoint(new(0, button.Bounds.Height), form) is { Y: var bottom } &&
+                    bottom <= form.Viewport.Height + 1),
+                    "Wide view shows the full first row of quick words above the footer", checks);
                 await Snapshot(window, output, "01-entry-wide.png");
 
                 window.Width = 840;
@@ -146,7 +153,15 @@ internal static partial class DesktopChecks
                     "An open input pane without bottom overlap leaves the sheet docked at the window edge", checks);
                 model.Resize(840, 600, false, 0);
                 await Snapshot(window, output, "02-entry-narrow.png");
-                Require(!BodyPreviewVisible(form, bodyHeading, body), "Narrow view initially puts the preview below the fold", checks);
+                var selectedMath = SubjectButton(window, "数学");
+                var unselectedChinese = SubjectButton(window, "语文");
+                Require(form.Offset.Y <= 1 && BodyPreviewVisible(form, bodyHeading, body, 1),
+                    "The narrow default position shows the first line of the draft below the compact destination", checks);
+                Require(selectedMath.Classes.Contains("selected") && !unselectedChinese.Classes.Contains("selected") &&
+                    selectedMath.BorderThickness == unselectedChinese.BorderThickness &&
+                    selectedMath.BorderBrush is ISolidColorBrush selectedLine && selectedLine.Color.A >= 128 &&
+                    selectedMath.Foreground is ISolidColorBrush selectedText && selectedText.Color.R > 210,
+                    "The selected subject has bright text and a visible outline in the same-sized button", checks);
 
                 var chinese = SubjectButton(window, "语文");
                 window.Activate();
@@ -159,7 +174,7 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.LiveSaveDestination.StartsWith("语文", StringComparison.Ordinal));
                 await WaitForLayout();
                 await Snapshot(window, output, "02a-single-target-reveal.png");
-                Require(form.Offset.Y > 0 && BodyPreviewVisible(form, bodyHeading, body) && chinese.IsFocused &&
+                Require(BodyPreviewVisible(form, bodyHeading, body) && chinese.IsFocused &&
                     window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
                     "Selecting the single-class subject with Space reveals the heading and two lines without moving focus", checks);
 
@@ -174,6 +189,27 @@ internal static partial class DesktopChecks
                 var firstTarget = Target(window, "走班 · 物理走班 A 组");
                 firstTarget.Focus();
                 await Invoke(firstTarget);
+                Require(firstTarget.Classes.Contains("selected") && model.EditorText == physicsDraft,
+                    "The explicitly selected first course group keeps its own draft", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(model.EditorText == physicsDraft && firstTarget.Classes.Contains("selected") &&
+                    BodyPreviewVisible(form, bodyHeading, body) && !body.IsFocused &&
+                    window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                    "Reopening an explicitly chosen course group reveals only that draft with the keyboard closed", checks);
+                await Snapshot(window, output, "02c-course-draft-reopened.png");
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await Invoke(Named<Button>(window, "BoardPreviousDate"));
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(!model.BoardDateIsToday && model.LiveTargets.Count == 2 &&
+                    model.LiveTargets.All(row => !row.IsSelected) && model.EditorText.Length == 0 && form.Offset.Y <= 1,
+                    "A different board date does not reuse the previously selected course group or reveal its draft", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await Invoke(Named<Button>(window, "BoardToday"));
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                await Invoke(Target(window, "走班 · 物理走班 A 组"));
+                Require(model.BoardDateIsToday && model.EditorText == physicsDraft,
+                    "Explicitly choosing the original course group on the original date restores its own draft", checks);
                 double targetOffset = form.Offset.Y;
                 var otherTarget = Target(window, "走班 · 物理走班 C 组");
                 otherTarget.Focus();
@@ -240,10 +276,15 @@ internal static partial class DesktopChecks
                 Require(sheet.Bounds == ordinarySheetBounds && Math.Abs(body.Bounds.Height - shortBodyHeight) <= 1,
                     "Removing the inset restores ordinary sheet and body sizes", checks);
 
-                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                var close = Named<Button>(window, "LiveCloseEditor");
+                Require(close.Content is "收起", "The close action names its actual draft-preserving behavior", checks);
+                await Invoke(close);
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(form.Offset.Y <= 1 && model.EditorText == mathDraft && model.OptionalText == "第九题选做。",
-                    "Cancel returns to the board and opening a saved draft resets only the scroll position", checks);
+                Require(BodyPreviewVisible(form, bodyHeading, body) && model.EditorText == mathDraft &&
+                    model.OptionalText == "第九题选做。" && !body.IsFocused &&
+                    window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                    "Reopening the same administrative draft reveals its beginning without taking focus or opening the keyboard", checks);
+                await Snapshot(window, output, "04a-administrative-draft-reopened.png");
 
                 await Control("offline");
                 window.Close();
@@ -252,6 +293,8 @@ internal static partial class DesktopChecks
                 model = live.Model;
                 await WaitForNotice(() => model.ShowEntryAction);
                 await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(Named<ScrollViewer>(window, "LiveFormScroll").Offset.Y <= 1 && !model.CanEditLiveDraft,
+                    "A restarted window starts with subject selection instead of guessing a previous destination", checks);
                 await Invoke(SubjectButton(window, "数学"));
                 Require(model.EditorText == mathDraft && model.OptionalText == "第九题选做。" &&
                     model.BringText == "实验记录本" && model.BringDateValue is not null,
@@ -404,11 +447,11 @@ internal static partial class DesktopChecks
         }
     }
 
-    private static bool BodyPreviewVisible(ScrollViewer form, TextBlock heading, TextBox body)
+    private static bool BodyPreviewVisible(ScrollViewer form, TextBlock heading, TextBox body, int lines = 2)
     {
-        double twoLines = body.BorderThickness.Top + body.Padding.Top + 2 * body.LineHeight;
+        double previewHeight = body.BorderThickness.Top + body.Padding.Top + lines * body.LineHeight;
         return heading.TranslatePoint(default, form) is { Y: >= -1 } &&
-            body.TranslatePoint(new Point(0, twoLines), form) is { } bottom && bottom.Y <= form.Viewport.Height + 1;
+            body.TranslatePoint(new Point(0, previewHeight), form) is { } bottom && bottom.Y <= form.Viewport.Height + 1;
     }
 
     private static Button SubjectButton(Window window, string subject) => window.GetVisualDescendants().OfType<Button>().Single(

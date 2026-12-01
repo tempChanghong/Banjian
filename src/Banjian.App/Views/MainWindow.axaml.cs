@@ -90,7 +90,7 @@ internal sealed partial class MainWindow : Window
         if (args.PropertyName != nameof(BoardViewModel.EntryOpen)) return;
         if (Model.EntryOpen)
         {
-            if (Model.ShowLiveComposer) LiveComposer.ResetScroll();
+            if (Model.ShowLiveComposer) LiveComposer.Open();
             return;
         }
         LiveComposer.CancelBodyReveal();

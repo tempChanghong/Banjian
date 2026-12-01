@@ -37,6 +37,7 @@ internal sealed partial class BoardViewModel
     private CancellationTokenSource? _liveJob;
     private EntryRow? _liveSelected;
     private string? _liveSubjectId;
+    private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _lastClosedLiveDraft;
     private bool _liveReachable;
     private bool _liveCapabilityKnown;
     private Guid? _checkedMissing;
@@ -64,6 +65,12 @@ internal sealed partial class BoardViewModel
         _noticeScreen == _liveScreen && _noticeScreen is not null && _liveWorkspace is { } workspace &&
         !workspace.Results.Any(item => item.Choice.SubjectId == choice.SubjectId &&
             item.Choice.TargetId == choice.TargetId && item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
+    internal (SchoolEntryScope Scope, string SubjectId, string TargetId)? EditableLiveSelection =>
+        CanEditLiveDraft && _liveWorkspace is { } workspace && _liveSelected?.LiveChoice is { } choice
+            ? (workspace.Scope, choice.SubjectId, choice.TargetId) : null;
+    private bool HasSelectedLiveDraft => _liveSelected?.LiveChoice is { } choice && DraftFor(choice) is { HasInput: true };
+    internal bool CanResumeLiveDraft => _lastClosedLiveDraft is { } last &&
+        EditableLiveSelection == last && HasSelectedLiveDraft;
     public string LiveTargetLabel => _liveSelected is null ? "未选发布班级" : _liveSelected.Name;
     public bool HasLiveEditorText => !string.IsNullOrEmpty(EditorText);
     public bool HasLiveOptionalText => !string.IsNullOrEmpty(OptionalText);
@@ -81,7 +88,7 @@ internal sealed partial class BoardViewModel
     public bool HasMultipleLiveTargets => LiveTargets.Count > 1;
     public string SingleLiveTargetLabel => HasSingleLiveTarget ? LiveTargets[0].LiveChoice!.Target : "";
     public string SingleLiveTargetDescription => HasSingleLiveTarget && LiveTargets[0].LiveChoice!.IsCourseGroup
-        ? "走班教学班，已自动选择" : "本行政班 · 随班科目，已自动选择";
+        ? "走班" : "行政班";
     public ICommand SelectLiveSubjectCommand { get; private set; } = null!;
     public ICommand PublishLiveCommand { get; private set; } = null!;
     public string LivePublishLabel => HasLiveJob && !ShowLiveRecovery ? "处理中…" : "保存作业";
@@ -198,6 +205,7 @@ internal sealed partial class BoardViewModel
         if (_liveScreen == _noticeScreen) return;
         if (_liveWorkspace is not null && !FlushDrafts()) return;
         StopLiveRequests();
+        _lastClosedLiveDraft = null;
         SetLiveSaveNotice("");
         if (ShowLiveEntry && EntryOpen) ChangeSection(Section.Board);
         _liveScreen = _noticeScreen;
@@ -281,6 +289,7 @@ internal sealed partial class BoardViewModel
             var scope = _liveContext.Scope(new Uri(_liveScreen.Origin), _boardDate);
             if (_liveWorkspace?.Scope != scope)
             {
+                _liveSelected = null;
                 _liveWorkspace = null;
                 RunLocal(() => _liveWorkspace = new SchoolEntryWorkspace(_entryProfile, scope), clearFeedback: false);
                 _checkedMissing = null;

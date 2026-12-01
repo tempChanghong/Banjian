@@ -20,9 +20,14 @@
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
+        <Style Selector="Button.form-choice">
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
         <Style Selector="Button.form-choice.selected">
-            <Setter Property="Background" Value="#846741"/>
-            <Setter Property="Foreground" Value="#171918"/>
+            <Setter Property="Background" Value="#413A2D"/>
+            <Setter Property="BorderBrush" Value="#C9A45C"/>
+            <Setter Property="Foreground" Value="#FFFDF7"/>
         </Style>
         <Style Selector="Button.form-word">
             <Setter Property="MinWidth" Value="88"/>
@@ -47,9 +52,29 @@
             <Setter Property="MinHeight" Value="44"/>
             <Setter Property="Padding" Value="0"/>
         </Style>
-        <Style Selector="Button.form-choice:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.form-word:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.form-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.form-word:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.form-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#464943"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="Button.form-choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#434542"/>
+            <Setter Property="BorderBrush" Value="#5A5C57"/>
+            <Setter Property="Foreground" Value="#F6F7F4"/>
+        </Style>
+        <Style Selector="Button.form-choice:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#323432"/>
+            <Setter Property="BorderBrush" Value="#52544F"/>
+            <Setter Property="Foreground" Value="#E5E7E2"/>
+        </Style>
+        <Style Selector="Button.form-choice.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#4B4232"/>
+            <Setter Property="BorderBrush" Value="#D8B56F"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="Button.form-choice.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#383226"/>
+            <Setter Property="BorderBrush" Value="#B8934C"/>
+            <Setter Property="Foreground" Value="#F7F3E8"/>
         </Style>
         <Style Selector="Button.form-action.save:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#302A22"/>
@@ -151,20 +176,17 @@
                         </ItemsControl>
                     </StackPanel>
 
-                    <StackPanel IsVisible="{Binding HasSingleLiveTarget}" Margin="0,0,0,20">
-                        <TextBlock Classes="form-section" Text="发布到"/>
-                        <Border Background="#253326" Padding="16,12" MinHeight="60" CornerRadius="4"
-                                AutomationProperties.AutomationId="LiveSingleTarget">
-                            <Grid ColumnDefinitions="24,16,*">
-                                <Path Stroke="#56AE57" StrokeThickness="2" Width="24" Height="24" Stretch="Uniform"
-                                      VerticalAlignment="Center" Data="M 22,12 A 10,10 0 1 1 2,12 A 10,10 0 1 1 22,12 M 7,12 L 10.5,15.5 L 17,9"/>
-                                <TextBlock Grid.Column="2" Foreground="#74C674" TextWrapping="Wrap" VerticalAlignment="Center">
-                                    <Run FontWeight="Bold" Text="{Binding SingleLiveTargetLabel}"/>
-                                    <Run Text="  "/><Run Text="{Binding SingleLiveTargetDescription}"/>
-                                </TextBlock>
-                            </Grid>
-                        </Border>
-                    </StackPanel>
+                    <Border IsVisible="{Binding HasSingleLiveTarget}" Margin="0,0,0,16"
+                            Background="#2F2D2A" BorderBrush="#45413B" BorderThickness="1"
+                            Padding="12,5" MinHeight="32" CornerRadius="8"
+                            AutomationProperties.AutomationId="LiveSingleTarget">
+                        <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14"
+                                   LineHeight="20" Foreground="#A6A198">
+                            <Run Text="发布到&#160;&#160;"/>
+                            <Run Text="{Binding SingleLiveTargetLabel}" Foreground="#F7F5F0" FontWeight="SemiBold"/>
+                            <Run Text=" · "/><Run Text="{Binding SingleLiveTargetDescription}" Foreground="#9E998F"/>
+                        </TextBlock>
+                    </Border>
 
                     <StackPanel IsVisible="{Binding HasMultipleLiveTargets}" Margin="0,0,0,20">
                         <TextBlock Classes="form-section" Text="发布到"/>
@@ -306,7 +328,7 @@
                                 Click="GoToCarryDate"/>
                     </StackPanel>
                     <Button Grid.Column="1" Classes="form-action" VerticalAlignment="Center" Margin="0,0,8,0"
-                            Command="{Binding CloseEntryCommand}" Content="取消" AutomationProperties.AutomationId="LiveCloseEditor"/>
+                            Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>
                     <Button Grid.Column="2" Classes="form-action save" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LivePublish" AutomationProperties.Name="{Binding LivePublishLabel}"
                             Command="{Binding PublishLiveCommand}">

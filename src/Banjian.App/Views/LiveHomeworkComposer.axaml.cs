@@ -35,11 +35,13 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         };
     }
 
-    internal void ResetScroll()
+    internal void Open()
     {
         CancelBodyReveal();
         ClearQuickInputHint();
         FormScroll.ScrollToHome();
+        if (DataContext is BoardViewModel { CanResumeLiveDraft: true })
+            QueueBodyReveal();
     }
 
     internal void CancelBodyReveal() => _bodyRevealRequest++;
@@ -47,13 +49,13 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     internal void QueueBodyReveal()
     {
         long request = ++_bodyRevealRequest;
-        if (DataContext is not BoardViewModel { CanEditLiveDraft: true }) return;
+        if (DataContext is not BoardViewModel model || model.EditableLiveSelection is not { } selection) return;
 
         Dispatcher.UIThread.Post(() =>
         {
             // Work with the viewport after the destination row has been arranged.
             if (request != _bodyRevealRequest || !IsEffectivelyVisible ||
-                DataContext is not BoardViewModel { CanEditLiveDraft: true } ||
+                DataContext != model || model.EditableLiveSelection != selection ||
                 FormScroll.Viewport.Height <= 0 || BodyHeading.TranslatePoint(default, FormScroll) is not { } heading)
                 return;
 
