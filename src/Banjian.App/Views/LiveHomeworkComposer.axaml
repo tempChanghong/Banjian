@@ -178,7 +178,8 @@
                     </StackPanel>
 
                     <StackPanel Margin="0,0,0,20">
-                        <TextBlock Classes="form-section" Text="输入作业"/>
+                        <TextBlock x:Name="BodyHeading" Classes="form-section" Text="输入作业"
+                                   AutomationProperties.AutomationId="LiveBodyHeading"/>
                         <Grid>
                             <TextBox x:Name="LiveAssignmentEditor" Classes="form-field homework-text"
                                      AutomationProperties.AutomationId="LiveAssignmentEditor" AutomationProperties.Name="作业内容"

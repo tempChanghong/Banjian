@@ -91,6 +91,7 @@ internal sealed partial class BoardViewModel
     public EntryRow? LiveRecovery { get; private set; }
     public bool HasLiveRecovery => LiveRecovery is not null;
     public bool ShowLiveRecovery => HasLiveRecovery && !HasLiveJob;
+    public event Action? LiveSelectionChangedByUser;
 
     public string OptionalText
     {
@@ -130,13 +131,17 @@ internal sealed partial class BoardViewModel
             SetFeedback("");
             SetLiveSubject(subject.Id);
             UpdateLiveEntry();
+            LiveSelectionChangedByUser?.Invoke();
         }, value => Editing && !HasLiveJob && value is LiveEntrySubject subject && LiveSubjects.Contains(subject));
         SelectLiveChoiceCommand = Command(value =>
         {
             if (!FlushDrafts()) return;
+            var row = (EntryRow)value!;
+            bool changed = _liveSelected != row;
             SetFeedback("");
-            _liveSelected = (EntryRow)value!;
+            _liveSelected = row;
             UpdateLiveEntry();
+            if (changed) LiveSelectionChangedByUser?.Invoke();
         }, value => Editing && !HasLiveJob && value is EntryRow row && LiveTargets.Contains(row));
         PublishLiveCommand = Command(_ =>
         {

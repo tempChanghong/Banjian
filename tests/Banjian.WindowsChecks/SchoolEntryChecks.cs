@@ -71,6 +71,10 @@ internal static partial class DesktopChecks
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal) &&
                     Named<Border>(window, "LiveSingleTarget").IsEffectivelyVisible,
                     "A single administrative class is selected and visible in the fixed action row", checks);
+                var form = Named<ScrollViewer>(window, "LiveFormScroll");
+                var bodyHeading = Named<TextBlock>(window, "LiveBodyHeading");
+                Require(form.Offset.Y <= 1 && BodyPreviewVisible(form, bodyHeading, body),
+                    "Wide view stays at its original scroll position when the preview already fits", checks);
                 body.Text = "练习册";
                 body.Focus();
                 body.CaretIndex = 0;
@@ -86,7 +90,6 @@ internal static partial class DesktopChecks
                 var date = Named<CalendarDatePicker>(window, "LiveBringDate");
                 date.SelectedDate = fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue);
                 await WaitForLayout();
-                var form = Named<ScrollViewer>(window, "LiveFormScroll");
                 var sheet = Named<Border>(window, "LiveEntrySurface");
                 var footer = Named<Border>(window, "LiveFooter");
                 Require(model.CanPublishLive && model.BringDateValue?.Date == fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue) &&
@@ -120,6 +123,53 @@ internal static partial class DesktopChecks
                         button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "ReviewEntry"),
                     "At 840×600, the reference width and four-plus-two subject grid preserve direct save", checks);
                 await Snapshot(window, output, "02-entry-narrow.png");
+                Require(!BodyPreviewVisible(form, bodyHeading, body), "Narrow view initially puts the preview below the fold", checks);
+
+                var chinese = SubjectButton(window, "语文");
+                window.Activate();
+                chinese.Focus();
+                await WaitForLayout();
+                if (GetForegroundWindow() != window.TryGetPlatformHandle()!.Handle || !chinese.IsFocused)
+                    throw new InvalidOperationException("The subject button does not have foreground keyboard focus.");
+                keybd_event(0x20, 0, 0, UIntPtr.Zero);
+                keybd_event(0x20, 0, 2, UIntPtr.Zero);
+                await WaitForNotice(() => model.LiveSaveDestination.StartsWith("语文", StringComparison.Ordinal));
+                await WaitForLayout();
+                await Snapshot(window, output, "02a-single-target-reveal.png");
+                Require(form.Offset.Y > 0 && BodyPreviewVisible(form, bodyHeading, body) && chinese.IsFocused &&
+                    window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                    "Selecting the single-class subject with Space reveals the heading and two lines without moving focus", checks);
+
+                form.ScrollToHome();
+                await WaitForLayout();
+                // An immediate change to a subject that still needs a target cancels the earlier reveal.
+                model.SelectLiveSubjectCommand.Execute(SubjectButton(window, "数学").CommandParameter);
+                model.SelectLiveSubjectCommand.Execute(SubjectButton(window, "物理").CommandParameter);
+                await WaitForLayout();
+                Require(form.Offset.Y <= 1 && !model.CanEditLiveDraft,
+                    "Switching to a multiple-target subject cancels any reveal until a destination is chosen", checks);
+                var firstTarget = Target(window, "走班 · 物理走班 A 组");
+                firstTarget.Focus();
+                await Invoke(firstTarget);
+                double targetOffset = form.Offset.Y;
+                var otherTarget = Target(window, "走班 · 物理走班 C 组");
+                otherTarget.Focus();
+                await Invoke(otherTarget);
+                Require(targetOffset > 0 && Math.Abs(form.Offset.Y - targetOffset) <= 1 &&
+                    BodyPreviewVisible(form, bodyHeading, body) && otherTarget.IsFocused && !body.IsFocused &&
+                    window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                    "An explicit course group reveals the preview; switching groups keeps the position and selection focus", checks);
+                await Snapshot(window, output, "02b-course-target-reveal.png");
+
+                form.ScrollToHome();
+                await WaitForLayout();
+                model.SelectLiveSubjectCommand.Execute(SubjectButton(window, "数学").CommandParameter);
+                form.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.PageDown });
+                form.Offset = new Vector(0, 150);
+                await WaitForLayout();
+                Require(Math.Abs(form.Offset.Y - 150) <= 1 && model.EditorText == mathDraft,
+                    "A manual offset supersedes a queued reveal without changing the selected draft", checks);
+
                 form.Offset = new Vector(0, Math.Max(0, form.Offset.Y + body.TranslatePoint(default, form)!.Value.Y - 16));
                 await Snapshot(window, output, "02c-narrow-body.png");
                 var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
@@ -279,6 +329,13 @@ internal static partial class DesktopChecks
                 writes.All(item => !item.GetProperty("isCertified").GetBoolean());
             if (!correct) throw new InvalidOperationException("Database fields or class targets differ from the selected draft.");
         }
+    }
+
+    private static bool BodyPreviewVisible(ScrollViewer form, TextBlock heading, TextBox body)
+    {
+        double twoLines = body.BorderThickness.Top + body.Padding.Top + 2 * body.LineHeight;
+        return heading.TranslatePoint(default, form) is { Y: >= -1 } &&
+            body.TranslatePoint(new Point(0, twoLines), form) is { } bottom && bottom.Y <= form.Viewport.Height + 1;
     }
 
     private static Button SubjectButton(Window window, string subject) => window.GetVisualDescendants().OfType<Button>().Single(
