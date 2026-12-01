@@ -1,0 +1,97 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Platform;
+using Banjian;
+
+internal static partial class DesktopChecks
+{
+    [ComImport, Guid("37C994E7-432B-4834-A2F7-DCE1F13B834B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITipInvocation
+    {
+        void Toggle(IntPtr window);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDesktopWindow();
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetKeyboardLayout(uint threadId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr LoadKeyboardLayout(string keyboardId, uint flags);
+    [DllImport("user32.dll")]
+    private static extern IntPtr ActivateKeyboardLayout(IntPtr layout, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extraInfo);
+
+    [SupportedOSPlatform("windows")]
+    private static async Task CheckNativeEntryKeyboard(Window window, TextBox editor, List<string> checks, string output)
+    {
+        IntPtr previous = GetKeyboardLayout(0);
+        var keyboardExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
+            "microsoft shared", "ink", "TabTip.exe");
+        var keyboardClass = Type.GetTypeFromCLSID(new Guid("4CE576FA-83DC-4F88-951C-9D0782B4E376"), throwOnError: true)!;
+        var shell = (ITipInvocation)Activator.CreateInstance(keyboardClass)!;
+        bool openedByTest = false;
+        try
+        {
+            window.Activate();
+            editor.Focus();
+            await WaitForLayout();
+            _ = LoadKeyboardLayout("00000804", 1);
+            long activeLanguage = GetKeyboardLayout(0).ToInt64() & 0xffff;
+            using var process = Process.Start(new ProcessStartInfo(keyboardExe) { UseShellExecute = true });
+            await Task.Delay(750);
+            if (window.InputPane?.State != InputPaneState.Open)
+            {
+                shell.Toggle(GetDesktopWindow());
+                openedByTest = true;
+            }
+            var end = DateTime.UtcNow.AddSeconds(6);
+            while (window.InputPane?.State != InputPaneState.Open && DateTime.UtcNow < end)
+                await Task.Delay(100);
+            var pane = window.InputPane;
+            Console.WriteLine($"Native keyboard: active LANGID=0x{activeLanguage:x}, state={pane?.State}, bounds={pane?.OccludedRect}");
+            Require(activeLanguage == 0x0804 && pane?.State == InputPaneState.Open && pane.OccludedRect.Height > 0,
+                "The real Windows touch keyboard opens in the Chinese input layout", checks);
+            await WaitForLayout();
+            var review = Named<Button>(window, "ReviewEntry");
+            Rect overlap = pane!.OccludedRect.Intersect(new Rect(window.ClientSize));
+            Require(overlap.Height > 0 && review.TranslatePoint(new Point(0, review.Bounds.Height), window) is { } bottom &&
+                    bottom.Y <= overlap.Top + 1 && editor.IsFocused,
+                "The real keyboard leaves the focused editor and review action above its occlusion", checks);
+            IntPtr handle = window.TryGetPlatformHandle()!.Handle;
+            string before = editor.Text ?? "";
+            editor.CaretIndex = before.Length;
+            foreach (byte key in new byte[] { 0x4E, 0x49, 0x20 })
+            {
+                if (GetForegroundWindow() != handle || !editor.IsFocused)
+                    throw new InvalidOperationException("The test editor lost foreground input.");
+                keybd_event(key, 0, 0, UIntPtr.Zero);
+                keybd_event(key, 0, 2, UIntPtr.Zero);
+                await Task.Delay(160);
+            }
+            await WaitForLayout();
+            Require(editor.Text is { } typed && typed.StartsWith(before, StringComparison.Ordinal) &&
+                    typed[before.Length..].Any(ch => ch is >= '\u4e00' and <= '\u9fff'),
+                "Microsoft Pinyin commits Chinese text while the touch keyboard is open", checks);
+            await Snapshot(window, output, "02b-native-keyboard-docked.png");
+            editor.Text = before;
+            await Invoke(review);
+            var model = (BoardViewModel)window.DataContext!;
+            Require(model.Reviewing, "Review is reachable through the actual button while the native keyboard is up", checks);
+            model.ReturnToEditCommand.Execute(null);
+            await WaitForLayout();
+        }
+        finally
+        {
+            if (openedByTest && window.InputPane?.State == InputPaneState.Open) shell.Toggle(GetDesktopWindow());
+            _ = ActivateKeyboardLayout(previous, 0);
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+}

@@ -39,7 +39,7 @@ public sealed class SchoolNoticeException(HttpStatusCode status, string code, Ti
 }
 
 /// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>
-public sealed class SchoolNoticeClient(HttpClient http)
+public sealed partial class SchoolNoticeClient(HttpClient http)
 {
     private const string ScreenRoot = "api/v2/classroom-screens/";
     private const int PageSize = 100;
@@ -137,10 +137,10 @@ public sealed class SchoolNoticeClient(HttpClient http)
     }
 
     private async Task<JsonDocument> Send(Uri origin, HttpMethod method, string path, string? token, HttpContent? body,
-        CancellationToken cancellation)
+        CancellationToken cancellation, string root = ScreenRoot, JsonValueKind dataKind = JsonValueKind.Object)
     {
         if (!TryOrigin(origin.AbsoluteUri, out _)) throw new ArgumentException("服务器地址须为 HTTPS 站点根地址。");
-        using var request = new HttpRequestMessage(method, new Uri(origin, ScreenRoot + path)) { Content = body };
+        using var request = new HttpRequestMessage(method, new Uri(origin, root + path)) { Content = body };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
         if (token is not null) request.Headers.Add("X-Classworks-Screen-Token", token);
@@ -165,7 +165,7 @@ public sealed class SchoolNoticeClient(HttpClient http)
             cancellationToken: cancellation).ConfigureAwait(false);
         if (document.RootElement.ValueKind == JsonValueKind.Object &&
             document.RootElement.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True &&
-            document.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+            document.RootElement.TryGetProperty("data", out var data) && data.ValueKind == dataKind)
             return document;
         document.Dispose();
         throw new InvalidDataException("服务端未返回有效的通知数据。");

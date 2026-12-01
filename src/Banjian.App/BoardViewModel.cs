@@ -22,15 +22,51 @@ internal sealed class EntryRow(Subject subject) : ViewState
 {
     public Subject SubjectInfo { get; } = subject;
     public string Subject => SubjectInfo.Name;
+    public Avalonia.Media.IBrush ChoiceFill => Avalonia.Media.Brush.Parse(IsSelected ? "#F2B56B" : "#272823");
+    public Avalonia.Media.IBrush ChoiceInk => Avalonia.Media.Brush.Parse(IsSelected ? "#242017" : "#E8E6DB");
+    public bool HasOptional => Optional.Length > 0;
+    public bool HasBring => Bring.Length > 0;
+    public bool HasRequest => LiveOperation is not null || HasPending;
+    public string Name => $"{Subject} · {Scope}";
+    public SchoolEntryChoice? LiveChoice { get; init; }
+    public SchoolEntryOperation? LiveOperation { get; private set; }
+    public string Optional { get; private set; } = "";
+    public string Bring { get; private set; } = "";
+    public string BringDate { get; private set; } = "";
+    public string BringSummary => Bring.Length == 0 ? "" : $"{Bring} · {BringDate}";
+    public string Error => LiveOperation?.Error ?? "";
+    public bool HasError => Error.Length > 0;
+    public bool MayRetry { get; private set; }
+    public string RetryLabel { get; private set; } = "";
     public string Scope => SubjectInfo.TargetName;
     public string Body { get; private set; } = "";
     public string Summary => string.IsNullOrWhiteSpace(Body) ? "未填写" : Body;
     public bool HasBody => !string.IsNullOrWhiteSpace(Body);
     public bool IsSelected { get; private set; }
     public Publication? Receipt { get; private set; }
-    public bool HasPending => Receipt is { Confirmed: false };
-    public string Status => Receipt switch { { Confirmed: true } => "已保存", not null => "待核实", _ => HasBody ? "草稿" : "未填写" };
-    public string RequestDisplay => Receipt is null ? "" : $"编号 {Receipt.RequestId:N}";
+    public bool HasPending => LiveOperation?.State == SchoolEntryState.Pending || Receipt is { Confirmed: false };
+    public string Status => LiveOperation?.State switch
+    {
+        SchoolEntryState.Saved => LiveOperation.Recovered ? "已保存 · 原编号已核对" : "已保存 · 待教师确认",
+        SchoolEntryState.Pending => "待核实",
+        SchoolEntryState.Unsent => "未发送",
+        SchoolEntryState.Rejected => "未保存",
+        _ => Receipt switch { { Confirmed: true } => "已保存", not null => "待核实", _ => HasBody ? "草稿" : "未填写" }
+    };
+    public string RequestDisplay => (LiveOperation?.RequestId ?? Receipt?.RequestId) is { } id ? $"编号 {id:N}" : "";
+
+    public void UpdateLive(SchoolEntryDraft? draft, bool selected, SchoolEntryOperation? operation = null, bool mayRetry = false, bool confirmRetry = false)
+    {
+        Body = draft?.Body ?? "";
+        Optional = draft?.Optional ?? "";
+        Bring = draft?.Bring ?? "";
+        BringDate = draft?.BringDate ?? "";
+        IsSelected = selected;
+        LiveOperation = operation;
+        MayRetry = mayRetry;
+        RetryLabel = confirmRetry ? "确认发送原作业" : operation?.State == SchoolEntryState.Unsent ? "发送这笔" : "再次发送这笔";
+        Changed("");
+    }
 
     public void Update(string body, bool selected, Publication? receipt)
     {
@@ -69,9 +105,9 @@ internal sealed partial class BoardViewModel : ViewState
     public string BoardDateText => $"{_boardDate.Month} 月 {_boardDate.Day} 日  {ChineseDate.GetDayName(_boardDate.DayOfWeek)}";
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
-    public string ScopeLabel => $"{ClassName} · 11 月 30 日";
-    public string TargetLabel => _active.SubjectInfo.TargetId == "class-4" ? $"行政班 · {_active.Scope}" : $"走班 · {_active.Scope}";
-    public string ActiveSubject => _active.Subject;
+    public string ScopeLabel => $"{ClassName} · {BoardDateText}";
+    public string TargetLabel => ShowLiveEntry ? LiveTargetLabel : _active.SubjectInfo.TargetId == "class-4" ? $"行政班 · {_active.Scope}" : $"走班 · {_active.Scope}";
+    public string ActiveSubject => ShowLiveEntry ? _liveSelected?.Subject ?? "选择科目" : _active.Subject;
     public string SyncLabel => _schoolNotices ? "学校作业板" : _workspace is null ? "本机记录暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
@@ -94,18 +130,22 @@ internal sealed partial class BoardViewModel : ViewState
     public IEnumerable<BoardCard> LeftHalf => CardsInColumn(LedgerColumns, 0);
     public IEnumerable<BoardCard> RightHalf => CardsInColumn(LedgerColumns, 1);
     public BoardCard? Detail { get; private set; }
-    public IReadOnlyList<EntryRow> EntryRows { get; }
-    public IEnumerable<EntryRow> ResultRows => EntryRows.Where(row => row.Receipt is not null).OrderByDescending(row => row.HasPending);
-    public string EntryActionLabel => _workspace?.ShowResults == true ? "查看提交结果" : "录入作业";
+    private readonly IReadOnlyList<EntryRow> _trialRows;
+    public IReadOnlyList<EntryRow> EntryRows => ShowLiveEntry ? LiveChoices : _trialRows;
+    public IEnumerable<EntryRow> ReviewRows => ShowLiveEntry ? LiveChoices.Where(row => row.HasBody) : EntryRows;
+    public IEnumerable<EntryRow> ResultRows => ShowLiveEntry ? LiveResultRows : EntryRows.Where(row => row.Receipt is not null).OrderByDescending(row => row.HasPending);
+    public string EntryActionLabel => (ShowLiveEntry ? _liveWorkspace?.Results.Count > 0 : _workspace?.ShowResults == true) ? "查看提交结果" : "录入作业";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
-    public bool CanReview => _workspace?.Drafts.Count > 0;
-    public bool CanSubmit => Reviewing && CanReview;
-    public bool HasPendingRows => _workspace?.HasPending == true;
-    public int SubmittedCount => _workspace?.CurrentResults.Count(item => item.Confirmed) ?? 0;
+    public bool CanReview => ShowLiveEntry ? CanReviewLive : _workspace?.Drafts.Count > 0;
+    public string SubmitEntryLabel => ShowLiveEntry ? "确认提交" : "确认发布";
+    public bool CanSubmit => Reviewing && CanReview && (!ShowLiveEntry || _liveJob is null);
+    public bool HasPendingRows => ShowLiveEntry ? _liveWorkspace?.HasUnresolved == true : _workspace?.HasPending == true;
+    public int SubmittedCount => ShowLiveEntry ? _liveWorkspace?.Results.Count(item => item.State == SchoolEntryState.Saved) ?? 0 : _workspace?.CurrentResults.Count(item => item.Confirmed) ?? 0;
     public string ResultSummary
     {
         get
         {
+            if (ShowLiveEntry) return $"已保存 {SubmittedCount} 条 · 待核实 {_liveWorkspace?.Results.Count(item => item.State == SchoolEntryState.Pending) ?? 0} 条";
             int pending = _workspace?.CurrentResults.Count(item => !item.Confirmed) ?? 0;
             return pending > 0 ? $"已保存 {SubmittedCount} 科 · {pending} 科待核实" : $"已保存 {SubmittedCount} 科";
         }
@@ -121,6 +161,11 @@ internal sealed partial class BoardViewModel : ViewState
         {
             value ??= "";
             if (string.Equals(_editorText, value, StringComparison.Ordinal) || !Editing) return;
+            if (ShowLiveEntry)
+            {
+                if (ReadSelectedLive() is { } draft) StageLive(draft with { Body = value });
+                return;
+            }
             _editorText = value;
             _workspace!.StageText(_active.SubjectInfo.Id, value);
             _active.Update(value, true, null);
@@ -148,8 +193,8 @@ internal sealed partial class BoardViewModel : ViewState
         IReadOnlyList<BoardCard>? trialCards = null)
     {
         _trialCards = trialCards ?? TrialBoard.Cards;
-        EntryRows = TrialBoard.Subjects.Select(subject => new EntryRow(subject)).ToArray();
-        _active = EntryRows[0];
+        _trialRows = TrialBoard.Subjects.Select(subject => new EntryRow(subject)).ToArray();
+        _active = _trialRows[0];
         try { _workspace = new(profile, TrialBoard.Scope, TrialBoard.Subjects, new TrialTransport(profile)); }
         catch (Exception error) when (IsStorageError(error))
         {
@@ -157,7 +202,7 @@ internal sealed partial class BoardViewModel : ViewState
         }
         _draftTimer.Tick += (_, _) => FlushDrafts();
 
-        OpenEntryCommand = Command(_ => OpenEntry(), _ => !_schoolNotices && _boardDate == TrialBoard.Scope.Date && _workspace is not null && !EntryOpen);
+        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && (ShowLiveEntry ? ShowEntryAction : _boardDate == TrialBoard.Scope.Date && _workspace is not null));
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
         CloseEntryCommand = Command(_ => CloseEntry(), _ => EntryOpen);
         OpenDetailCommand = Command(value =>
@@ -181,15 +226,21 @@ internal sealed partial class BoardViewModel : ViewState
             if (FlushDrafts()) ChangeSection(Section.Review);
         }, _ => Editing && CanReview);
         ReturnToEditCommand = Command(_ => ChangeSection(Section.Editing), _ => Reviewing);
-        SubmitCommand = Command(_ => Submit(), _ => CanSubmit);
-        VerifyCommand = Command(value => Verify((EntryRow)value!), value => ShowingResults && value is EntryRow { HasPending: true });
+        SubmitCommand = Command(_ => { if (ShowLiveEntry) _ = RunLiveBatchAsync(); else Submit(); }, _ => CanSubmit);
+        VerifyCommand = Command(value =>
+        {
+            if (((EntryRow)value!).LiveOperation is { } original) _ = VerifyLiveAsync(original);
+            else Verify((EntryRow)value!);
+        }, value => ShowingResults && _liveJob is null && value is EntryRow { HasPending: true });
         FinishCommand = Command(_ =>
         {
-            if (RunLocal(() => _workspace!.Finish())) ChangeSection(Section.Board);
-        }, _ => ShowingResults && !HasPendingRows);
+            if (RunLocal(() => { if (ShowLiveEntry) _liveWorkspace!.Finish(); else _workspace!.Finish(); }))
+                ChangeSection(ShowLiveEntry && _liveWorkspace!.Drafts.Count > 0 ? Section.Editing : Section.Board);
+        }, _ => ShowingResults && _liveJob is null && !HasPendingRows);
 
         InitializeBoardPresentation();
         InitializeNotices(profile, noticeClient);
+        InitializeLiveEntry(profile);
         UpdateBoard();
         UpdateEntry();
     }
@@ -207,6 +258,7 @@ internal sealed partial class BoardViewModel : ViewState
     public bool FlushDrafts()
     {
         _draftTimer.Stop();
+        if (ShowLiveEntry || _liveWorkspace is not null) return _liveWorkspace is null || RunLocal(_liveWorkspace.Flush, clearFeedback: false);
         return _workspace is null || RunLocal(() => _workspace.FlushDrafts(), clearFeedback: false);
     }
 
@@ -229,12 +281,19 @@ internal sealed partial class BoardViewModel : ViewState
     private void OpenEntry()
     {
         ClearDetail();
-        ChangeSection(_workspace!.ShowResults ? Section.Results : Section.Editing);
+        if (ShowLiveEntry)
+        {
+            ChangeSection(_liveWorkspace?.Results.Count > 0 ? Section.Results : Section.Editing);
+            _ = RefreshLiveContextAsync();
+        }
+        else ChangeSection(_workspace!.ShowResults ? Section.Results : Section.Editing);
     }
 
     private void CloseEntry()
     {
-        if (FlushDrafts()) ChangeSection(Section.Board);
+        if (!FlushDrafts()) return;
+        _confirmRetry = null;
+        ChangeSection(Section.Board);
     }
 
     private void ClearDetail()
@@ -318,7 +377,8 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateEntry()
     {
-        foreach (EntryRow item in EntryRows)
+        if (ShowLiveEntry) { UpdateLiveEntry(); return; }
+        foreach (EntryRow item in _trialRows)
         {
             var receipt = ShowingResults ? _workspace?.CurrentResults.SingleOrDefault(result =>
                 result.Entry.SubjectId == item.SubjectInfo.Id) : null;
@@ -338,7 +398,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
-            nameof(EntryMargin), nameof(KeyboardPadding) })
+            nameof(EntryMargin), nameof(KeyboardPadding), nameof(ShowLiveChoices) })
             Changed(property);
     }
 

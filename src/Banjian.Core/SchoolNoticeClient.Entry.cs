@@ -1,0 +1,124 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Banjian.Core;
+
+public sealed record SchoolEntryScope(string Origin, string SchoolId, string TermId, string BindingId, string ClassId, DateOnly Date);
+public sealed record SchoolEntryChoice(string SubjectId, string Subject, string TargetId, string Target, bool IsCourseGroup);
+public sealed record SchoolEntryContext(string SchoolId, string TermId, string BindingId, string ClassId, long CredentialVersion,
+    SchoolEntryChoice[] Choices)
+{
+    public SchoolEntryScope Scope(Uri origin, DateOnly date) =>
+        new(origin.AbsoluteUri, SchoolId, TermId, BindingId, ClassId, date);
+}
+
+public sealed record SchoolEntryDraft(string SubjectId, string TargetId, string Body, string Optional, string Bring, string BringDate)
+{
+    public bool HasInput => !string.IsNullOrWhiteSpace(Body + Optional + Bring + BringDate);
+    public bool IsValid => !string.IsNullOrWhiteSpace(Body) && Optional.Trim().Length <= 6000 && Bring.Trim().Length <= 500 && IsBringDateValid;
+    public bool IsBringDateValid => string.IsNullOrWhiteSpace(Bring)
+            ? string.IsNullOrWhiteSpace(BringDate)
+            : DateOnly.TryParseExact(BringDate.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                && date.Year >= 2000;
+}
+
+public sealed record SchoolEntryReceipt(string ClientRequestId, string PublicationId, string BindingId, string SchoolId,
+    string TermId, string AdministrativeClassId, string BoardDate, string SubjectId, string TargetWorkspaceId, int AcceptedRevision)
+{
+    public bool Matches(SchoolEntryScope scope, SchoolEntryOperation operation) =>
+        ClientRequestId == operation.RequestId.ToString("N") && AcceptedRevision > 0 &&
+        !string.IsNullOrWhiteSpace(PublicationId) && SchoolId == scope.SchoolId && TermId == scope.TermId &&
+        BindingId == scope.BindingId && AdministrativeClassId == scope.ClassId &&
+        BoardDate == scope.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) &&
+        SubjectId == operation.Draft.SubjectId && TargetWorkspaceId == operation.Draft.TargetId;
+}
+
+public sealed partial class SchoolNoticeClient
+{
+    public async Task<SchoolEntryContext?> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation)
+    {
+        using JsonDocument document = await Send(origin, HttpMethod.Get, "session", session.Token, null, cancellation).ConfigureAwait(false);
+        JsonElement data = document.RootElement.GetProperty("data");
+        if (!data.TryGetProperty("publicationReceiptLookup", out var capability) || capability.ValueKind != JsonValueKind.True)
+            return null;
+        JsonElement binding = data.GetProperty("binding");
+        string schoolId = RequiredString(binding, "schoolId"), bindingId = RequiredString(binding, "id");
+        string classId = RequiredString(binding, "administrativeClassId");
+        string termId = RequiredString(binding.GetProperty("administrativeClass"), "termId");
+        long credentialVersion = binding.GetProperty("credentialVersion").GetInt64();
+        if (schoolId != session.SchoolId || bindingId != session.BindingId || credentialVersion < 1)
+            throw new InvalidDataException("大屏录入范围与当前会话不符。");
+
+        using JsonDocument catalog = await Send(origin, HttpMethod.Get,
+            "subjects?schoolId=" + Uri.EscapeDataString(schoolId), null, null, cancellation, "api/v2/catalog/", JsonValueKind.Array)
+            .ConfigureAwait(false);
+        var subjects = catalog.RootElement.GetProperty("data").EnumerateArray().ToDictionary(item => RequiredString(item, "id"),
+            item => RequiredString(item, "name"), StringComparer.Ordinal);
+        var choices = new List<SchoolEntryChoice>();
+        foreach (var row in data.GetProperty("workspaces").EnumerateArray())
+        {
+            if (RequiredString(row, "termId") != termId) throw new InvalidDataException("录入目标不在当前学期。");
+            string targetId = RequiredString(row, "id"), target = RequiredString(row, "name");
+            switch (RequiredString(row, "type"))
+            {
+                case "ADMIN_CLASS" when targetId == classId:
+                    foreach (var rule in row.GetProperty("subjectRules").EnumerateArray())
+                    {
+                        if (RequiredString(rule, "deliveryMode") != "ADMIN_CLASS") continue;
+                        string subjectId = RequiredString(rule, "subjectId");
+                        if (subjects.TryGetValue(subjectId, out var subject))
+                            choices.Add(new(subjectId, subject, targetId, target, false));
+                    }
+                    break;
+                case "COURSE_GROUP":
+                    string groupSubject = RequiredString(row, "subjectId");
+                    if (subjects.TryGetValue(groupSubject, out string? name))
+                        choices.Add(new(groupSubject, name, targetId, target, true));
+                    break;
+            }
+        }
+        return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray());
+    }
+
+    public async Task SubmitEntryAsync(Uri origin, SchoolScreenSession session, SchoolEntryScope scope,
+        SchoolEntryOperation operation, CancellationToken cancellation)
+    {
+        SchoolEntryDraft draft = operation.Draft;
+        var metadata = new Dictionary<string, object>();
+        if (draft.Optional.Length > 0) metadata.Add("optionalContent", draft.Optional);
+        if (draft.Bring.Length > 0) metadata.Add("preparation", new { text = draft.Bring, date = draft.BringDate });
+        using JsonDocument result = await Send(origin, HttpMethod.Post, "publications", session.Token,
+            JsonContent.Create(new
+            {
+                clientRequestId = operation.RequestId.ToString("N"),
+                subjectId = draft.SubjectId,
+                targetWorkspaceIds = new[] { draft.TargetId },
+                boardDate = scope.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                content = draft.Body,
+                contentJson = metadata
+            }), cancellation).ConfigureAwait(false);
+        JsonElement publication = result.RootElement.GetProperty("data");
+        if (RequiredString(publication, "creationRequestId") != operation.RequestId.ToString("N") ||
+            RequiredString(publication, "creationScreenBindingId") != scope.BindingId)
+            throw new InvalidDataException("提交回复与原编号不一致。");
+    }
+
+    public async Task<SchoolEntryReceipt?> FindEntryAsync(Uri origin, SchoolScreenSession session, Guid requestId,
+        CancellationToken cancellation)
+    {
+        try
+        {
+            using JsonDocument result = await Send(origin, HttpMethod.Get, $"publication-requests/{requestId:N}",
+                session.Token, null, cancellation).ConfigureAwait(false);
+            return result.RootElement.GetProperty("data").Deserialize<SchoolEntryReceipt>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                ?? throw new InvalidDataException("原编号回执格式不正确。");
+        }
+        catch (SchoolNoticeException error) when (error.Status == HttpStatusCode.NotFound &&
+            error.Code == "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND")
+        {
+            return null;
+        }
+    }
+}

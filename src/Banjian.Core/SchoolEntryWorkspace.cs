@@ -1,0 +1,127 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Banjian.Core;
+
+public enum SchoolEntryState { Unsent, Pending, Saved, Rejected }
+
+public sealed record SchoolEntryOperation(Guid RequestId, SchoolEntryDraft Draft, SchoolEntryChoice Choice, SchoolEntryState State,
+    bool Recovered = false, string Error = "");
+
+public sealed record SchoolEntryStateFile(SchoolEntryScope Scope, SchoolEntryDraft[] Drafts, SchoolEntryOperation[] Results);
+
+public sealed class SchoolEntryWorkspace
+{
+    private readonly LocalJsonFile<SchoolEntryStateFile> _file;
+    private SchoolEntryStateFile _state;
+    private bool _dirty;
+
+    public SchoolEntryScope Scope => _state.Scope;
+    public IReadOnlyList<SchoolEntryDraft> Drafts => _state.Drafts;
+    public IReadOnlyList<SchoolEntryOperation> Results => _state.Results;
+    public bool HasUnresolved => _state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
+
+    public SchoolEntryWorkspace(string profile, SchoolEntryScope scope)
+    {
+        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)));
+        _file = new(Path.Combine(profile, "school-homework", key + ".json"));
+        _state = _file.Read(() => new(scope, [], []));
+        if (_state.Scope != scope || _state.Drafts is null || _state.Results is null ||
+            _state.Drafts.Any(draft => !IsDraft(draft)) ||
+            _state.Drafts.Select(draft => (draft.SubjectId, draft.TargetId)).Distinct().Count() != _state.Drafts.Length ||
+            _state.Results.Any(item => item is null || item.RequestId == Guid.Empty || !IsDraft(item.Draft) ||
+                !item.Draft.IsValid || item.Choice is null || item.Choice.SubjectId != item.Draft.SubjectId ||
+                item.Choice.TargetId != item.Draft.TargetId || !Enum.IsDefined(item.State)) ||
+            _state.Results.Select(item => item.RequestId).Distinct().Count() != _state.Results.Length)
+            throw new InvalidDataException("本机作业草稿或原编号记录不完整。");
+    }
+
+    public void Stage(SchoolEntryDraft draft)
+    {
+        var other = _state.Drafts.Where(item => !SameTarget(item, draft)).ToArray();
+        _state = _state with { Drafts = draft.HasInput ? [..other, draft] : other };
+        _dirty = true;
+    }
+
+    public void Flush()
+    {
+        if (_dirty) Save(_state);
+    }
+
+    public void Queue(IReadOnlyList<SchoolEntryChoice> choices)
+    {
+        if (_state.Results.Length != 0 || _state.Drafts.Length == 0 || _state.Drafts.Any(draft => !draft.IsValid))
+            throw new InvalidDataException("请先核对本机草稿和上一批操作。");
+        var queued = new List<SchoolEntryOperation>();
+        foreach (var draft in _state.Drafts)
+        {
+            SchoolEntryChoice? choice = choices.SingleOrDefault(item => item.SubjectId == draft.SubjectId && item.TargetId == draft.TargetId);
+            if (choice is null) throw new InvalidDataException("作业接收目标已变化。");
+            queued.Add(new(Guid.NewGuid(), draft with
+            {
+                Body = draft.Body.Trim(), Optional = draft.Optional.Trim(), Bring = draft.Bring.Trim(), BringDate = draft.BringDate.Trim()
+            }, choice, SchoolEntryState.Unsent));
+        }
+        Save(_state with { Results = queued.ToArray() });
+    }
+
+    public SchoolEntryOperation Begin(Guid requestId) => Set(requestId, SchoolEntryState.Pending);
+
+    public void Accept(Guid requestId, bool recovered = false) => Set(requestId, SchoolEntryState.Saved, recovered: recovered);
+
+    public void Reject(Guid requestId, string error) => Set(requestId, SchoolEntryState.Rejected, error);
+
+    public void Finish()
+    {
+        if (HasUnresolved) throw new InvalidDataException("仍有原操作需要核对。");
+        Save(_state with { Results = [] });
+    }
+
+    private SchoolEntryOperation Set(Guid requestId, SchoolEntryState state, string error = "", bool recovered = false)
+    {
+        var current = _state.Results.Single(item => item.RequestId == requestId);
+        if (current.State is SchoolEntryState.Saved or SchoolEntryState.Rejected)
+            throw new InvalidDataException("这笔作业已经有明确结果。");
+        var updated = current with { State = state, Error = error, Recovered = recovered };
+        Save(_state with
+        {
+            Results = _state.Results.Select(item => item.RequestId == requestId ? updated : item).ToArray(),
+            Drafts = state == SchoolEntryState.Saved ? _state.Drafts.Where(item => !SameTarget(item, updated.Draft)).ToArray() : _state.Drafts
+        });
+        return updated;
+    }
+
+    private void Save(SchoolEntryStateFile next)
+    {
+        _file.Write(next);
+        _state = next;
+        _dirty = false;
+    }
+
+    private static bool SameTarget(SchoolEntryDraft lhs, SchoolEntryDraft rhs) => lhs.SubjectId == rhs.SubjectId && lhs.TargetId == rhs.TargetId;
+
+    private static bool IsDraft(SchoolEntryDraft? draft) =>
+        draft is not null && !string.IsNullOrWhiteSpace(draft.SubjectId) && !string.IsNullOrWhiteSpace(draft.TargetId) &&
+        draft.Body is not null && draft.Optional is not null && draft.Bring is not null && draft.BringDate is not null;
+}
+
+
+public static class SchoolEntryContextCache
+{
+    private static LocalJsonFile<SchoolEntryContext> FileFor(string profile, string origin, SchoolScreenSession session)
+    {
+        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new[] { origin, session.SchoolId, session.BindingId, session.Token })));
+        return new(Path.Combine(profile, "school-homework", "targets-" + key + ".json"));
+    }
+
+    public static SchoolEntryContext? Load(string profile, string origin, SchoolScreenSession session)
+    {
+        var context = FileFor(profile, origin, session).Read(() => new("", "", "", "", 0, []));
+        return context.SchoolId == session.SchoolId && context.BindingId == session.BindingId &&
+            context.CredentialVersion > 0 && context.Choices is not null ? context : null;
+    }
+
+    public static void Save(string profile, string origin, SchoolScreenSession session, SchoolEntryContext context) =>
+        FileFor(profile, origin, session).Write(context);
+}

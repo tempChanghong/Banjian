@@ -85,6 +85,7 @@ internal sealed partial class BoardViewModel
             ClearDetail();
             NoticeCenterOpen = true;
             Changed(nameof(NoticeCenterOpen));
+            RaiseCommandStates();
             if (!HasSelectedNotice) SelectNotice(Notices.FirstOrDefault());
         });
         OpenNoticeFromBoardCommand = Command(value =>
@@ -138,6 +139,7 @@ internal sealed partial class BoardViewModel
     {
         if (_noticeScreen is null) return;
         _noticeTimer.Start();
+        _ = RefreshLiveContextAsync();
         if (CanRefreshNotices()) _ = ReadNoticesAsync();
     }
 
@@ -145,6 +147,7 @@ internal sealed partial class BoardViewModel
     {
         _noticeTimer.Stop();
         CancelNoticeRequest();
+        StopLiveRequests();
     }
 
     private bool CanRefreshNotices() => _noticeScreen is not null && _noticeRequest is null && !_noticeConnectionOpen &&
@@ -189,7 +192,7 @@ internal sealed partial class BoardViewModel
             _boardDate = SchoolToday;
             SelectNotice(null);
             if (EntryOpen) ChangeSection(Section.Board);
-            SetNoticeConnection(false, clearFeedback: false);
+            SetNoticeConnection(false);
             SetNoticeStatus("正在读取学校作业板");
             ApplySchoolNoticeBoard();
             UpdateNoticeList();
@@ -224,6 +227,7 @@ internal sealed partial class BoardViewModel
             SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(new Uri(saved.Origin), session, date, request.Token);
             if (_noticeRequest != request || _boardDate != date) return;
             _noticeSnapshot = snapshot;
+            if (!_liveCapabilityKnown) _ = RefreshLiveContextAsync();
             _noticeReceivedAt = Stopwatch.GetTimestamp();
             _noticeBackoff = default;
             _noticeRateLimited = false;
@@ -297,9 +301,10 @@ internal sealed partial class BoardViewModel
 
     private void ApplySchoolNoticeBoard()
     {
+        SyncLiveBinding();
         UpdateBoard();
         foreach (string property in new[] { nameof(ClassName), nameof(BoardDateText), nameof(BoardDateDay), nameof(BoardDateCaption), nameof(SyncLabel),
-            nameof(ShowDemoEntry), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
+            nameof(ShowDemoEntry), nameof(ShowLiveEntry), nameof(ShowEntryAction), nameof(EntryRows), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
             nameof(BoardDateIsToday),
             nameof(BoardEmptyText), nameof(NoticeConnectionActive), nameof(NoticeHeading),
             nameof(ShowBoardCorrection), nameof(ShowDemoBoardNotice), nameof(BoardNoticeColumn), nameof(BoardNoticeColumnSpan) }) Changed(property);
@@ -315,6 +320,7 @@ internal sealed partial class BoardViewModel
         }
         NoticeCenterOpen = false;
         Changed(nameof(NoticeCenterOpen));
+        RaiseCommandStates();
     }
 
     private void SetNoticeConnection(bool visible, bool clearFeedback = true)
@@ -365,6 +371,7 @@ internal sealed partial class BoardViewModel
         _noticeStatus = status;
         Changed(nameof(NoticeStatus));
         Changed(nameof(HasNoticeStatus));
+        Changed(nameof(LiveOnlineText));
         Changed(nameof(ShowNoticeEmpty));
         Changed(nameof(BoardEmptyText));
     }

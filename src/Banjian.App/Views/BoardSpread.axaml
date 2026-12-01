@@ -338,7 +338,7 @@
         <Path Width="20" Height="20" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M21,12 A9,9 0 1 1 18.4,5.6 L21,8 M21,3 V8 H16" />
       </Button>
 
-      <Button AutomationProperties.AutomationId="OpenEntry" Classes="board-dock-cta" IsVisible="{Binding ShowDemoEntry}" Command="{Binding OpenEntryCommand}" MinHeight="44">
+      <Button AutomationProperties.AutomationId="OpenEntry" Classes="board-dock-cta" IsVisible="{Binding ShowEntryAction}" Command="{Binding OpenEntryCommand}" MinHeight="44">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Path Width="20" Height="20" Stretch="Uniform" Stroke="#181510" StrokeThickness="1.65" StrokeLineCap="Round" Data="M12,3 A9,9 0 1,1 12,21 A9,9 0 1,1 12,3 Z M12,8 V16 M8,12 H16" />
           <TextBlock Text="{Binding EntryActionLabel}" FontSize="15" FontWeight="Bold" Foreground="#181510" VerticalAlignment="Center" />

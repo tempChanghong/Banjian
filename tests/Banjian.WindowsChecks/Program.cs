@@ -23,6 +23,8 @@ internal static partial class DesktopChecks
             return RunLeafReplay(modeOutput, compareModes: true);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
             return CheckSchoolNotices(noticeOutput, fixture);
+        if (OperatingSystem.IsWindows() && args is [var entryOutput, "--entry", var entryFixture])
+            return CheckLiveEntry(entryOutput, entryFixture);
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {

@@ -21,6 +21,7 @@ const {prisma}=await fromKv('utils/prisma.js');
 const {generateTokenPair}=await fromKv('utils/jwt.js');
 const {default:publications}=await fromKv('routes/v2/publications.js');
 const {default:screens}=await fromKv('routes/v2/classroom-screens.js');
+const {default:catalog}=await fromKv('routes/v2/academic-catalog.js');
 const {default:errorHandler}=await fromKv('middleware/errorHandler.js');
 
 const working=await prisma.school.create({data:{code:'BJ'+randomBytes(3).toString('hex').toUpperCase(),name:'班笺通知验收学校',teacherAuthMode:'LOCAL_PIN'}});
@@ -50,8 +51,15 @@ const browserToken=randomBytes(32).toString('base64url');
 const created=await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administrativeClassId:room.id,name:'班笺试验屏',loginCode,pinHash:await bcrypt.hash(pin,10),tokenHash:hash(randomBytes(32)).toString(),createdByAccountId:admin.id}});
 await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administrativeClassId:room.id,name:'现有网页屏',loginCode:'WEB-04',pinHash:await bcrypt.hash(pin,10),tokenHash:hash(browserToken),deviceFingerprint:'existing-web-browser',createdByAccountId:admin.id}});
 
+const secondLogin='BANJIAN-05';
+if(process.argv.includes('--entry')){
+ await prisma.administrativeClassSubject.create({data:{administrativeClassId:other.id,subjectId:physics.id,deliveryMode:'COURSE_GROUP'}});
+ await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administrativeClassId:other.id,
+  name:'换绑验收屏',loginCode:secondLogin,pinHash:await bcrypt.hash(pin,10),tokenHash:hash(randomBytes(32)),createdByAccountId:admin.id}});
+}
+const entryCheck=process.argv.includes('--entry');
 const control=randomBytes(24).toString('hex');
-let offline=false, feedGets=0, delayedPrevious=0, delayPrevious=false, actualNew;
+let offline=false, feedGets=0, delayedPrevious=0, delayPrevious=false, actualNew, loseSubject=false, entryPosts=0, receiptReads=0;
 const app=express();
 app.use(express.json());
 app.use('/api/v2/classroom-screens/feed',(req,res,next)=>{
@@ -65,6 +73,42 @@ app.use('/api/v2/classroom-screens/feed',(req,res,next)=>{
  }
  next();
 });
+app.use('/api/v2/classroom-screens/session',(_req,res,next)=>{
+ if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+ if(!entryCheck){
+  const json=res.json.bind(res);
+  res.json=payload=>{
+   if(payload.data)delete payload.data.publicationReceiptLookup;
+   return json(payload);
+  };
+ }
+ next();
+});
+app.use('/api/v2/classroom-screens/publication-requests',(req,res,next)=>{
+ if(req.method==='GET')receiptReads++;
+ if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+ next();
+});
+app.use('/api/v2/classroom-screens/publications',(req,res,next)=>{
+ if(req.method!=='POST')return next();
+ entryPosts++;
+ if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+ if(loseSubject && req.body?.subjectId===physics.id){
+  const json=res.json.bind(res);
+  res.json=payload=>{
+   if(res.statusCode!==201 || !payload.success)return json(payload);
+   loseSubject=false;
+   res.setHeader('Content-Type','application/json');
+   res.setHeader('Content-Length','50000');
+   res.flushHeaders();
+   res.write('{"success":true,');
+   setTimeout(()=>res.destroy(),20);
+   return res;
+  };
+ }
+ next();
+});
+app.use('/api/v2/catalog',catalog);
 app.use('/api/v2/classroom-screens',screens);
 app.use('/api/v2/publications',publications);
 app.post('/__fixture/:op',async(req,res,next)=>{
@@ -73,6 +117,7 @@ app.post('/__fixture/:op',async(req,res,next)=>{
   switch(req.params.op){
    case 'offline':offline=true;break;
    case 'online':offline=false;break;
+   case 'lose-physics-response':loseSubject=true;break;
    case 'delay-previous':delayPrevious=true;break;
    case 'new':actualNew=await publish('教务处临时提醒','今天放学前请带走桌面的个人物品。\n\n走读生从南门离校。','URGENT',[room.id]);break;
    case 'withdraw':await teacher('POST','/'+actualNew.id+'/withdraw',{},actualNew.revision);break;
@@ -86,7 +131,9 @@ app.post('/__fixture/:op',async(req,res,next)=>{
    default:return res.sendStatus(404);
   }
   const browser = await prisma.classroomScreenBinding.findUnique({where:{tokenHash:hash(browserToken)}});
-  res.json({feedGets,delayedPrevious,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
+  const writes=entryCheck ? await prisma.publication.findMany({where:{creationScreenBindingId:created.id},
+   select:{creationRequestId:true,content:true,contentJson:true,boardDate:true,isCertified:true,targets:{select:{workspaceId:true}}}}) : [];
+  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
  }catch(error){next(error)}
 });
 app.use(errorHandler);
@@ -132,7 +179,7 @@ try{
  await assignment(physics,[otherGroup.id],chinaToday,'走班 B 组物理','其他走班的作业。');
  await prisma.publication.update({where:{id:adminNotice.id},data:{content:'明天第一节课前交齐周练。\n\n课代表请按科目交到年级办公室。\n\n'+longNotice}});
  await fs.writeFile(join(output,'fixture.json'),JSON.stringify({origin,cert:'cert.pem',schoolCode:working.code,loginCode,pin,control,
-  browserLoginCode:'WEB-04',today:chinaToday},null,2),{mode:0o600,flag:'wx'});
+  browserLoginCode:'WEB-04',today:chinaToday,secondLogin,roomId:room.id,courseId:group.id},null,2),{mode:0o600,flag:'wx'});
   console.log('READY: isolated real KV screen and publisher routes.');
 }catch(error){server.close();await prisma.$disconnect();throw error;}
 process.on('SIGINT',()=>server.close(()=>prisma.$disconnect()));

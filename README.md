@@ -1,6 +1,6 @@
 # 班笺 Banjian
 
-班笺是面向教室一体机的原生作业板，使用 Avalonia 和 .NET 10。启动时可以试用合成作业，也可以连接 NPClassworksKV，在同一张板上只读查看真实作业和学校通知。
+班笺是面向教室一体机的原生作业板，使用 Avalonia 和 .NET 10。启动时可以试用合成作业，也可以连接 NPClassworksKV，在同一张板上查看真实作业和学校通知。
 
 ## 运行
 
@@ -26,9 +26,15 @@ dotnet run --project src/Banjian.App -c Release -- --board-layout ledger --profi
 
 在原班为班笺分配一个独立的大屏账号，然后在班笺通知条点「查看全文」，再点「连接学校」。填写 HTTPS 后端根地址、学校代码、大屏账号和 PIN。已绑定浏览器的大屏账号可以继续用于网页。班笺识别到占用时会显示提示。
 
-学校作业板使用 NPClassworks 网页大屏既有的登录与数据接口。KV 决定行政班和适用走班范围，并按板面日期返回作业。底栏可切日期，通知仍显示当前有效的内容。默认「一页全文」优先尝试将当天作业同屏，过长的作业和通知有同窗原文入口。紧急通知优先。快录只在本地演示中可用。
+学校作业板使用 NPClassworks 网页大屏既有的登录与数据接口。KV 决定行政班和适用走班范围，并按板面日期返回作业。底栏可切日期，通知仍显示当前有效的内容。默认「一页全文」优先尝试将当天作业同屏，过长的作业和通知有同窗原文入口。紧急通知优先。
 
 Windows 以当前用户的 DPAPI 保存会话，PIN 不落盘。会话恢复后再向 KV 取作业和通知。断线时，当前进程最多保留五分钟内尚未过期的上次同步内容，并标出旧状态。切换日期只显示该日期的作业。撤回会在刷新后消失，确知绑定失效时立即清空。
+
+### 录入学校作业
+
+KV 支持按原编号读取回执时，已绑定大屏可以在底栏打开「录入作业」。选科目和一个目标，输入正文，并按需展开选做、需带和携带日期。核对页显示所选板面日期及每条作业的去向。提交后显示已保存、待核实、未发送或未保存，教师确认由原有大屏流程处理。
+
+草稿按服务器、学校、学期、绑定、日期、科目和目标保存。断线可继续编辑已有范围的草稿。提交前重新核对学校范围并保存每条原编号。超时后重开仍可点「核对原操作」；这是只读查询。需要再次发送时，由操作者发起，同一条沿用原编号和原内容。旧版 KV 继续提供只读板面。
 
 ## 参考的 NPClassworks 行为
 
@@ -64,6 +70,13 @@ Windows 检查会打开短时的专属原型窗体，以隔离配置运行，用
 ```powershell
 node tests/serve-kv-notices.mjs ../NPClassworksKV .artifacts/notice-validation
 dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/notice-validation/windows --notices .artifacts/notice-validation/fixture.json
+```
+
+要验真实录入，用支持原编号查询的 KV 启动同一回环 fixture，末尾加 `--entry`，然后执行 Windows 检查的 `--entry` 入口。交互式 Windows 10 来宾设 `BANJIAN_NATIVE_KEYBOARD=1` 时，还会用已安装的微软拼音打开系统触摸键盘并验中文上屏与遮挡。
+
+```powershell
+node tests/serve-kv-notices.mjs ../NPClassworksKV .artifacts/entry-fixture --entry
+dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/entry-validation --entry .artifacts/entry-fixture/fixture.json
 ```
 
 性能对照使用当前 NPClassworks PWA 的默认高效模式。在同一台 Windows 10 22H2 一体机上让两个客户端显示同样的作业和通知，保持相同缩放与工作负荷。记开机后冷启动到正文可读、常驻半小时合计私有内存和 CPU、滚动长卡及四科录入时间。PWA 分别记录浏览器原本关闭和已打开时的开销。可以另外在课件和 NPEduTools 打开时观察掉帧与焦点。校内数据接入、设备授权与签名分发另行联验。

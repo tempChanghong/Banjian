@@ -357,7 +357,7 @@
 
                             <!-- STATE 1: EDITING -->
                             <Grid IsVisible="{Binding Editing}" RowDefinitions="*,Auto">
-                                <Grid Grid.Row="0" RowDefinitions="Auto,Auto,*" Margin="22,18,22,14">
+                                <Grid Grid.Row="0" IsVisible="{Binding !ShowLiveEntry}" RowDefinitions="Auto,Auto,*" Margin="22,18,22,14">
                                     <!-- 4-Subject Switcher -->
                                     <ItemsControl Grid.Row="0" ItemsSource="{Binding EntryRows}" Margin="-4,0,-4,14">
                                         <ItemsControl.ItemsPanel>
@@ -427,7 +427,54 @@
                                              PlaceholderText="输入本科作业内容，可换行分段" />
                                 </Grid>
 
-                                <!-- Persistent Footer Bar (Editing) -->
+                                <ScrollViewer IsVisible="{Binding ShowLiveEntry}" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled" Padding="22,12,22,12">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="{Binding LiveOnlineText}" FontSize="13" Foreground="#ADB8AD" TextWrapping="Wrap"/>
+                                        <ItemsControl ItemsSource="{Binding LiveChoices}" IsVisible="{Binding ShowLiveChoices}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Classes="secondary-btn" Classes.active="{Binding IsSelected}"
+                                                            Background="{Binding ChoiceFill}" Foreground="{Binding ChoiceInk}"
+                                                            Margin="0,0,6,6" MinHeight="44" Padding="12,6"
+                                                            AutomationProperties.AutomationId="LiveTarget"
+                                                            AutomationProperties.Name="{Binding Name}"
+                                                            Command="{Binding $parent[Window].DataContext.SelectLiveChoiceCommand}"
+                                                            CommandParameter="{Binding}">
+                                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBox x:Name="LiveAssignmentEditor" AutomationProperties.AutomationId="LiveAssignmentEditor"
+                                                 Classes="editor-box" IsEnabled="{Binding CanEditLiveDraft}"
+                                                 Text="{Binding EditorText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap"
+                                                 MinHeight="94" VerticalContentAlignment="Top" PlaceholderText="必做正文"/>
+                                        <Expander AutomationProperties.AutomationId="LiveOptionalPanel" Header="选做（可选）" IsEnabled="{Binding CanEditLiveDraft}">
+                                            <TextBox Classes="editor-box" AutomationProperties.AutomationId="LiveOptional"
+                                                     Text="{Binding OptionalText, Mode=TwoWay}" MaxLength="6000" AcceptsReturn="True"
+                                                     TextWrapping="Wrap" MinHeight="55" PlaceholderText="输入选做内容"/>
+                                        </Expander>
+                                        <Expander AutomationProperties.AutomationId="LiveBringPanel" Header="需带（可选）" IsEnabled="{Binding CanEditLiveDraft}">
+                                            <StackPanel Spacing="8">
+                                                <TextBox Classes="editor-box" AutomationProperties.AutomationId="LiveBring"
+                                                         Text="{Binding BringText, Mode=TwoWay}" MaxLength="500" TextWrapping="Wrap"
+                                                         PlaceholderText="输入需带物品"/>
+                                                <StackPanel IsVisible="{Binding HasBringText}" Spacing="4">
+                                                    <TextBlock Text="携带日期" Foreground="#F2B56B"/>
+                                                    <CalendarDatePicker AutomationProperties.AutomationId="LiveBringDate"
+                                                                        SelectedDate="{Binding BringDateValue, Mode=TwoWay}"
+                                                                        PlaceholderText="选择携带日期" MinHeight="44"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Expander>
+                                        <TextBlock Text="{Binding LiveValidationText}" FontSize="14" Foreground="#F2B56B" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+                                                                <!-- Persistent Footer Bar (Editing) -->
                                 <Border Grid.Row="1"
                                         Background="#191C1A"
                                         BorderBrush="#2A2F2A"
@@ -449,7 +496,7 @@
                                               VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled"
                                               Padding="22,18,22,18">
-                                    <ItemsControl ItemsSource="{Binding EntryRows}">
+                                    <ItemsControl ItemsSource="{Binding ReviewRows}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border Background="#222622"
@@ -466,7 +513,7 @@
                                                                        FontWeight="Bold"
                                                                        Foreground="#F2B56B" />
                                                             <TextBlock Grid.Column="1"
-                                                                       Text="{Binding Scope}"
+                                                                       Text="{Binding Scope}" TextWrapping="Wrap"
                                                                        FontSize="14"
                                                                        Foreground="#B5BCB4"
                                                                        VerticalAlignment="Center" />
@@ -477,6 +524,14 @@
                                                                    LineHeight="26"
                                                                    Foreground="#EEF0EC"
                                                                    TextWrapping="Wrap" />
+                                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding HasOptional}">
+                                                            <TextBlock Text="选做" Foreground="#F2B56B"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Optional}" TextWrapping="Wrap"/>
+                                                        </Grid>
+                                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding HasBring}">
+                                                            <TextBlock Text="需带 · 携带日期" Foreground="#F2B56B"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding BringSummary}" TextWrapping="Wrap"/>
+                                                        </Grid>
                                                         <TextBlock Text="{Binding Summary}"
                                                                    IsVisible="{Binding !HasBody}"
                                                                    FontSize="15"
@@ -507,7 +562,7 @@
                                                 HorizontalAlignment="Stretch"
                                                 Command="{Binding SubmitCommand}"
                                                 IsEnabled="{Binding CanSubmit}"
-                                                Content="确认发布" />
+                                                Content="{Binding SubmitEntryLabel}" />
                                     </Grid>
                                 </Border>
                             </Grid>
@@ -573,16 +628,18 @@
                                                                            TextTrimming="CharacterEllipsis"
                                                                            Foreground="#D8DDD6"
                                                                            TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding Scope}" TextWrapping="Wrap" Foreground="#B5BCB4" />
+                                                                <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" TextWrapping="Wrap" Foreground="#F2B56B"/>
                                                                 <TextBlock Text="{Binding RequestDisplay}"
-                                                                           IsVisible="{Binding HasPending}"
+                                                                           IsVisible="{Binding HasRequest}"
                                                                            FontSize="14"
                                                                            Foreground="#A4ACA3"
                                                                            TextWrapping="Wrap" />
                                                             </StackPanel>
 
-                                                            <Button x:Name="VerifyReceipt"
+                                                            <WrapPanel Grid.Row="2" Orientation="Horizontal">
+                                                                <Button x:Name="VerifyReceipt"
                                                                     AutomationProperties.AutomationId="VerifyReceipt"
-                                                                    Grid.Row="2"
                                                                     Classes="amber-outline-btn"
                                                                     IsVisible="{Binding HasPending}"
                                                                     HorizontalAlignment="Left"
@@ -590,6 +647,12 @@
                                                                     Command="{Binding $parent[Window].DataContext.VerifyCommand}"
                                                                     CommandParameter="{Binding}"
                                                                     Content="核对原操作" />
+                                                                <Button Classes="amber-outline-btn" Margin="8,12,0,0"
+                                                                        AutomationProperties.AutomationId="RetryLiveOperation"
+                                                                        IsVisible="{Binding MayRetry}"
+                                                                        Command="{Binding $parent[Window].DataContext.RetryLiveCommand}"
+                                                                        CommandParameter="{Binding}" Content="{Binding RetryLabel}" />
+                                                            </WrapPanel>
                                                         </Grid>
                                                     </Border>
                                             </DataTemplate>

@@ -83,7 +83,7 @@ internal sealed partial class MainWindow : Window
     }
     private void FocusEditor() => Dispatcher.UIThread.Post(() =>
     {
-        if (Model.Editing) this.FindControl<TextBox>("AssignmentEditor")?.Focus();
+        if (Model.Editing) this.FindControl<TextBox>(Model.ShowLiveEntry ? "LiveAssignmentEditor" : "AssignmentEditor")?.Focus();
     }, DispatcherPriority.Loaded);
 
     private void TitleBarPressed(object? sender, PointerPressedEventArgs args)
