@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows.Input;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -40,11 +41,12 @@ internal sealed class EntryRow(Subject subject) : ViewState
     }
 }
 
-internal sealed class BoardViewModel : ViewState
+internal sealed partial class BoardViewModel : ViewState
 {
     private enum Section { Board, Editing, Review, Results }
 
     private readonly HomeworkWorkspace? _workspace;
+    private readonly IReadOnlyList<BoardCard> _trialCards;
     private readonly DispatcherTimer _draftTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private readonly List<UiCommand> _commands = [];
     private Section _section;
@@ -56,39 +58,46 @@ internal sealed class BoardViewModel : ViewState
     private double _keyboardInset;
     private bool _keyboardOpen;
     private BoardLayout _layout = BoardLayout.Calculate(1500, 900, false, 0, false);
+    private bool _fullScreen;
+    private static readonly int[] SpreadColumns = [0, 1, 2, 2, 1, 0];
+    private static readonly int[] LedgerColumns = [0, 0, 1, 1, 0, 1];
 
     public event Action? EditFocusRequested;
+    public event Action? FullScreenRequested;
 
-    public string ClassName => "高二 4 班";
-    public string BoardDateText => "11 月 30 日 · 周一";
+    public string ClassName => _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
+    public string BoardDateText => $"{_boardDate.Month} 月 {_boardDate.Day} 日  {ChineseDate.GetDayName(_boardDate.DayOfWeek)}";
+    public string BoardDateDay => _schoolNotices ? "" : "30";
+    public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
     public string ScopeLabel => $"{ClassName} · 11 月 30 日";
     public string TargetLabel => _active.SubjectInfo.TargetId == "class-4" ? $"行政班 · {_active.Scope}" : $"走班 · {_active.Scope}";
     public string ActiveSubject => _active.Subject;
-    public string NoticeTitle => "明日第一节课前交齐周练";
-    public string NoticeBody => "课代表按科目收齐后送到年级办公室。走班作业交任课老师。";
-    public string NoticeMeta => "班级通知";
-    public bool HasNotice => true;
-    public string SyncLabel => _workspace is null ? "本机记录暂不可读" : "本地演示";
+    public string SyncLabel => _schoolNotices ? "学校作业板" : _workspace is null ? "本机记录暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
-    public bool ShowBoard => !EntryOpen || _layout.Split;
     public bool Editing => _section == Section.Editing;
     public bool Reviewing => _section == Section.Review;
     public bool ShowingResults => _section == Section.Results;
     public bool HasDetail => Detail is not null;
+    public bool ShowWindowChrome => !_fullScreen;
     public int BoardColumns => _layout.Columns;
-    public GridLength BoardWidth => ShowBoard ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-    public GridLength EntryWidth => !EntryOpen ? new GridLength(0) :
-        _layout.Split ? new GridLength(_layout.EntryWidth) : new GridLength(1, GridUnitType.Star);
+    public bool IsThreeColumn => BoardColumns == 3;
+    public bool IsTwoColumn => BoardColumns == 2;
+    public bool IsSingleColumn => BoardColumns == 1;
+    public Thickness EntryMargin => _keyboardOpen ? new(14, 8) : new(26, 18);
     public Thickness KeyboardPadding => new(0, 0, 0, EntryOpen ? _layout.KeyboardInset : 0);
 
-    public BoardCard? Featured { get; private set; }
-    public bool HasFeatured => Featured is not null;
-    public IReadOnlyList<BoardCard> BoardCards { get; private set; } = [];
+    public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
+    public IEnumerable<BoardCard> FirstColumn => CardsInColumn(SpreadColumns, 0);
+    public IEnumerable<BoardCard> SecondColumn => CardsInColumn(SpreadColumns, 1);
+    public IEnumerable<BoardCard> ThirdColumn => CardsInColumn(SpreadColumns, 2);
+    public IEnumerable<BoardCard> LeftHalf => CardsInColumn(LedgerColumns, 0);
+    public IEnumerable<BoardCard> RightHalf => CardsInColumn(LedgerColumns, 1);
     public BoardCard? Detail { get; private set; }
     public IReadOnlyList<EntryRow> EntryRows { get; }
     public IEnumerable<EntryRow> ResultRows => EntryRows.Where(row => row.Receipt is not null).OrderByDescending(row => row.HasPending);
     public string EntryActionLabel => _workspace?.ShowResults == true ? "查看提交结果" : "录入作业";
+    public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
     public bool CanReview => _workspace?.Drafts.Count > 0;
     public bool CanSubmit => Reviewing && CanReview;
     public bool HasPendingRows => _workspace?.HasPending == true;
@@ -124,6 +133,7 @@ internal sealed class BoardViewModel : ViewState
     }
 
     public ICommand OpenEntryCommand { get; }
+    public ICommand ToggleBoardFullScreenCommand { get; }
     public ICommand CloseEntryCommand { get; }
     public ICommand OpenDetailCommand { get; }
     public ICommand CloseDetailCommand { get; }
@@ -134,8 +144,10 @@ internal sealed class BoardViewModel : ViewState
     public ICommand VerifyCommand { get; }
     public ICommand FinishCommand { get; }
 
-    public BoardViewModel(string profile)
+    public BoardViewModel(string profile, SchoolNoticeClient? noticeClient = null,
+        IReadOnlyList<BoardCard>? trialCards = null)
     {
+        _trialCards = trialCards ?? TrialBoard.Cards;
         EntryRows = TrialBoard.Subjects.Select(subject => new EntryRow(subject)).ToArray();
         _active = EntryRows[0];
         try { _workspace = new(profile, TrialBoard.Scope, TrialBoard.Subjects, new TrialTransport(profile)); }
@@ -145,7 +157,8 @@ internal sealed class BoardViewModel : ViewState
         }
         _draftTimer.Tick += (_, _) => FlushDrafts();
 
-        OpenEntryCommand = Command(_ => OpenEntry(), _ => _workspace is not null && !EntryOpen);
+        OpenEntryCommand = Command(_ => OpenEntry(), _ => !_schoolNotices && _boardDate == TrialBoard.Scope.Date && _workspace is not null && !EntryOpen);
+        ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
         CloseEntryCommand = Command(_ => CloseEntry(), _ => EntryOpen);
         OpenDetailCommand = Command(value =>
         {
@@ -175,6 +188,8 @@ internal sealed class BoardViewModel : ViewState
             if (RunLocal(() => _workspace!.Finish())) ChangeSection(Section.Board);
         }, _ => ShowingResults && !HasPendingRows);
 
+        InitializeBoardPresentation();
+        InitializeNotices(profile, noticeClient);
         UpdateBoard();
         UpdateEntry();
     }
@@ -195,8 +210,16 @@ internal sealed class BoardViewModel : ViewState
         return _workspace is null || RunLocal(() => _workspace.FlushDrafts(), clearFeedback: false);
     }
 
+    public void SetFullScreen(bool value)
+    {
+        _fullScreen = value;
+        Changed(nameof(FullScreenLabel));
+        Changed(nameof(ShowWindowChrome));
+    }
+
     public bool Back()
     {
+        if (NoticeCenterOpen) { CloseNotices(); return true; }
         if (HasDetail) { ClearDetail(); return true; }
         if (!EntryOpen) return false;
         CloseEntry();
@@ -256,19 +279,42 @@ internal sealed class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
+        IReadOnlyList<BoardCard> cards = _schoolNotices
+            ? (_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
+                ? snapshot.Assignments.Select(SchoolCard).ToArray() : [])
+            : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
+        if (AllCards.SequenceEqual(cards)) return;
+        AllCards = cards;
+        if (Detail is { } previous)
+        {
+            Detail = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
+            Changed(nameof(Detail));
+            Changed(nameof(HasDetail));
+        }
+        foreach (string property in new[] { nameof(AllCards), nameof(FirstColumn), nameof(SecondColumn),
+            nameof(ThirdColumn), nameof(LeftHalf), nameof(RightHalf) })
+            Changed(property);
+    }
+
+    private static BoardCard SchoolCard(SchoolAssignment item) => new(item.Id, item.Subject, item.Title, item.Content,
+        item.DueAt is { } due ? due.ToOffset(TimeSpan.FromHours(8)).ToString("M 月 d 日 HH:mm", CultureInfo.InvariantCulture) : "",
+        item.CourseGroups, item.Optional, item.Bring, item.Submission,
+        item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "");
+
+    private BoardCard[] BuildTrialCards()
+    {
         var current = _workspace?.Publications.Where(item => item.Confirmed).ToList() ?? [];
-        BoardCard[] cards = TrialBoard.Cards.Select(card =>
+        BoardCard[] cards = _trialCards.Select(card =>
         {
             var entries = current.Where(item => item.Entry.SubjectId == card.SubjectId)
                 .Select(item => item.Entry.Text).ToArray();
             return entries.Length == 0 ? card : card with { Body = card.Body + "\n\n" + string.Join("\n\n", entries) };
         }).ToArray();
-        Featured = cards[0];
-        BoardCards = cards[1..];
-        Changed(nameof(Featured));
-        Changed(nameof(HasFeatured));
-        Changed(nameof(BoardCards));
+        return cards;
     }
+
+    private IEnumerable<BoardCard> CardsInColumn(int[] layout, int column) =>
+        AllCards.Where((_, index) => layout[index % layout.Length] == column);
 
     private void UpdateEntry()
     {
@@ -290,9 +336,9 @@ internal sealed class BoardViewModel : ViewState
 
     private void UpdateLayout()
     {
-        _layout = BoardLayout.Calculate(_width, _height, EntryOpen, _keyboardInset, _keyboardOpen);
-        foreach (string property in new[] { nameof(BoardColumns), nameof(BoardWidth),
-            nameof(EntryWidth), nameof(KeyboardPadding), nameof(ShowBoard) })
+        _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
+        foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
+            nameof(EntryMargin), nameof(KeyboardPadding) })
             Changed(property);
     }
 

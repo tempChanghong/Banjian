@@ -1,0 +1,230 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+
+namespace Banjian.Views;
+
+internal sealed partial class AdaptiveHomeworkBoard
+{
+    private bool _trackReplay;
+    private bool _leafReplay;
+    private ReplayKey? _lastReplayKey;
+    private List<Layout>? _lastReplayPages;
+    private Dictionary<MeasureKey, Measured>? _leafMeasures;
+    private double _lastPlanMs;
+    private int _replayPlans;
+    private static readonly Density[] LeafDensities = [new(22, 19, 8, 7), new(20, 12, 6, 4), new(18, 9, 6, 3)];
+    private static readonly Density[] LeafDistance = [new(27, 19, 8, 7), new(25, 15, 7, 5), new(23, 12, 6, 4)];
+
+    internal void StartLayoutReplay(bool leafFlow)
+    {
+        _trackReplay = true;
+        _leafReplay = leafFlow;
+        _onePageOutcome = null;
+        _lastReplayKey = null;
+        _lastReplayPages = null;
+        QueueRefresh();
+    }
+
+    internal LayoutReplay CaptureLayoutReplay()
+    {
+        var pages = _lastReplayPages ?? throw new InvalidOperationException("No replay layout has been measured.");
+        return new(_page, _replayPlans, _lastPlanMs, pages.Select((page, index) => new ReplayPage(page.Template,
+            page.Cards.Select(p => new ReplaySlot(((BoardCard)p.Button.CommandParameter!).SubjectId, index, p.Bounds,
+                (AutomationProperties.GetName(p.Button) ?? "").Contains("预览", StringComparison.Ordinal))).ToArray())).ToArray(), _onePageOutcome);
+    }
+
+    private bool UseLeafFlow => _leafReplay || _model?.ShowSchoolNoticeBoard == true;
+    private bool PreferOnePage => _model?.OnePageLayoutReplay ?? (_model is { ShowSchoolNoticeBoard: true, BoardDistanceActive: false });
+
+    private List<Layout> ReplayOrStandardPages(IReadOnlyList<BoardCard> cards, double width, double height)
+    {
+        if (!_trackReplay && !UseLeafFlow) return StandardPages(cards, width, height);
+        double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var key = new ReplayKey(cards, width, height, scale, _model!.BoardDistanceActive, PreferOnePage);
+        if (UseLeafFlow && _lastReplayKey == key && _lastReplayPages is { } unchanged) return unchanged;
+
+        long start = Stopwatch.GetTimestamp();
+        _onePageOutcome = null;
+        var pages = UseLeafFlow ? PlanLeafPages(cards, width, height, scale) : StandardPages(cards, width, height);
+        _lastPlanMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        _replayPlans++;
+        if (UseLeafFlow && _lastReplayKey is { } previous && ReferenceEquals(previous.Cards, cards) &&
+            _lastReplayPages is { Count: > 0 } oldPages && oldPages[Math.Min(_page, oldPages.Count - 1)].Cards.FirstOrDefault().Button
+                ?.CommandParameter is BoardCard anchor)
+        {
+            int anchorPage = pages.FindIndex(page => page.Cards.Any(slot => slot.Button.CommandParameter is BoardCard card &&
+                card.SubjectId == anchor.SubjectId));
+            if (anchorPage >= 0) _page = anchorPage;
+        }
+        _lastReplayKey = key;
+        _lastReplayPages = pages;
+        return pages;
+    }
+
+    private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale)
+    {
+        if (cards.Count == 0) return [new([], "empty")];
+        _leafMeasures = new(ReferenceMeasurementComparer.Instance);
+        try
+        {
+            double reserve = 1 / scale;
+            if (PreferOnePage)
+            {
+                var one = FindOnePage(cards, width, height, reserve);
+                if (one is not null) return [one];
+                _onePageOutcome = "overflow-pages";
+            }
+            var densities = _model!.BoardDistanceActive ? LeafDistance : LeafDensities;
+            var full = FindLeafLayout(cards, width, height, reserve, densities, []);
+            if (full is not null) return [full];
+
+            double pageHeight = Math.Max(0, height - PageBarHeight);
+            // A record that cannot fit even on a page of its own needs a reader.
+            // Give neighboring records the remaining space instead of making an isolated preview page.
+            var requiredPreviews = cards.Where(card => FindLeafLayout([card], width, pageHeight, reserve, densities, []) is null)
+                .ToHashSet();
+            if (requiredPreviews.Count > 0)
+            {
+                var mixed = FindLeafLayout(cards, width, height, reserve, densities, requiredPreviews);
+                if (mixed is not null) return [mixed];
+            }
+
+            if (!_model.OnePageLayoutReplay.HasValue && requiredPreviews.Count == 0 && cards.Count is > 1 and <= 8 &&
+                FindSingleOutlier(cards, width, densities[0]) is { } outlier)
+            {
+                var mostlyFull = FindLeafLayout(cards, width, height, reserve, densities, [outlier]);
+                if (mostlyFull is not null) return [mostlyFull];
+            }
+
+            var pages = new List<Layout>();
+            for (int start = 0; start < cards.Count;)
+            {
+                Layout? next = null;
+                int count = Math.Min(cards.Count - start, 8);
+                for (; count > 0; count--)
+                {
+                    next = FindLeafLayout(cards.Skip(start).Take(count).ToArray(), width, pageHeight, reserve, densities, requiredPreviews);
+                    if (next is not null) break;
+                }
+                if (next is null)
+                {
+                    var card = cards[start];
+                    next = FindLeafLayout([card], width, pageHeight, reserve, densities, [card]);
+                    if (next is null)
+                    {
+                        var button = MakeCard(card, densities[^1], preview: true, linkOnly: true);
+                        next = new([new(button, new(0, 0, width, pageHeight))], "full-text-link");
+                    }
+                    count = 1;
+                }
+                pages.Add(next);
+                start += count;
+            }
+            return pages;
+        }
+        finally { _leafMeasures = null; }
+    }
+
+    private Layout? FindLeafLayout(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
+        Density[] densities, HashSet<BoardCard> previews)
+    {
+        if (height < 64 || width < 120 || cards.Count > 8 ||
+            cards.Any(card => IsOverMeasureBudget(card) && !previews.Contains(card))) return null;
+        string? previousTemplate = _lastReplayPages?.ElementAtOrDefault(_page)?.Template;
+        int longest = LongestIndex(cards);
+        var templates = LeafTemplates.Get(cards.Count, width, longest)
+            .Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previousTemplate))
+            .DistinctBy(t => t.Id).ToArray();
+        foreach (var density in densities)
+        {
+            var reference = Place(cards, density, previews, width, height - reserve, referenceOnly: true);
+            if (reference is not null)
+                reference = reference with { Cards = reference.Cards.Select(slot => slot.Bounds.Bottom >= height - reserve - .01
+                    ? slot with { Bounds = new(slot.Bounds.X, slot.Bounds.Y, slot.Bounds.Width, slot.Bounds.Height + reserve) }
+                    : slot).ToArray() };
+
+            var fitted = templates.Select(t => PlaceLeafRows(cards, t, density, previews, width, height, reserve))
+                .Prepend(reference).OfType<Layout>().ToArray();
+            if (fitted.Length > 0) return fitted.FirstOrDefault(p => p.Template == previousTemplate) ?? fitted[0];
+        }
+        return null;
+    }
+
+    private Layout? PlaceLeafRows(IReadOnlyList<BoardCard> cards, LeafTemplate template, Density density,
+        HashSet<BoardCard> previews, double width, double height, double reserve)
+    {
+        var rows = new List<(Measured[] Items, double Minimum)>();
+        int offset = 0;
+        foreach (int columns in template.RowSizes)
+        {
+            double slotWidth = Math.Floor(width / columns);
+            var measured = cards.Skip(offset).Take(columns).Select(card => MeasureCard(card, density, previews.Contains(card),
+                slotWidth, featureRail: cards.Count == 1 && card.IsFeatured && width >= 690,
+                readingWidth: columns == 1 ? 810 : double.PositiveInfinity)).ToArray();
+            rows.Add((measured, measured.Max(m => m.Height)));
+            offset += columns;
+        }
+        return ArrangeLeafRows(rows, template, cards.Count, width, height, reserve);
+    }
+
+    private static Layout? ArrangeLeafRows(List<(Measured[] Items, double Minimum)> rows,
+        LeafTemplate template, int count, double width, double height, double reserve)
+    {
+        double spare = height - rows.Sum(row => row.Minimum);
+        if (spare < reserve) return null;
+
+        var slots = new List<Placement>(count);
+        double y = 0;
+        for (int j = 0; j < rows.Count; j++)
+        {
+            var row = rows[j];
+            int columns = row.Items.Length;
+            double bonus = j == 0 && template.PreferredFirstRow > 0
+                ? Math.Clamp(height * template.PreferredFirstRow - row.Minimum, 0, spare) : spare / (rows.Count - j);
+            double rowHeight = j == rows.Count - 1 ? height - y : row.Minimum + Math.Floor(bonus);
+            double slotWidth = Math.Floor(width / columns);
+            for (int i = 0; i < columns; i++)
+            {
+                double x = i * slotWidth;
+                slots.Add(Put(row.Items[i], x, y, i == columns - 1 ? width - x : slotWidth, rowHeight));
+            }
+            spare -= rowHeight - row.Minimum;
+            y += rowHeight;
+        }
+        return new(slots, template.Id);
+    }
+
+    private BoardCard? FindSingleOutlier(IReadOnlyList<BoardCard> cards, double width, Density density)
+    {
+        var measured = cards.Select(card => (Card: card, Height: IsOverMeasureBudget(card) ? double.PositiveInfinity :
+            MeasureCard(card, density, false, Math.Min(width, 810)).Height)).OrderByDescending(item => item.Height).ToArray();
+        return measured[0].Height > measured[1].Height * 2.5 ? measured[0].Card : null;
+    }
+
+    private static bool IsOverMeasureBudget(BoardCard card) =>
+        card.Body.Length + card.Optional.Length + card.Bring.Length + card.Submission.Length > MeasurementLimit ||
+        card.Title.Length > 280;
+
+    private static int LongestIndex(IReadOnlyList<BoardCard> cards) => Enumerable.Range(0, cards.Count)
+        .MaxBy(i => cards[i].Body.Length + cards[i].Optional.Length + cards[i].Bring.Length + cards[i].Submission.Length);
+
+    private readonly record struct ReplayKey(IReadOnlyList<BoardCard> Cards, double Width, double Height, double Scale,
+        bool Distance, bool OnePage);
+    private readonly record struct MeasureKey(BoardCard Card, Density Density, bool Preview, double Width, bool Rail,
+        double ReadingWidth, int PreviewLines);
+    private sealed class ReferenceMeasurementComparer : IEqualityComparer<MeasureKey>
+    {
+        public static ReferenceMeasurementComparer Instance { get; } = new();
+        public bool Equals(MeasureKey x, MeasureKey y) => ReferenceEquals(x.Card, y.Card) &&
+            x.Density == y.Density && x.Preview == y.Preview && x.Width == y.Width && x.Rail == y.Rail &&
+            x.ReadingWidth == y.ReadingWidth && x.PreviewLines == y.PreviewLines;
+        public int GetHashCode(MeasureKey key) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Card),
+            key.Density, key.Preview, key.Width, key.Rail, key.ReadingWidth, key.PreviewLines);
+    }
+}
+
+internal sealed record LayoutReplay(int CurrentPage, int Builds, double PlanMilliseconds, ReplayPage[] Pages, string? OnePageOutcome);
+internal sealed record ReplayPage(string Template, ReplaySlot[] Slots);
+internal sealed record ReplaySlot(string Subject, int Page, Rect Bounds, bool Preview);

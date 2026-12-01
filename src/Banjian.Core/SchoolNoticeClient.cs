@@ -1,0 +1,235 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Banjian.Core;
+
+public sealed record SchoolScreenSession(string Token, string BindingId, string SchoolId, string ClassName);
+
+public sealed record SchoolNotice(string Id, int Revision, string Title, string Content, string Priority,
+    string Source, string Scope, DateTimeOffset PublishAt, DateTimeOffset? ExpiresAt)
+{
+    public bool IsUrgent => Priority == "URGENT";
+    public bool IsImportant => Priority == "IMPORTANT";
+
+    public string PriorityLabel => Priority switch
+    {
+        "URGENT" => "紧急", "IMPORTANT" => "重要", "MINOR" => "次要", _ => "普通"
+    };
+
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? "学校通知" : Title;
+    public string Metadata => string.Join(" · ", new[] { PriorityLabel, Scope, Source }
+        .Where(value => !string.IsNullOrWhiteSpace(value)));
+}
+
+public sealed record SchoolAssignment(string Id, string SubjectId, string Subject, string Title, string Content,
+    string CourseGroups, DateTimeOffset? DueAt, string Optional, string Bring, DateOnly? BringDate, string Submission,
+    DateTimeOffset PublishAt);
+
+public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
+    DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt);
+
+public sealed class SchoolNoticeException(HttpStatusCode status, string code, TimeSpan? retryAfter = null) : Exception(code)
+{
+    public HttpStatusCode Status { get; } = status;
+    public string Code { get; } = code;
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
+/// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>
+public sealed class SchoolNoticeClient(HttpClient http)
+{
+    private const string ScreenRoot = "api/v2/classroom-screens/";
+    private const int PageSize = 100;
+    private const int MaxPages = 20;
+
+    public static bool TryOrigin(string? input, out Uri origin)
+    {
+        if (Uri.TryCreate(input?.Trim(), UriKind.Absolute, out Uri? candidate) &&
+            candidate.Scheme == Uri.UriSchemeHttps && candidate.UserInfo.Length == 0 &&
+            candidate.AbsolutePath == "/" && candidate.Query.Length == 0 && candidate.Fragment.Length == 0)
+        {
+            origin = candidate;
+            return true;
+        }
+        origin = null!;
+        return false;
+    }
+
+    public async Task<SchoolScreenSession> LoginAsync(Uri origin, string schoolCode, string loginCode, string pin,
+        string deviceFingerprint, CancellationToken cancellation)
+    {
+        using JsonDocument data = await Send(origin, HttpMethod.Post, "login", null,
+            JsonContent.Create(new { schoolCode, loginCode, pin, deviceFingerprint }), cancellation).ConfigureAwait(false);
+        JsonElement result = data.RootElement.GetProperty("data");
+        JsonElement binding = result.GetProperty("binding");
+        string token = RequiredString(result, "token");
+        if (token.Length > 512 || token.Any(char.IsWhiteSpace)) throw new InvalidDataException("大屏凭据格式不正确。");
+        return new(token, RequiredString(binding, "id"), RequiredString(binding, "schoolId"),
+            RequiredString(binding.GetProperty("administrativeClass"), "name"));
+    }
+
+    public async Task<SchoolBoardSnapshot> ReadAsync(Uri origin, SchoolScreenSession session, DateOnly date,
+        CancellationToken cancellation)
+    {
+        var notices = new List<SchoolNotice>();
+        var assignments = new List<SchoolAssignment>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var cursors = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? scope = null;
+        DateTimeOffset generatedAt = default;
+        DateTimeOffset? transition = null;
+        string cursor = "";
+        for (int page = 0; page < MaxPages; page++)
+        {
+            using JsonDocument document = await Send(origin, HttpMethod.Get,
+                $"feed?boardDate={date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&limit={PageSize}&afterId={Uri.EscapeDataString(cursor)}", session.Token, null, cancellation).ConfigureAwait(false);
+            JsonElement result = document.RootElement.GetProperty("data");
+            if (ReadDate(RequiredString(result, "boardDate")) != date)
+                throw new InvalidDataException("服务端返回了其他日期的作业板。");
+            var pageScope = result.GetProperty("workspaceIds").EnumerateArray()
+                .Select(item => item.GetString() ?? throw new InvalidDataException("通知范围格式不正确。"))
+                .ToHashSet(StringComparer.Ordinal);
+            if (pageScope.Count == 0 || pageScope.Any(string.IsNullOrWhiteSpace)) throw new InvalidDataException("缺少通知范围。");
+            if (scope is not null && !scope.SetEquals(pageScope))
+                throw new SchoolNoticeException(HttpStatusCode.Conflict, "BOARD_SCOPE_CHANGED");
+            scope = pageScope;
+            generatedAt = result.GetProperty("generatedAt").GetDateTimeOffset();
+            DateTimeOffset? next = OptionalTime(result, "nextTransitionAt");
+            if (next.HasValue && (!transition.HasValue || next.Value < transition.Value)) transition = next;
+            string? lastId = null;
+            int rows = 0;
+            foreach (JsonElement item in result.GetProperty("items").EnumerateArray())
+            {
+                string id = RequiredString(item, "id");
+                if (++rows > PageSize || !seen.Add(id)) throw new InvalidDataException("作业板分页重复或超限。");
+                lastId = id;
+                if (RequiredString(item, "status") != "PUBLISHED") continue;
+                string type = RequiredString(item, "type");
+                if (type == "NOTICE" && ReadNotice(item, id, scope) is { } notice)
+                    notices.Add(notice);
+                else if (type == "ASSIGNMENT" &&
+                    ReadDate(RequiredString(item, "boardDate")) == date &&
+                    ReadAssignment(item, id, scope) is { } assignment)
+                    assignments.Add(assignment);
+            }
+            string? nextCursor = result.GetProperty("nextAfterId").GetString();
+            if (nextCursor is null)
+            {
+                return new(date,
+                    assignments.Where(item => item.PublishAt <= generatedAt)
+                        .OrderBy(item => item.CourseGroups.Length > 0)
+                        .ThenBy(item => item.DueAt ?? DateTimeOffset.MaxValue)
+                        .ThenBy(item => item.PublishAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
+                    notices.Where(item => item.PublishAt <= generatedAt &&
+                        (item.ExpiresAt is null || item.ExpiresAt > generatedAt))
+                    .OrderByDescending(item => PriorityWeight(item.Priority))
+                    .ThenByDescending(item => item.PublishAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
+                    generatedAt, transition);
+            }
+            if (rows != PageSize || nextCursor != lastId || !cursors.Add(nextCursor))
+                throw new InvalidDataException("作业板分页位置不正确。");
+            cursor = nextCursor;
+        }
+        throw new InvalidDataException("作业板超过本次读取上限。");
+    }
+
+    private async Task<JsonDocument> Send(Uri origin, HttpMethod method, string path, string? token, HttpContent? body,
+        CancellationToken cancellation)
+    {
+        if (!TryOrigin(origin.AbsoluteUri, out _)) throw new ArgumentException("服务器地址须为 HTTPS 站点根地址。");
+        using var request = new HttpRequestMessage(method, new Uri(origin, ScreenRoot + path)) { Content = body };
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+        if (token is not null) request.Headers.Add("X-Classworks-Screen-Token", token);
+        using HttpResponseMessage response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            string code = "NOTICE_HTTP_FAILED";
+            try
+            {
+                using JsonDocument error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
+                    cancellationToken: cancellation).ConfigureAwait(false);
+                if (error.RootElement.ValueKind == JsonValueKind.Object &&
+                    error.RootElement.TryGetProperty("code", out var remoteCode) && remoteCode.ValueKind == JsonValueKind.String)
+                    code = remoteCode.GetString() ?? code;
+            }
+            catch (JsonException) { }
+            RetryConditionHeaderValue? retryAfter = response.Headers.RetryAfter;
+            throw new SchoolNoticeException(response.StatusCode, code,
+                retryAfter?.Delta ?? (retryAfter?.Date - DateTimeOffset.UtcNow));
+        }
+        JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
+            cancellationToken: cancellation).ConfigureAwait(false);
+        if (document.RootElement.ValueKind == JsonValueKind.Object &&
+            document.RootElement.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True &&
+            document.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+            return document;
+        document.Dispose();
+        throw new InvalidDataException("服务端未返回有效的通知数据。");
+    }
+
+    private static SchoolAssignment? ReadAssignment(JsonElement item, string id, HashSet<string> scope)
+    {
+        JsonElement[] matching = item.GetProperty("targets").EnumerateArray()
+            .Where(target => scope.Contains(RequiredString(target, "workspaceId")))
+            .Select(target => target.GetProperty("workspace")).ToArray();
+        if (matching.Length == 0) return null;
+        string groups = string.Join("、", matching.Where(workspace => OptionalString(workspace, "type") == "COURSE_GROUP")
+            .Select(workspace => RequiredString(workspace, "name")).Distinct(StringComparer.Ordinal));
+        JsonElement subject = item.GetProperty("subject");
+        JsonElement metadata = ObjectProperty(item, "contentJson");
+        JsonElement preparation = ObjectProperty(metadata, "preparation");
+        string text = OptionalString(item, "content") ?? "";
+        if (OptionalString(metadata, "kind") == "NO_HOMEWORK" && string.IsNullOrWhiteSpace(text)) text = "今日无作业";
+        string? bringDate = OptionalString(preparation, "date");
+        return new(id, RequiredString(subject, "id"), RequiredString(subject, "name"), OptionalString(item, "title") ?? "",
+            text, groups, OptionalTime(item, "dueAt"), OptionalString(metadata, "optionalContent") ?? "",
+            OptionalString(preparation, "text") ?? "", bringDate is null ? null : ReadDate(bringDate),
+            OptionalString(metadata, "submission") ?? "", item.GetProperty("publishAt").GetDateTimeOffset());
+    }
+
+    private static JsonElement ObjectProperty(JsonElement item, string name) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Object ? value : default;
+
+    private static DateOnly ReadDate(string value)
+    {
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            return date;
+        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant) &&
+            instant.UtcDateTime.TimeOfDay == TimeSpan.Zero)
+            return DateOnly.FromDateTime(instant.UtcDateTime);
+        throw new InvalidDataException("作业板日期格式不正确。");
+    }
+
+    private static SchoolNotice? ReadNotice(JsonElement item, string id, HashSet<string> scope)
+    {
+        var matching = new List<string>();
+        foreach (JsonElement target in item.GetProperty("targets").EnumerateArray())
+        {
+            if (!scope.Contains(RequiredString(target, "workspaceId"))) continue;
+            matching.Add(RequiredString(target.GetProperty("workspace"), "name"));
+        }
+        if (matching.Count == 0) return null;
+        string author = item.TryGetProperty("author", out JsonElement by) && by.ValueKind == JsonValueKind.Object
+            ? OptionalString(by, "name") ?? "" : "";
+        return new(id, item.GetProperty("revision").GetInt32(), OptionalString(item, "title") ?? "",
+            item.GetProperty("content").GetString() ?? throw new InvalidDataException("缺少通知正文。"),
+            RequiredString(item, "priority"), author, string.Join("、", matching.Distinct(StringComparer.Ordinal)),
+            item.GetProperty("publishAt").GetDateTimeOffset(), OptionalTime(item, "expiresAt"));
+    }
+
+    private static string RequiredString(JsonElement item, string name) => OptionalString(item, name) is { Length: > 0 } value
+        ? value : throw new InvalidDataException("缺少通知必要字段。");
+
+    private static string? OptionalString(JsonElement item, string name) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+    private static DateTimeOffset? OptionalTime(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.GetDateTimeOffset() : null;
+
+    private static int PriorityWeight(string priority) => priority switch { "URGENT" => 3, "IMPORTANT" => 2, "NORMAL" => 1, _ => 0 };
+}

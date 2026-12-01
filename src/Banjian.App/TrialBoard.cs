@@ -1,16 +1,19 @@
-using Avalonia.Media;
 using Banjian.Core;
 
 namespace Banjian;
 
-internal sealed record BoardCard(string SubjectId, string Subject, string Title, string Body, string Deadline, IBrush Accent)
+internal sealed record BoardCard(string SubjectId, string Subject, string Title, string Body, string Deadline,
+    string Group = "", string Optional = "", string Bring = "", string Submission = "", string BringDate = "")
 {
     public bool HasDeadline => Deadline.Length > 0;
+    public bool IsFeatured => SubjectId == "math";
+    public string BringLabel => BringDate.Length == 0 ? "需带" : $"需带 · {BringDate}";
 }
 
 internal static class TrialBoard
 {
     public static readonly BoardScope Scope = new("trial-front-display", "trial-school", "trial-term", new DateOnly(2026, 11, 30));
+    public const string Correction = "第 7 题改做第 8 题";
     private const string ClassName = "高二 4 班";
 
     public static readonly Subject[] Subjects =
@@ -23,19 +26,20 @@ internal static class TrialBoard
 
     public static readonly BoardCard[] Cards =
     [
-        new("math", "数学", "圆锥曲线 · 周练订正",
-            "完成练习册第 82–83 页第 3、5、7 题。\n在错题本上补写第 5 题的两种解法。\n选做第 9 题，标出参数的取值范围。", "明早 08:00 前", Brush("#F2B56B")),
-        new("chinese", "语文", "《登高》与课内积累",
-            "背诵全诗，整理颔联和颈联的意象。\n默写一遍，圈出容易写错的字。", "明天第一节前", Brush("#D79B77")),
-        new("english", "英语", "Unit 5 · 阅读与词汇",
-            "完成 Reading B，找出每段的主题句。\n复习本单元词汇第 1–18 个。", "明早 08:00 前", Brush("#88B4CA")),
-        new("physics", "物理", "电容器 · 走班 A 组",
-            "第 41 页第 2、4、6 题。画出电路，标明开关断开前后的电压。", "下次走班前", Brush("#91B8A1")),
-        new("chemistry", "化学", "反应速率 · 课后练习",
-            "阅读第 56 页实验。写出控制的变量，以及从图表得到的结论。", "周三上课前", Brush("#B4A4CB")),
-        new("history", "历史", "整理近代史时间轴",
-            "补齐课堂笔记中的四个时间点。任选一个事件，写两句因果说明。", "", Brush("#C1B887"))
+        new("math", "数学", "",
+            "完成练习册第 82–83 页第 3、5、8 题。错题本补写第 5 题的两种解法，标出参数范围。\n\n第二种解法写清每一步的条件。在图上标出取值范围，给易错步骤补一句解释。最后对照课堂笔记，将检查过程和两种解法一起写在错题本上。",
+            "明早 08:00 前", Optional: "第 9 题，画出图形并标明取值范围。"),
+        new("chinese", "语文", "",
+            "背诵《登高》，整理颔联和颈联的意象。默写一遍，圈出易错字。", "明天第一节前"),
+        new("english", "英语", "",
+            "完成 Reading B，找出每段的主题句。复习本单元词汇 1–18。", ""),
+        new("physics", "物理", "",
+            "完成第 41 页第 2、4、6 题。画出电路图，标明开关断开前后的电压。\n\n电路图和原始读数放在同一页。补上两组读数的单位，说明原因。",
+            "下次走班前", Group: "（走班 A 组）", Bring: "直尺、实验记录本", BringDate: "12 月 1 日"),
+        new("chemistry", "化学", "",
+            "阅读第 56 页实验。写出控制的变量，以及根据图表得到的结论。", "", Submission: "实验记录写在同一页，交任课老师。"),
+        new("history", "历史", "",
+            "补齐课堂笔记的四个时间点。任选一个事件，写两句因果说明。", "")
     ];
 
-    private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 }

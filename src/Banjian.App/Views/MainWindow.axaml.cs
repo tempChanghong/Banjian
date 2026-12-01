@@ -1,13 +1,18 @@
+using System.ComponentModel;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Banjian.Views;
+
+internal enum BoardPresentation { Spread, Ledger }
 
 internal sealed partial class MainWindow : Window
 {
@@ -15,15 +20,22 @@ internal sealed partial class MainWindow : Window
     private BoardViewModel Model => (BoardViewModel)DataContext!;
     private WindowState _beforeFullScreen;
 
-    public MainWindow()
+    public MainWindow() : this(BoardPresentation.Spread) { }
+
+    internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
+        this.FindControl<ContentControl>("BoardSurface")!.Content =
+            presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
         Opened += (_, _) =>
         {
             _inputPane = InputPane;
             if (_inputPane is not null) _inputPane.StateChanged += InputPaneChanged;
             Model.EditFocusRequested += FocusEditor;
+            Model.PropertyChanged += RestoreEntryFocus;
+            Model.FullScreenRequested += ToggleFullScreen;
             ResizeContent();
+            Model.StartNotices();
         };
         SizeChanged += (_, _) => ResizeContent();
         PropertyChanged += (_, args) =>
@@ -37,7 +49,13 @@ internal sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
-            if (DataContext is BoardViewModel model) model.EditFocusRequested -= FocusEditor;
+            if (DataContext is BoardViewModel model)
+            {
+                model.EditFocusRequested -= FocusEditor;
+                model.PropertyChanged -= RestoreEntryFocus;
+                model.FullScreenRequested -= ToggleFullScreen;
+                model.StopNotices();
+            }
         };
     }
 
@@ -53,6 +71,16 @@ internal sealed partial class MainWindow : Window
         model.Resize(ClientSize.Width, ClientSize.Height, open, coveredHeight);
     }
 
+    private void RestoreEntryFocus(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(BoardViewModel.EntryOpen) || Model.EntryOpen) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!Model.EntryOpen && !Model.NoticeCenterOpen && IsVisible)
+                this.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
+                    button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
+        }, DispatcherPriority.Loaded);
+    }
     private void FocusEditor() => Dispatcher.UIThread.Post(() =>
     {
         if (Model.Editing) this.FindControl<TextBox>("AssignmentEditor")?.Focus();
@@ -83,11 +111,8 @@ internal sealed partial class MainWindow : Window
         this.FindControl<Path>("MaximizeIcon")!.Data = Geometry.Parse(expanded
             ? "M3.5,1.1 H10.1 V7.6 M1,3.4 H7.6 V10 H1 Z"
             : "M0.7,0.7 H10.3 V10.3 H0.7 Z");
-        this.FindControl<Button>("FullScreenToggle")!.Content =
-            WindowState == WindowState.FullScreen ? "退出全屏" : "全屏";
+        if (DataContext is BoardViewModel model) model.SetFullScreen(WindowState == WindowState.FullScreen);
     }
-
-    private void BoardFullScreenClicked(object? sender, RoutedEventArgs args) => ToggleFullScreen();
 
     private void ToggleFullScreen()
     {

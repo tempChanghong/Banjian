@@ -1,0 +1,65 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Banjian.Views.NoticeStrip" x:CompileBindings="False">
+  <UserControl.Styles>
+    <Style Selector="Button.notice-band-action">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#EBDFCA" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.notice-band-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#454232" />
+    </Style>
+    <Style Selector="Border.notice-entry">
+      <Setter Property="Background" Value="#252A23"/>
+      <Setter Property="BorderBrush" Value="#76A88A"/>
+      <Setter Property="BorderThickness" Value="2,0,0,0"/>
+    </Style>
+    <Style Selector="Border.notice-entry.important">
+      <Setter Property="Background" Value="#30281D"/>
+      <Setter Property="BorderBrush" Value="#E5A952"/>
+    </Style>
+    <Style Selector="Border.notice-entry.urgent">
+      <Setter Property="Background" Value="#33211E"/>
+      <Setter Property="BorderBrush" Value="#E06C5A"/>
+    </Style>
+  </UserControl.Styles>
+  <Border Background="#282820" BorderBrush="#5D5948" BorderThickness="0.67,0.67,0.67,0">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Border Background="#D4BF8E" Padding="12,0" VerticalAlignment="Stretch">
+        <TextBlock Text="{Binding NoticeHeading}" Foreground="#292418" FontSize="13" FontWeight="Bold"
+                   VerticalAlignment="Center" />
+      </Border>
+      <ItemsControl Grid.Column="1" ItemsSource="{Binding NoticeHighlights}" IsVisible="{Binding HasNotice}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="notice-entry" Classes.urgent="{Binding IsUrgent}" Classes.important="{Binding IsImportant}">
+              <Button Classes="notice-band-action" HorizontalAlignment="Stretch"
+                      Command="{Binding $parent[ItemsControl].DataContext.OpenNoticeFromBoardCommand}"
+                      CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayTitle}">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding PriorityLabel}" FontSize="11" FontWeight="SemiBold" Foreground="#D2BC8F" />
+                  <TextBlock Text="{Binding DisplayTitle}" FontSize="15" FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis" MaxLines="1" TextWrapping="NoWrap" />
+                </StackPanel>
+              </Button>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Grid.Column="1" Text="{Binding NoticeEmptyText}" IsVisible="{Binding ShowNoticeEmpty}"
+                 Margin="12,0" Foreground="#B7ADA0" FontSize="14" VerticalAlignment="Center" />
+      <Button Grid.Column="2" Classes="notice-band-action" Content="全部通知" Command="{Binding OpenNoticesCommand}"
+              FontSize="13" AutomationProperties.AutomationId="OpenNotices" AutomationProperties.Name="查看全部通知" />
+    </Grid>
+  </Border>
+</UserControl>

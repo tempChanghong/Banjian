@@ -1,4 +1,5 @@
 using Avalonia;
+using Banjian.Views;
 
 namespace Banjian;
 
@@ -10,13 +11,16 @@ internal static class Program
         string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian");
         int option = Array.IndexOf(args, "--profile");
         if (option >= 0 && option + 1 < args.Length) profile = Path.GetFullPath(args[option + 1]);
+        int layout = Array.IndexOf(args, "--board-layout");
+        var presentation = layout >= 0 && layout + 1 < args.Length && args[layout + 1] == "ledger"
+            ? BoardPresentation.Ledger : BoardPresentation.Spread;
 
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(profile).ToUpperInvariant())));
         using var session = new Mutex(true, $"Local\\Banjian-{key}", out bool first);
         if (!first) return;
 
-        AppBuilder.Configure(() => new App { Profile = profile })
+        AppBuilder.Configure(() => new App { Profile = profile, Presentation = presentation })
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime([]);
     }

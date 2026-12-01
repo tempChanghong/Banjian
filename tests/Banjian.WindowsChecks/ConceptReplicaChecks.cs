@@ -1,0 +1,172 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using Banjian;
+using Banjian.Views;
+
+internal static partial class DesktopChecks
+{
+    private static async Task CheckConceptControls(MainWindow window, BoardViewModel model, List<string> checks)
+    {
+        var clock = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "BoardClock");
+        var dock = Named<Control>(window, "BoardDock");
+        double Midpoint(Control control) =>
+            control.TranslatePoint(new Point(control.Bounds.Width / 2, 0), window)!.Value.X;
+        Require(Math.Abs(Midpoint(clock) - window.ClientSize.Width / 2) < 1 &&
+                Math.Abs(Midpoint(dock) - window.ClientSize.Width / 2) < 1,
+            "Clock and dock independently share the true screen centerline", checks);
+
+        await Invoke(Named<Button>(window, "BoardPreviousDate"));
+        Require(model.BoardDockDate == "11/29" && !CardButtons(window).Any() &&
+                !Named<Button>(window, "OpenEntry").IsEffectivelyEnabled,
+            "Previous day shows its own empty board and cannot write into the demonstration date", checks);
+        await Invoke(Named<Button>(window, "BoardToday"));
+        Require(model.BoardDockDate == "11/30" && CardButtons(window).Count() == 6,
+            "Today returns to the original six assignments", checks);
+        await Invoke(Named<Button>(window, "BoardNextDate"));
+        Require(model.BoardDockDate == "12/1" && !CardButtons(window).Any(),
+            "Next day navigates without paging through assignments", checks);
+        await Invoke(Named<Button>(window, "BoardToday"));
+        await Invoke(Named<Button>(window, "BoardModeDistance"));
+        Require(model.BoardDistanceActive, "The distance mode switch changes the board", checks);
+        await Invoke(Named<Button>(window, "BoardModeOnePage"));
+        Require(model.BoardOnePageActive && CardButtons(window).Count() == 6, "One page restores the full board", checks);
+    }
+
+    private static async Task ToggleFullScreen(MainWindow window, BoardViewModel model, BoardPresentation presentation)
+    {
+        if (presentation == BoardPresentation.Ledger)
+        {
+            await Invoke(Named<Button>(window, "FullScreenToggle"));
+            return;
+        }
+        var display = Named<Button>(window, "DockDisplay");
+        await Invoke(display);
+        if (display.Flyout is not Flyout { IsOpen: true, Content: Control content } flyout)
+            throw new InvalidOperationException("The display control did not open its in-window menu.");
+        var toggle = content.GetVisualDescendants().OfType<Button>().Single(button =>
+            AutomationProperties.GetAutomationId(button) == "FullScreenToggle");
+        if (!ReferenceEquals(toggle.Command, model.ToggleBoardFullScreenCommand))
+            throw new InvalidOperationException("The full-screen menu item has no real command.");
+        await Invoke(toggle);
+        flyout.Hide();
+        await WaitForLayout();
+    }
+
+    private static async Task CaptureConceptView(string profile, string output, List<string> checks)
+    {
+        var sample = await Open(Path.Combine(profile, "concept"), 1282, 766, BoardPresentation.Spread);
+        try
+        {
+            var view = (Control)Named<ContentControl>(sample.Window, "BoardSurface").Content!;
+            sample.Window.Width += 1280 - view.Bounds.Width;
+            sample.Window.Height += 720 - view.Bounds.Height;
+            await WaitForLayout();
+            var clock = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "BoardClock");
+            var brand = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "BANJIAN");
+            var subjectName = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "历史");
+            bool clockFont = Font(clock, "Spotify Mix", "Segoe UI", FontWeight.Black);
+            bool brandFont = Font(brand, "Spotify Mix", "Segoe UI", FontWeight.ExtraBold);
+            bool subjectFont = Font(subjectName, "Source Han Sans SC", "Microsoft YaHei", FontWeight.Black);
+            Require(clockFont && clock.FontStyle == FontStyle.Normal && brandFont && brand.FontStyle == FontStyle.Italic && subjectFont,
+                "Reference typography selects the available primary faces or readable Windows fallbacks", checks);
+            var canvas = Named<Canvas>(sample.Window, "HomeworkCanvas");
+            var canvasStart = canvas.TranslatePoint(new Point(), view)!.Value;
+            Require(Math.Abs(canvasStart.X - 32) <= 2 && Math.Abs(canvasStart.Y - 156) <= 6 && CoversCanvas(sample.Window),
+                "At reference size the shared board starts on the concept inset and below its joined banner", checks);
+            CheckMathRailInk(sample.Window, checks, "At reference size");
+            CheckPolishedDockAndBulletins(sample.Window, checks, "At reference size");
+
+            var previousTime = clock.Text;
+            clock.Text = "16:42";
+            double scale = sample.Window.RenderScaling;
+            var pixels = new PixelSize((int)Math.Round(view.Bounds.Width * scale), (int)Math.Round(view.Bounds.Height * scale));
+            using var bitmap = new RenderTargetBitmap(pixels, new Vector(96 * scale, 96 * scale));
+            bitmap.Render(view);
+            bitmap.Save(Path.Combine(output, "concept-native-board.png"), new PngBitmapEncoderOptions());
+            clock.Text = previousTime;
+        }
+        finally { sample.Window.Close(); }
+
+        var narrow = await Open(Path.Combine(profile, "concept-narrow"), 840, 600, BoardPresentation.Spread);
+        try
+        {
+            CheckPolishedDockAndBulletins(narrow.Window, checks, "At 840×600 DIP");
+            await Snapshot(narrow.Window, output, "polished-board-840x600.png");
+        }
+        finally { narrow.Window.Close(); }
+    }
+
+    private static void CheckMathRailInk(Window window, List<string> checks, string viewport)
+    {
+        var glyphs = window.GetVisualDescendants().OfType<TextBlock>().Where(text =>
+            text.IsEffectivelyVisible && text.Classes.Contains("math-rail-glyph")).ToArray();
+        Require(glyphs.Select(text => text.Text).SequenceEqual(new[] { "数", "学" }),
+            $"{viewport} the math rail uses two separate glyph slots", checks);
+        var rail = glyphs[0].GetVisualAncestors().OfType<Border>().First();
+        double previousBottom = 0;
+        bool fullInk = true;
+        foreach (var glyph in glyphs)
+        {
+            var origin = glyph.TranslatePoint(new Point(), rail)!.Value;
+            var line = glyph.TextLayout.TextLines.Single();
+            double inkBottom = origin.Y + line.Height + line.OverhangAfter;
+            double inkTop = inkBottom - line.Extent;
+            fullInk &= !line.HasOverflowed && !line.HasCollapsed && line.Extent > 0 &&
+                inkTop >= previousBottom && inkBottom <= rail.Bounds.Height && inkBottom <= origin.Y + glyph.Bounds.Height;
+            previousBottom = inkBottom;
+        }
+        Require(fullInk, $"{viewport} both math glyphs have measured ink entirely within the rail", checks);
+    }
+
+    private static void CheckPolishedDockAndBulletins(Window window, List<string> checks, string viewport)
+    {
+        var dock = Named<Control>(window, "BoardDock");
+        var dockRect = new Rect(dock.TranslatePoint(new Point(), window)!.Value, dock.Bounds.Size);
+        var buttons = dock.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
+            .Select(b => new Rect(b.TranslatePoint(new Point(), window)!.Value, b.Bounds.Size))
+            .OrderBy(rect => rect.X).ToArray();
+        Require(buttons.Length == 7 && buttons.All(rect => rect.Width >= 48 && rect.Height >= 48 &&
+                Math.Abs(rect.Center.Y - dockRect.Center.Y) <= 1) &&
+                buttons.Zip(buttons.Skip(1)).All(pair => pair.Second.X - pair.First.Right >= 4 - .3) &&
+                dockRect.X >= 0 && dockRect.Right <= window.ClientSize.Width &&
+                Math.Abs(dockRect.Center.X - window.ClientSize.Width / 2) < 1 &&
+                dockRect.Y >= CanvasBounds(window).Bottom,
+            $"{viewport} the enlarged centered dock keeps seven spaced touch targets in one row", checks);
+
+        var headers = window.GetVisualDescendants().OfType<TextBlock>().Where(t =>
+            t.IsEffectivelyVisible && t.Classes.Contains("board-front-title")).ToArray();
+        var grounds = headers.Select(t => t.GetVisualAncestors().OfType<Border>()
+            .Select(border => border.Background).OfType<ISolidColorBrush>()
+            .First(brush => brush.Color.A == 255).Color).ToArray();
+        bool reverseInk = headers.Length == 2 && grounds[0] != grounds[1] &&
+            headers.Select((text, index) => (text.Foreground as ISolidColorBrush, Background: grounds[index]))
+                .All(pair => pair.Item1 is { } ink && (Luminance(pair.Background) + .05) / (Luminance(ink.Color) + .05) >= 7);
+        Require(reverseInk, $"{viewport} correction and notice use distinct fills and high-contrast dark headings", checks);
+    }
+
+    private static double Luminance(Color color)
+    {
+        static double Linear(double channel) => channel <= .04045 ? channel / 12.92 : Math.Pow((channel + .055) / 1.055, 2.4);
+        return .2126 * Linear(color.R / 255.0) + .7152 * Linear(color.G / 255.0) + .0722 * Linear(color.B / 255.0);
+    }
+
+    private static bool Font(TextBlock text, string family, string fallback, FontWeight weight)
+    {
+        var runs = text.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
+        if (text.FontWeight != weight || runs.Length == 0) return false;
+        var faces = runs.Select(run => run.GlyphRun.GlyphTypeface).ToArray();
+        Console.WriteLine($"{text.Name ?? text.Text}: {string.Join(", ", faces.Select(face => $"{face.FamilyName} {face.Weight}"))}");
+        var preferred = new Typeface(new FontFamily(family), text.FontStyle, weight);
+        if (FontManager.Current.TryGetGlyphTypeface(preferred, out var design) &&
+            design.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) && design.Weight == weight)
+            return faces.All(face => face.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) && face.Weight == weight);
+        return faces.All(face => face.FamilyName.StartsWith(fallback, StringComparison.OrdinalIgnoreCase) &&
+            (int)face.Weight >= (int)FontWeight.SemiBold);
+    }
+}

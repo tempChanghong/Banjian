@@ -1,6 +1,6 @@
 # 班笺 Banjian
 
-班笺是面向教室一体机的原生作业板。本目录为 Avalonia 和 .NET 10 的离线原型。作业、通知、班级和走班名称均为合成样例。
+班笺是面向教室一体机的原生作业板，使用 Avalonia 和 .NET 10。启动时可以试用合成作业，也可以连接 NPClassworksKV，在同一张板上只读查看真实作业和学校通知。
 
 ## 运行
 
@@ -13,12 +13,27 @@ dotnet run --project src/Banjian.App -c Release
 
 默认本机资料保存在当前 Windows 用户的应用数据目录下的 `Banjian`。可以传入 `-- --profile .artifacts/manual-profile` 使用独立目录。程序每个资料目录只打开一个实例。F11 切换全屏，Esc 先退出当前详情或快录。窗口化支持最小化、最大化／还原和关闭。
 
+首页默认用无衬线整板。空板、单科和多科共用一幅画布，多科之间共用分隔线。优先按已有字号和实际字形测量全文。过长的单科会标出「预览 · 阅读全文」，科目仍排不下时可手动翻页。录入在同一窗口的板中板打开。可用独立试用资料比较整板与此前的行列版式。
+
+```powershell
+dotnet run --project src/Banjian.App -c Release -- --profile .artifacts/preview-spread
+dotnet run --project src/Banjian.App -c Release -- --board-layout ledger --profile .artifacts/preview-ledger
+```
+
 试用一次四科快录。在物理行核对去向为走班 A 组，然后核对并提交。模拟服务保存数据后故意丢失物理一科的响应，班笺显示「待核实」。关闭并重开后，从「查看提交结果」按同一个编号核对。核对只查本地模拟服务的原记录。
+
+## 学校作业板
+
+在原班为班笺分配一个独立的大屏账号，然后在班笺通知条点「查看全文」，再点「连接学校」。填写 HTTPS 后端根地址、学校代码、大屏账号和 PIN。已绑定浏览器的大屏账号可以继续用于网页。班笺识别到占用时会显示提示。
+
+学校作业板使用 NPClassworks 网页大屏既有的登录与数据接口。KV 决定行政班和适用走班范围，并按板面日期返回作业。底栏可切日期，通知仍显示当前有效的内容。默认「一页全文」优先尝试将当天作业同屏，过长的作业和通知有同窗原文入口。紧急通知优先。快录只在本地演示中可用。
+
+Windows 以当前用户的 DPAPI 保存会话，PIN 不落盘。会话恢复后再向 KV 取作业和通知。断线时，当前进程最多保留五分钟内尚未过期的上次同步内容，并标出旧状态。切换日期只显示该日期的作业。撤回会在刷新后消失，确知绑定失效时立即清空。
 
 ## 参考的 NPClassworks 行为
 
 - [深色主题](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/plugins/vuetify.js) 的炭绿底、卡面、前景和琥珀强调色。
-- [大屏设置](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenDisplaySettings.js) 按可读卡片宽度计算自动列数。班笺用 Avalonia DIPs，在一至三列之间切换。
+- [大屏设置](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenDisplaySettings.js) 按可读卡片宽度计算自动列数。班笺用 Avalonia DIPs 和实际字形度量选择排布，内容多时保留全文入口。
 - [大屏草稿](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenHomeworkDraft.js) 按原屏和原对象隔离，读坏文件时保留原文件。班笺的四科新增原型按学校、学期、屏和板面日期隔离，并在每份草稿中保存目标空间。
 - [大屏发布队列](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenPublicationQueue.js) 的原请求编号、可恢复待核实状态。班笺在发送前先写原编号并按科核对回包。
 
@@ -26,9 +41,29 @@ dotnet run --project src/Banjian.App -c Release
 
 ```powershell
 dotnet run --project tests/Banjian.Checks -c Release
-dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks
+dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks-spread spread
+dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks-ledger ledger
 ```
 
-Windows 检查会打开短时的专属原型窗体，以隔离配置运行，用真实的 Avalonia 按钮自动化入口并渲染窗口图。测试包含宽窄窗、同窗详情、四科草稿、重开、原回执和三键。软键盘遮挡测试为模拟输入区，物理触摸和真实中文软键盘应在学校设备上补验。
+### 百叶流离线回放
+
+在交互式 Windows 上对比当前班笺与百叶流试验版。回放使用独立的本地样本，分别生成两种窗口尺寸的原生截图与 `replay.json`。
+
+```powershell
+dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/leaf-flow/replay --leaf-flow
+```
+
+报告记录首屏全文数、预览数、总页数、从首屏到全文的操作步数估算，以及排版计算用时。
+
+可以用 `--leaf-modes` 替换回放命令末尾的 `--leaf-flow`，对比「一页模式」与「适应模式」。一页模式先尝试完整排版，最低用 18 DIP 正文。容量不足时优先保留科目和截止信息，提供全文入口。连这些信息也放不下时，页码明确标出「一页放不下」。18 DIP 是离线试验值，教室可读性需要实机验收。
+
+Windows 检查会打开短时的专属原型窗体，以隔离配置运行，用真实的 Avalonia 按钮自动化入口并渲染窗口图。检查包含 1280×720 DIP 六科样例全文同屏、超长作业同窗详情、四科草稿、重开、原回执和三键。软键盘遮挡测试为模拟输入区，物理触摸和真实中文软键盘应在学校设备上补验。
+
+作业与通知联验使用独立的回环 PostgreSQL 库 `npclassworks_test_banjian_*`，先用 KV 应用其数据库迁移。为专用输出目录准备仅用于本次验证的 `key.pem` 和 `cert.pem`，证书需要包含 `IP:127.0.0.1`。将新库的连接串和本轮独立 JWT 密钥传给下列 fixture。Windows 测试只信任 fixture 文件所指定的回环证书。
+
+```powershell
+node tests/serve-kv-notices.mjs ../NPClassworksKV .artifacts/notice-validation
+dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/notice-validation/windows --notices .artifacts/notice-validation/fixture.json
+```
 
 性能对照使用当前 NPClassworks PWA 的默认高效模式。在同一台 Windows 10 22H2 一体机上让两个客户端显示同样的作业和通知，保持相同缩放与工作负荷。记开机后冷启动到正文可读、常驻半小时合计私有内存和 CPU、滚动长卡及四科录入时间。PWA 分别记录浏览器原本关闭和已打开时的开销。可以另外在课件和 NPEduTools 打开时观察掉帧与焦点。校内数据接入、设备授权与签名分发另行联验。
