@@ -371,7 +371,7 @@ internal sealed partial class BoardViewModel
         _noticeStatus = status;
         Changed(nameof(NoticeStatus));
         Changed(nameof(HasNoticeStatus));
-        Changed(nameof(LiveOnlineText));
+        Changed(nameof(LiveFooterStatus));
         Changed(nameof(ShowNoticeEmpty));
         Changed(nameof(BoardEmptyText));
     }

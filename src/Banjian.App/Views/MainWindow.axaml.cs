@@ -61,13 +61,16 @@ internal sealed partial class MainWindow : Window
 
     private void InputPaneChanged(object? sender, InputPaneStateEventArgs args)
     {
-        ResizeContent(args);
-        if (args.NewState == InputPaneState.Open && Model is { ShowLiveEntry: true, Editing: true })
+        if (args.NewState == InputPaneState.Open && Model.ShowLiveComposer &&
+            FocusManager?.GetFocusedElement() is Control focused)
+        {
+            if (LiveComposer.IsInExtras(focused)) Model.KeepLiveExtrasForInput();
             Dispatcher.UIThread.Post(() =>
             {
-                if (Model.Editing && FocusManager?.GetFocusedElement() is TextBox field)
-                    field.BringIntoView();
+                if (Model.ShowLiveComposer && focused.IsEffectivelyVisible) focused.BringIntoView();
             }, DispatcherPriority.Loaded);
+        }
+        ResizeContent(args);
     }
 
     private void ResizeContent(InputPaneStateEventArgs? change = null)
@@ -92,7 +95,7 @@ internal sealed partial class MainWindow : Window
     }
     private void FocusEditor() => Dispatcher.UIThread.Post(() =>
     {
-        if (Model.Editing) this.FindControl<TextBox>(Model.ShowLiveEntry ? "LiveAssignmentEditor" : "AssignmentEditor")?.Focus();
+        if (Model.Editing && Model.ShowDemoEntry) AssignmentEditor.Focus();
     }, DispatcherPriority.Loaded);
 
     private void TitleBarPressed(object? sender, PointerPressedEventArgs args)

@@ -112,18 +112,17 @@ internal sealed partial class BoardViewModel : ViewState
     public bool Editing => _section == Section.Editing;
     public bool Reviewing => _section == Section.Review;
     public bool ShowingResults => _section == Section.Results;
-    public bool ShowDemoEntryTarget => !ShowLiveEntry && Editing;
-    public bool ShowEntryHeaderClose => !ShowLiveEntry || !Editing;
+    public bool ShowDemoEditor => EntryOpen && ShowDemoEntry;
+    public bool ShowLiveComposer => Editing && ShowLiveEntry;
     public bool HasDetail => Detail is not null;
     public bool ShowWindowChrome => !_fullScreen;
     public int BoardColumns => _layout.Columns;
     public bool IsThreeColumn => BoardColumns == 3;
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
-    public Thickness EntryMargin => ShowLiveEntry
-        ? _keyboardOpen ? new(18, 4, 18, _layout.KeyboardInset + 4)
-            : new(24, Math.Clamp((_height - 540) * .4, 20, 86), 24, 0)
-        : _keyboardOpen ? new(14, 8) : new(26, 18);
+    public Thickness EntryMargin => _keyboardOpen ? new(14, 8) : new(26, 18);
+    public Thickness LiveComposerMargin => _keyboardOpen ? new(14, 3, 14, _layout.KeyboardInset + 3)
+        : new(20, Math.Clamp((_height - 545) * .28, 16, 66), 20, 0);
     public Thickness KeyboardPadding => new(0, 0, 0, EntryOpen && !ShowLiveEntry ? _layout.KeyboardInset : 0);
 
     public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
@@ -135,20 +134,18 @@ internal sealed partial class BoardViewModel : ViewState
     public BoardCard? Detail { get; private set; }
     private readonly IReadOnlyList<EntryRow> _trialRows;
     public IReadOnlyList<EntryRow> EntryRows => ShowLiveEntry ? LiveChoices : _trialRows;
-    public IEnumerable<EntryRow> ReviewRows => ShowLiveEntry ? LiveChoices.Where(row => row.HasBody) : EntryRows;
-    public IEnumerable<EntryRow> ResultRows => ShowLiveEntry ? LiveResultRows : EntryRows.Where(row => row.Receipt is not null).OrderByDescending(row => row.HasPending);
-    public string EntryActionLabel => (ShowLiveEntry ? _liveWorkspace?.Results.Count > 0 : _workspace?.ShowResults == true) ? "查看提交结果" : "录入作业";
+    public IEnumerable<EntryRow> ReviewRows => EntryRows;
+    public IEnumerable<EntryRow> ResultRows => _trialRows.Where(row => row.Receipt is not null).OrderByDescending(row => row.HasPending);
+    public string EntryActionLabel => !ShowLiveEntry && _workspace?.ShowResults == true ? "查看提交结果" : "录入作业";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
-    public bool CanReview => ShowLiveEntry ? CanReviewLive : _workspace?.Drafts.Count > 0;
-    public string SubmitEntryLabel => ShowLiveEntry ? "确认保存" : "确认发布";
-    public bool CanSubmit => Reviewing && CanReview && (!ShowLiveEntry || _liveJob is null);
-    public bool HasPendingRows => ShowLiveEntry ? _liveWorkspace?.HasUnresolved == true : _workspace?.HasPending == true;
-    public int SubmittedCount => ShowLiveEntry ? _liveWorkspace?.Results.Count(item => item.State == SchoolEntryState.Saved) ?? 0 : _workspace?.CurrentResults.Count(item => item.Confirmed) ?? 0;
+    public bool CanReview => !ShowLiveEntry && _workspace?.Drafts.Count > 0;
+    public bool CanSubmit => Reviewing && CanReview;
+    public bool HasPendingRows => _workspace?.HasPending == true;
+    public int SubmittedCount => _workspace?.CurrentResults.Count(item => item.Confirmed) ?? 0;
     public string ResultSummary
     {
         get
         {
-            if (ShowLiveEntry) return $"已保存 {SubmittedCount} 条 · 待核实 {_liveWorkspace?.Results.Count(item => item.State == SchoolEntryState.Pending) ?? 0} 条";
             int pending = _workspace?.CurrentResults.Count(item => !item.Confirmed) ?? 0;
             return pending > 0 ? $"已保存 {SubmittedCount} 科 · {pending} 科待核实" : $"已保存 {SubmittedCount} 科";
         }
@@ -229,17 +226,12 @@ internal sealed partial class BoardViewModel : ViewState
             if (FlushDrafts()) ChangeSection(Section.Review);
         }, _ => Editing && CanReview);
         ReturnToEditCommand = Command(_ => ChangeSection(Section.Editing), _ => Reviewing);
-        SubmitCommand = Command(_ => { if (ShowLiveEntry) _ = RunLiveBatchAsync(); else Submit(); }, _ => CanSubmit);
-        VerifyCommand = Command(value =>
-        {
-            if (((EntryRow)value!).LiveOperation is { } original) _ = VerifyLiveAsync(original);
-            else Verify((EntryRow)value!);
-        }, value => ShowingResults && _liveJob is null && value is EntryRow { HasPending: true });
+        SubmitCommand = Command(_ => Submit(), _ => CanSubmit);
+        VerifyCommand = Command(value => Verify((EntryRow)value!), _ => ShowingResults);
         FinishCommand = Command(_ =>
         {
-            if (RunLocal(() => { if (ShowLiveEntry) _liveWorkspace!.Finish(); else _workspace!.Finish(); }))
-                ChangeSection(ShowLiveEntry && _liveWorkspace!.Drafts.Count > 0 ? Section.Editing : Section.Board);
-        }, _ => ShowingResults && _liveJob is null && !HasPendingRows);
+            if (RunLocal(() => _workspace!.Finish())) ChangeSection(Section.Board);
+        }, _ => ShowingResults && !HasPendingRows);
 
         InitializeBoardPresentation();
         InitializeNotices(profile, noticeClient);
@@ -286,7 +278,7 @@ internal sealed partial class BoardViewModel : ViewState
         ClearDetail();
         if (ShowLiveEntry)
         {
-            ChangeSection(_liveWorkspace?.Results.Count > 0 ? Section.Results : Section.Editing);
+            ChangeSection(Section.Editing);
             _ = RefreshLiveContextAsync();
         }
         else ChangeSection(_workspace!.ShowResults ? Section.Results : Section.Editing);
@@ -311,13 +303,13 @@ internal sealed partial class BoardViewModel : ViewState
         _section = section;
         Changed(nameof(EntryOpen));
         Changed(nameof(Editing));
-        Changed(nameof(ShowDemoEntryTarget));
-        Changed(nameof(ShowEntryHeaderClose));
+        Changed(nameof(ShowDemoEditor));
+        Changed(nameof(ShowLiveComposer));
         Changed(nameof(Reviewing));
         Changed(nameof(ShowingResults));
         UpdateLayout();
         UpdateEntry();
-        if (Editing) EditFocusRequested?.Invoke();
+        if (Editing && !ShowLiveEntry) EditFocusRequested?.Invoke();
     }
 
     private void Submit()
@@ -403,15 +395,18 @@ internal sealed partial class BoardViewModel : ViewState
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
-            nameof(EntryMargin), nameof(KeyboardPadding), nameof(ShowLiveChoices), nameof(LiveSubjectColumns),
-            nameof(LiveEntryBodyHeight), nameof(LiveSheetContext) })
+            nameof(EntryMargin), nameof(KeyboardPadding), nameof(LiveComposerMargin), nameof(ShowLiveChoices),
+            nameof(IsLiveComposerWide), nameof(ShowLiveExtras), nameof(ShowLiveNarrowExtras),
+            nameof(LiveRailWidth), nameof(LiveExtrasColumn), nameof(ShowLiveExtrasClose), nameof(ShowLiveStage) })
             Changed(property);
+        RaiseCommandStates();
     }
 
     private void SetFeedback(string message)
     {
         _feedback = message;
         Changed(nameof(Feedback));
+        Changed(nameof(LiveFooterStatus));
         Changed(nameof(HasFeedback));
     }
 

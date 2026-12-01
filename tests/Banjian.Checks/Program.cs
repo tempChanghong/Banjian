@@ -1,4 +1,6 @@
 using Banjian.Core;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 string profile = Path.Combine(Path.GetTempPath(), "Banjian.Checks", Guid.NewGuid().ToString("N"));
 try
@@ -64,6 +66,35 @@ try
     transport.FailWrite = false;
     Require(transport.Writes == 6, "read-only recovery does not submit a second attempt");
 
+    var liveScope = new SchoolEntryScope("https://localhost/", "school", "term", "front", "class", scope.Date);
+    var math = new SchoolEntryChoice("math", "数学", "class", "高二 4 班", false);
+    var physics = new SchoolEntryChoice("physics", "物理", "course", "物理 A 组", true);
+    var mathDraft = new SchoolEntryDraft("math", "class", " 数学原稿 ", "", "", "");
+    var physicsDraft = new SchoolEntryDraft("physics", "course", "物理原稿", "", "", "");
+    var live = new SchoolEntryWorkspace(profile, liveScope);
+    live.Stage(mathDraft);
+    live.Stage(physicsDraft with { Body = "", Optional = "还没填完正文" });
+    var queued = live.Queue(math);
+    live = new(profile, liveScope);
+    Require(live.Results.Single().RequestId == queued.RequestId && live.Drafts.Count == 2,
+        "live queue persists one request while retaining all local drafts");
+    RequireThrows<InvalidDataException>(() => live.Queue(math), "live queue cannot allocate another ID while one is unresolved");
+    live.Begin(queued.RequestId);
+    live.Accept(queued.RequestId);
+    Require(live.Drafts.Single().SubjectId == physics.SubjectId, "accepting a publication only clears the exact submitted draft");
+
+    var previousScope = liveScope with { Date = liveScope.Date.AddDays(-1) };
+    var oldPending = new SchoolEntryOperation(Guid.NewGuid(), mathDraft with { Body = "数学旧提交" }, math, SchoolEntryState.Pending);
+    var oldUnsent = new SchoolEntryOperation(Guid.NewGuid(), physicsDraft, physics, SchoolEntryState.Unsent);
+    var state = new SchoolEntryStateFile(previousScope, [mathDraft, physicsDraft], [oldPending, oldUnsent]);
+    string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(previousScope)));
+    string oldPath = Path.Combine(profile, "school-homework", key + ".json");
+    File.WriteAllBytes(oldPath, JsonSerializer.SerializeToUtf8Bytes(state, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    live = new(profile, previousScope);
+    live.Accept(oldPending.RequestId, recovered: true);
+    Require(live.HasUnresolved && live.Results.Any(item => item.RequestId == oldUnsent.RequestId && item.State == SchoolEntryState.Unsent) &&
+        live.Drafts.Any(item => item == mathDraft), "legacy unsent operations keep their original IDs and lookup preserves a newer draft");
+
     Require(BoardLayout.Calculate(1600, 900, false, 0, false).Columns == 3, "wide board uses three columns");
     Require(BoardLayout.Calculate(1150, 720, false, 0, false).Columns == 2, "narrow board uses two readable columns");
     Require(BoardLayout.Calculate(1520, 880, true, 0, false).Split, "wide editor retains a two-column board");
@@ -81,6 +112,12 @@ finally
         foreach (string file in Directory.EnumerateFiles(Path.Combine(profile, "boards"))) File.Delete(file);
         Directory.Delete(Path.Combine(profile, "boards"));
         File.Delete(Path.Combine(profile, "trial-receipts.json"));
+        string schoolDrafts = Path.Combine(profile, "school-homework");
+        if (Directory.Exists(schoolDrafts))
+        {
+            foreach (string file in Directory.EnumerateFiles(schoolDrafts)) File.Delete(file);
+            Directory.Delete(schoolDrafts);
+        }
         Directory.Delete(profile);
     }
 }

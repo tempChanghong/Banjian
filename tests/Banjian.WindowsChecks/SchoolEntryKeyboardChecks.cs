@@ -59,11 +59,11 @@ internal static partial class DesktopChecks
             Require(activeLanguage == 0x0804 && pane?.State == InputPaneState.Open && pane.OccludedRect.Height > 0,
                 "The real Windows touch keyboard opens in the Chinese input layout", checks);
             await WaitForLayout();
-            var review = Named<Button>(window, "ReviewEntry");
+            var publish = Named<Button>(window, "LivePublish");
             Rect overlap = pane!.OccludedRect.Intersect(new Rect(window.ClientSize));
-            Require(overlap.Height > 0 && review.TranslatePoint(new Point(0, review.Bounds.Height), window) is { } bottom &&
+            Require(overlap.Height > 0 && publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { } bottom &&
                     bottom.Y <= overlap.Top + 1 && editor.IsFocused,
-                "The real keyboard leaves the focused editor and review action above its occlusion", checks);
+                "The real keyboard leaves the focused editor and direct publish action above its occlusion", checks);
             IntPtr handle = window.TryGetPlatformHandle()!.Handle;
             string before = editor.Text ?? "";
             editor.CaretIndex = before.Length;
@@ -81,11 +81,10 @@ internal static partial class DesktopChecks
                 "Microsoft Pinyin commits Chinese text while the touch keyboard is open", checks);
             await Snapshot(window, output, "02b-native-keyboard-docked.png");
             editor.Text = before;
-            await Invoke(review);
+            await Invoke(publish);
             var model = (BoardViewModel)window.DataContext!;
-            Require(model.Reviewing, "Review is reachable through the actual button while the native keyboard is up", checks);
-            model.ReturnToEditCommand.Execute(null);
-            await WaitForLayout();
+            await WaitForNotice(() => !model.HasLiveJob && model.Feedback.Contains("已发布到", StringComparison.Ordinal));
+            Require(model.Editing, "The direct publish button succeeds from the original editor while the native keyboard is up", checks);
         }
         finally
         {

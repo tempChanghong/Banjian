@@ -48,21 +48,18 @@ public sealed class SchoolEntryWorkspace
         if (_dirty) Save(_state);
     }
 
-    public void Queue(IReadOnlyList<SchoolEntryChoice> choices)
+    public SchoolEntryOperation Queue(SchoolEntryChoice choice)
     {
-        if (_state.Results.Length != 0 || _state.Drafts.Length == 0 || _state.Drafts.Any(draft => !draft.IsValid))
-            throw new InvalidDataException("请先核对本机草稿和上一批操作。");
-        var queued = new List<SchoolEntryOperation>();
-        foreach (var draft in _state.Drafts)
+        var draft = _state.Drafts.SingleOrDefault(item => IsTarget(item, choice));
+        if (HasUnresolved || draft is null || !draft.IsValid)
+            throw new InvalidDataException("当前作业无法发布，原草稿已保留。");
+        var queued = new SchoolEntryOperation(Guid.NewGuid(), Normalize(draft), choice, SchoolEntryState.Unsent);
+        // Keep the last settled operation per target, including across application restarts.
+        Save(_state with
         {
-            SchoolEntryChoice? choice = choices.SingleOrDefault(item => item.SubjectId == draft.SubjectId && item.TargetId == draft.TargetId);
-            if (choice is null) throw new InvalidDataException("作业接收目标已变化。");
-            queued.Add(new(Guid.NewGuid(), draft with
-            {
-                Body = draft.Body.Trim(), Optional = draft.Optional.Trim(), Bring = draft.Bring.Trim(), BringDate = draft.BringDate.Trim()
-            }, choice, SchoolEntryState.Unsent));
-        }
-        Save(_state with { Results = queued.ToArray() });
+            Results = [.. _state.Results.Where(item => !IsTarget(item.Draft, choice)), queued]
+        });
+        return queued;
     }
 
     public SchoolEntryOperation Begin(Guid requestId) => Set(requestId, SchoolEntryState.Pending);
@@ -70,12 +67,6 @@ public sealed class SchoolEntryWorkspace
     public void Accept(Guid requestId, bool recovered = false) => Set(requestId, SchoolEntryState.Saved, recovered: recovered);
 
     public void Reject(Guid requestId, string error) => Set(requestId, SchoolEntryState.Rejected, error);
-
-    public void Finish()
-    {
-        if (HasUnresolved) throw new InvalidDataException("仍有原操作需要核对。");
-        Save(_state with { Results = [] });
-    }
 
     private SchoolEntryOperation Set(Guid requestId, SchoolEntryState state, string error = "", bool recovered = false)
     {
@@ -86,7 +77,9 @@ public sealed class SchoolEntryWorkspace
         Save(_state with
         {
             Results = _state.Results.Select(item => item.RequestId == requestId ? updated : item).ToArray(),
-            Drafts = state == SchoolEntryState.Saved ? _state.Drafts.Where(item => !SameTarget(item, updated.Draft)).ToArray() : _state.Drafts
+            Drafts = state == SchoolEntryState.Saved
+                ? _state.Drafts.Where(item => Normalize(item) != updated.Draft).ToArray()
+                : _state.Drafts
         });
         return updated;
     }
@@ -99,6 +92,14 @@ public sealed class SchoolEntryWorkspace
     }
 
     private static bool SameTarget(SchoolEntryDraft lhs, SchoolEntryDraft rhs) => lhs.SubjectId == rhs.SubjectId && lhs.TargetId == rhs.TargetId;
+
+    private static bool IsTarget(SchoolEntryDraft draft, SchoolEntryChoice choice) =>
+        draft.SubjectId == choice.SubjectId && draft.TargetId == choice.TargetId;
+
+    private static SchoolEntryDraft Normalize(SchoolEntryDraft draft) => draft with
+    {
+        Body = draft.Body.Trim(), Optional = draft.Optional.Trim(), Bring = draft.Bring.Trim(), BringDate = draft.BringDate.Trim()
+    };
 
     private static bool IsDraft(SchoolEntryDraft? draft) =>
         draft is not null && !string.IsNullOrWhiteSpace(draft.SubjectId) && !string.IsNullOrWhiteSpace(draft.TargetId) &&

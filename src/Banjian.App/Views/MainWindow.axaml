@@ -65,56 +65,9 @@
             <Setter Property="Background" Value="#1C1F1D"/>
             <Setter Property="BorderBrush" Value="#2E332E"/>
         </Style>
-        <Style Selector="Border#EntrySurface.live-sheet">
-            <Setter Property="CornerRadius" Value="14,14,0,0"/>
-            <Setter Property="MaxWidth" Value="1120"/>
-            <Setter Property="ClipToBounds" Value="True"/>
-            <Setter Property="Background" Value="#1B1B17"/>
-            <Setter Property="BorderBrush" Value="#494339"/>
-        </Style>
         <Style Selector="Border.entry-header">
             <Setter Property="Padding" Value="22,16,20,14"/>
             <Setter Property="Background" Value="#191C1A"/>
-        </Style>
-        <Style Selector="Border.entry-header.live-sheet">
-            <Setter Property="Padding" Value="26,10"/>
-            <Setter Property="Background" Value="#222119"/>
-        </Style>
-        <Style Selector="TextBlock.entry-section">
-            <Setter Property="Foreground" Value="#F2EEE4"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
-        <Style Selector="TextBox.editor-box.live-field:disabled /template/ Border#PART_BorderElement">
-            <Setter Property="Background" Value="#21201C"/>
-            <Setter Property="BorderBrush" Value="#37362E"/>
-        </Style>
-        <Style Selector="Button.entry-choice">
-            <Setter Property="MinHeight" Value="44"/>
-            <Setter Property="Padding" Value="12,6"/>
-            <Setter Property="FontSize" Value="15"/>
-            <Setter Property="Foreground" Value="#EEE9DC"/>
-            <Setter Property="Background" Value="#27261F"/>
-            <Setter Property="BorderBrush" Value="#4B473A"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
-        <Style Selector="Button.entry-choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#393225"/>
-            <Setter Property="Foreground" Value="#FFF3DA"/>
-        </Style>
-        <Style Selector="Button.entry-choice.selected">
-            <Setter Property="Background" Value="#3D2D1E"/>
-            <Setter Property="BorderBrush" Value="#D6A068"/>
-            <Setter Property="Foreground" Value="#FFD295"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
-        <Style Selector="Button.entry-choice.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#513B25"/>
-            <Setter Property="Foreground" Value="#FFD295"/>
-            <Setter Property="BorderBrush" Value="#D6A068"/>
         </Style>
 
         <!-- Primary Amber CTA -->
@@ -350,12 +303,15 @@
                                 VerticalContentAlignment="Stretch"
                                 IsEnabled="{Binding !EntryOpen}" />
                 <Border IsVisible="{Binding EntryOpen}" Background="#AD0E0C0A" />
+                <views:LiveHomeworkComposer x:Name="LiveComposer"
+                                            IsVisible="{Binding ShowLiveComposer}"
+                                            Margin="{Binding LiveComposerMargin}" MaxWidth="1328"
+                                            KeyboardNavigation.TabNavigation="Cycle"/>
                 <Border x:Name="EntrySurface"
                         AutomationProperties.AutomationId="EntrySurface"
-                        IsVisible="{Binding EntryOpen}"
+                        IsVisible="{Binding ShowDemoEditor}"
                         Margin="{Binding EntryMargin}"
                         Padding="{Binding KeyboardPadding}"
-                        Classes.live-sheet="{Binding ShowLiveEntry}"
                         HorizontalAlignment="Stretch"
                         VerticalAlignment="Stretch"
                         KeyboardNavigation.TabNavigation="Cycle"
@@ -364,12 +320,12 @@
 
                         <!-- Entry Header -->
                         <Border Grid.Row="0"
-                                Classes="entry-header" Classes.live-sheet="{Binding ShowLiveEntry}"
+                                Classes="entry-header"
                                 BorderBrush="#2A2F2A"
                                 BorderThickness="0,0,0,1">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding ScopeLabel}" IsVisible="{Binding !ShowLiveEntry}"
+                                    <TextBlock Text="{Binding ScopeLabel}"
                                                FontSize="20"
                                                FontWeight="Bold"
                                                Foreground="#EEF0EC"
@@ -378,16 +334,11 @@
                                                FontSize="14"
                                                Foreground="#B5BCB4"
                                                TextWrapping="Wrap"
-                                               IsVisible="{Binding ShowDemoEntryTarget}" />
-                                    <StackPanel IsVisible="{Binding ShowLiveEntry}" Spacing="2">
-                                        <TextBlock Text="{Binding LiveSheetTitle}" FontSize="21" FontWeight="SemiBold" Foreground="#F2EEE4"/>
-                                        <TextBlock Text="{Binding LiveSheetContext}" FontSize="13" Foreground="#C0B7A8" TextWrapping="Wrap"/>
-                                    </StackPanel>
+                                               IsVisible="{Binding Editing}" />
                                 </StackPanel>
 
                                 <Button x:Name="CloseEntry"
                                         AutomationProperties.AutomationId="CloseEntry"
-                                        IsVisible="{Binding ShowEntryHeaderClose}"
                                         Grid.Column="1"
                                         Classes="secondary-btn"
                                         MinWidth="76"
@@ -416,7 +367,7 @@
 
                             <!-- STATE 1: EDITING -->
                             <Grid IsVisible="{Binding Editing}" RowDefinitions="*,Auto">
-                                <Grid Grid.Row="0" IsVisible="{Binding !ShowLiveEntry}" RowDefinitions="Auto,Auto,*" Margin="22,18,22,14">
+                                <Grid Grid.Row="0" RowDefinitions="Auto,Auto,*" Margin="22,18,22,14">
                                     <!-- 4-Subject Switcher -->
                                     <ItemsControl Grid.Row="0" ItemsSource="{Binding EntryRows}" Margin="-4,0,-4,14">
                                         <ItemsControl.ItemsPanel>
@@ -486,125 +437,10 @@
                                              PlaceholderText="输入本科作业内容，可换行分段" />
                                 </Grid>
 
-                                <ScrollViewer x:Name="LiveEntryForm" IsVisible="{Binding ShowLiveEntry}"
-                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                              Padding="26,14,26,20">
-                                    <StackPanel Spacing="14">
-                                        <StackPanel Spacing="12" IsVisible="{Binding ShowLiveChoices}">
-                                            <StackPanel Spacing="7">
-                                                <TextBlock Classes="entry-section" Text="选择科目"/>
-                                                <ItemsControl ItemsSource="{Binding LiveSubjects}">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate>
-                                                            <UniformGrid Columns="{Binding $parent[ItemsControl].DataContext.LiveSubjectColumns}"/>
-                                                        </ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <Button Classes="entry-choice" Classes.selected="{Binding IsSelected}"
-                                                                    HorizontalAlignment="Stretch" Margin="0,0,8,6"
-                                                                    AutomationProperties.AutomationId="LiveSubject"
-                                                                    AutomationProperties.Name="{Binding Name}"
-                                                                    Command="{Binding $parent[Window].DataContext.SelectLiveSubjectCommand}"
-                                                                    CommandParameter="{Binding}">
-                                                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextAlignment="Center"/>
-                                                                    <Ellipse Width="6" Height="6" Fill="#F2B56B" VerticalAlignment="Center"
-                                                                             IsVisible="{Binding HasDraft}" AutomationProperties.Name="有草稿"/>
-                                                                </StackPanel>
-                                                            </Button>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </StackPanel>
-                                            <StackPanel Spacing="7" IsVisible="{Binding HasLiveSubject}">
-                                                <TextBlock Classes="entry-section" Text="发布到"/>
-                                                <Border IsVisible="{Binding HasSingleLiveTarget}" Background="#242925"
-                                                        BorderBrush="#485849" BorderThickness="1" CornerRadius="5" Padding="12,9"
-                                                        AutomationProperties.AutomationId="LiveSingleTarget">
-                                                    <Grid ColumnDefinitions="*,Auto">
-                                                        <TextBlock Text="{Binding SingleLiveTargetLabel}" Foreground="#E7EADD" FontSize="15" TextWrapping="Wrap"/>
-                                                        <TextBlock Grid.Column="1" Text="已自动选择" Margin="12,0,0,0" Foreground="#B7C7B4"
-                                                                   VerticalAlignment="Center" FontSize="13"/>
-                                                    </Grid>
-                                                </Border>
-                                                <ItemsControl ItemsSource="{Binding LiveTargets}" IsVisible="{Binding HasMultipleLiveTargets}">
-                                                    <ItemsControl.ItemsPanel>
-                                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                                    </ItemsControl.ItemsPanel>
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <Button Classes="entry-choice" Classes.selected="{Binding IsSelected}" Margin="0,0,8,6"
-                                                                    AutomationProperties.AutomationId="LiveTarget"
-                                                                    AutomationProperties.Name="{Binding Scope}"
-                                                                    Command="{Binding $parent[Window].DataContext.SelectLiveChoiceCommand}"
-                                                                    CommandParameter="{Binding}">
-                                                                <TextBlock Text="{Binding Scope}" TextWrapping="Wrap"/>
-                                                            </Button>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </StackPanel>
-                                        </StackPanel>
-
-                                        <StackPanel Spacing="7" IsEnabled="{Binding CanEditLiveDraft}">
-                                            <TextBlock Classes="entry-section" Text="输入作业"/>
-                                            <TextBox x:Name="LiveAssignmentEditor" AutomationProperties.AutomationId="LiveAssignmentEditor"
-                                                     AutomationProperties.Name="必做作业" Classes="editor-box live-field"
-                                                     Text="{Binding EditorText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap"
-                                                     Height="{Binding LiveEntryBodyHeight}" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                                     PlaceholderText="输入必做作业，可换行分段"/>
-                                            <TextBlock Text="选做作业（可选）" Foreground="#C0B7A8" FontSize="14" Margin="0,3,0,0"/>
-                                            <TextBox AutomationProperties.AutomationId="LiveOptional" AutomationProperties.Name="选做作业"
-                                                     Classes="editor-box live-field" Text="{Binding OptionalText, Mode=TwoWay}" MaxLength="6000"
-                                                     AcceptsReturn="True" TextWrapping="Wrap" Height="58" VerticalContentAlignment="Top"
-                                                     ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="输入选做内容"/>
-                                        </StackPanel>
-
-                                        <Border BorderBrush="#35342B" BorderThickness="0,1,0,0" Padding="0,13,0,0"
-                                                IsEnabled="{Binding CanEditLiveDraft}">
-                                            <StackPanel Spacing="7">
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <TextBlock Classes="entry-section" Text="需带清单"/>
-                                                    <TextBlock Text="可选" Foreground="#C0B7A8" VerticalAlignment="Center" FontSize="13"/>
-                                                </StackPanel>
-                                                <Grid ColumnDefinitions="*,16,190">
-                                                    <StackPanel Spacing="5">
-                                                        <TextBlock Text="物品" Foreground="#C0B7A8" FontSize="14"/>
-                                                        <TextBox Classes="editor-box live-field" AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
-                                                                 Text="{Binding BringText, Mode=TwoWay}" MaxLength="500" TextWrapping="Wrap"
-                                                                 Height="58" VerticalContentAlignment="Top" ScrollViewer.VerticalScrollBarVisibility="Auto" PlaceholderText="例如：直尺、实验记录本"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="2" Spacing="5">
-                                                        <TextBlock Text="携带日期" Foreground="#C0B7A8" FontSize="14"/>
-                                                        <CalendarDatePicker AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
-                                                                            IsEnabled="{Binding HasBringText}" HorizontalAlignment="Stretch"
-                                                                            SelectedDate="{Binding BringDateValue, Mode=TwoWay}"
-                                                                            PlaceholderText="选择携带日期" MinHeight="44"/>
-                                                    </StackPanel>
-                                                </Grid>
-                                            </StackPanel>
-                                        </Border>
-                                    </StackPanel>
-                                </ScrollViewer>
-                                <Border Grid.Row="1" IsVisible="{Binding !ShowLiveEntry}"
+                                <Border Grid.Row="1"
                                         Background="#191C1A" BorderBrush="#2A2F2A" BorderThickness="0,1,0,0" Padding="22,14">
                                     <Button AutomationProperties.AutomationId="ReviewEntry" Classes="primary-btn" HorizontalAlignment="Stretch"
                                             Command="{Binding ReviewCommand}" IsEnabled="{Binding CanReview}" Content="核对内容"/>
-                                </Border>
-                                <Border Grid.Row="1" IsVisible="{Binding ShowLiveEntry}"
-                                        Background="#1F201B" BorderBrush="#39362D" BorderThickness="0,1,0,0" Padding="26,9">
-                                    <Grid ColumnDefinitions="*,Auto,10,Auto">
-                                        <StackPanel VerticalAlignment="Center" Spacing="2" Margin="0,0,12,0">
-                                            <TextBlock Text="{Binding LiveOnlineText}" FontSize="13" Foreground="#B9B6A7" TextWrapping="Wrap"/>
-                                            <TextBlock Text="{Binding LiveValidationText}" IsVisible="{Binding HasLiveValidationText}"
-                                                       FontSize="13" Foreground="#F2B56B" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <Button Grid.Column="1" AutomationProperties.AutomationId="LiveCloseEditor" Classes="secondary-btn"
-                                                Command="{Binding CloseEntryCommand}" Content="收起"/>
-                                        <Button Grid.Column="3" AutomationProperties.AutomationId="ReviewEntry" Classes="primary-btn"
-                                                Command="{Binding ReviewCommand}" IsEnabled="{Binding CanReview}" Content="核对并继续"/>
-                                    </Grid>
                                 </Border>
                             </Grid>
 
@@ -679,7 +515,7 @@
                                                 Classes="primary-btn"
                                                 Command="{Binding SubmitCommand}"
                                                 IsEnabled="{Binding CanSubmit}"
-                                                Content="{Binding SubmitEntryLabel}" />
+                                                Content="确认发布" />
                                     </Grid>
                                 </Border>
                             </Grid>
@@ -764,11 +600,6 @@
                                                                     Command="{Binding $parent[Window].DataContext.VerifyCommand}"
                                                                     CommandParameter="{Binding}"
                                                                     Content="核对原操作" />
-                                                                <Button Classes="amber-outline-btn" Margin="8,12,0,0"
-                                                                        AutomationProperties.AutomationId="RetryLiveOperation"
-                                                                        IsVisible="{Binding MayRetry}"
-                                                                        Command="{Binding $parent[Window].DataContext.RetryLiveCommand}"
-                                                                        CommandParameter="{Binding}" Content="{Binding RetryLabel}" />
                                                             </WrapPanel>
                                                         </Grid>
                                                     </Border>
