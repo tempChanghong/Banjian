@@ -53,6 +53,9 @@ await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administra
 
 const secondLogin='BANJIAN-05';
 if(process.argv.includes('--entry')){
+ const secondCourseTarget=await prisma.workspace.create({data:{termId:term.id,gradeId:grade.id,
+  subjectId:physics.id,code:'PH-C',name:'物理走班 C 组',type:'COURSE_GROUP'}});
+ await prisma.workspaceSourceClass.create({data:{workspaceId:secondCourseTarget.id,administrativeClassId:room.id}});
  await prisma.administrativeClassSubject.create({data:{administrativeClassId:other.id,subjectId:physics.id,deliveryMode:'COURSE_GROUP'}});
  await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administrativeClassId:other.id,
   name:'换绑验收屏',loginCode:secondLogin,pinHash:await bcrypt.hash(pin,10),tokenHash:hash(randomBytes(32)),createdByAccountId:admin.id}});

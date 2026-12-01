@@ -47,24 +47,26 @@ internal static partial class DesktopChecks
         {
             try
             {
-                var live = await Open(profile, 840, 600, BoardPresentation.Spread, client);
+                var live = await Open(profile, 1280, 720, BoardPresentation.Spread, client);
                 window = live.Window;
                 BoardViewModel model = live.Model;
-                size = WindowSize(window);
-                Require(window.TryGetPlatformHandle() is { Handle: var handle } && handle != 0,
-                    "Interactive Win32 main window at 840×600 DIP", checks);
+                Require(window.TryGetPlatformHandle() is { Handle: var handle } && handle != 0 &&
+                    window.ClientSize == new Size(1280, 720), "Interactive Win32 main window at 1280×720 DIP", checks);
                 await ConnectSchool(window, fixture.LoginCode);
-                await WaitForNotice(() => model.ShowEntryAction && model.LiveChoices.Count == 2);
+                await WaitForNotice(() => model.ShowEntryAction && model.LiveChoices.Count == 3);
                 await Invoke(Named<Button>(window, "CloseNotices"));
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(model.LiveChoices.Select(row => row.Scope).ToHashSet().SetEquals(["行政班 · 高二 4 班", "走班 · 物理走班 A 组"]),
-                    "KV offers only the legal administrative class and allowed course group", checks);
-                await Invoke(Target(window, "数学"));
+                await Invoke(SubjectButton(window, "物理"));
+                Require(model.LiveTargets.Select(row => row.Scope).ToHashSet().SetEquals(["走班 · 物理走班 A 组", "走班 · 物理走班 C 组"]) &&
+                    !model.CanEditLiveDraft && !model.CanReview && model.LiveTargets.All(row => !row.IsSelected),
+                    "Only allowed course groups are shown and an ambiguous destination is never auto-selected", checks);
+                await Snapshot(window, output, "00-course-targets-wide.png");
+                await Invoke(SubjectButton(window, "数学"));
+                Require(model.CanEditLiveDraft && model.HasSingleLiveTarget && model.SingleLiveTargetLabel == "行政班 · 高二 4 班" &&
+                    Named<Border>(window, "LiveSingleTarget").IsEffectivelyVisible,
+                    "The single administrative class is selected and visibly confirmed below the subject", checks);
                 var body = Named<TextBox>(window, "LiveAssignmentEditor");
                 body.Text = "中文输入验收：完成练习册第十八页。";
-                Named<Expander>(window, "LiveOptionalPanel").IsExpanded = true;
-                Named<Expander>(window, "LiveBringPanel").IsExpanded = true;
-                await WaitForLayout();
                 Named<TextBox>(window, "LiveOptional").Text = "第九题选做。";
                 Named<TextBox>(window, "LiveBring").Text = "实验记录本";
                 await WaitForLayout();
@@ -75,7 +77,26 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 Require(model.CanReview && model.BringDateValue?.Date == fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue),
                     "The carry date is explicit and independent of the board date", checks);
+                await Snapshot(window, output, "00-entry-wide.png");
+                window.Width = 840;
+                window.Height = 600;
+                await WaitForNotice(() => window.ClientSize == new Size(840, 600));
+                size = WindowSize(window);
+                var form = Named<ScrollViewer>(window, "LiveEntryForm");
                 await Snapshot(window, output, "01-entry-fields.png");
+                var optional = Named<TextBox>(window, "LiveOptional");
+                Console.WriteLine($"Viewport={form.Bounds.Size}, required={body.TranslatePoint(default, form)}+{body.Bounds.Height}, " +
+                    $"optional={optional.TranslatePoint(default, form)}+{optional.Bounds.Height}, offset={form.Offset}");
+                Require(IsInForm(body, form) && IsInForm(optional, form) &&
+                    Named<Button>(window, "ReviewEntry").Bounds.Width < 200,
+                    "At 840×600, required and optional editors fit above the fixed compact action row", checks);
+                form.ScrollToEnd();
+                await WaitForLayout();
+                Require(IsInForm(Named<CalendarDatePicker>(window, "LiveBringDate"), form),
+                    "The carry-date field is reachable in the same form", checks);
+                await Snapshot(window, output, "01b-preparation.png");
+                form.ScrollToHome();
+                await WaitForLayout();
 
                 body.Focus();
                 model.Resize(840, 600, true, 240);
@@ -93,7 +114,10 @@ internal static partial class DesktopChecks
                     await CheckNativeEntryKeyboard(window, body, checks, output);
                     await WaitForNotice(() => model.ShowLiveChoices);
                 }
-                await Invoke(Target(window, "物理"));
+                await Invoke(SubjectButton(window, "物理"));
+                Require(!model.CanReview && !model.CanEditLiveDraft && model.EditorText.Length == 0,
+                    "Switching subjects never carries the preceding class or its text into an ambiguous destination", checks);
+                await Invoke(Target(window, "走班 · 物理走班 A 组"));
                 body.Text = "物理真实录入：复核实验数据和单位。";
                 await Control("offline");
                 window.Close();
@@ -102,11 +126,12 @@ internal static partial class DesktopChecks
                 model = live.Model;
                 await WaitForNotice(() => model.ShowEntryAction);
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                await Invoke(Target(window, "数学"));
+                await Invoke(SubjectButton(window, "数学"));
                 Require(model.EditorText == "中文输入验收：完成练习册第十八页。" &&
                     model.OptionalText == "第九题选做。" && model.BringText == "实验记录本" && model.BringDateValue is not null,
                     "Reopening offline restores original Chinese text, optional work and carry date", checks);
-                await Invoke(Target(window, "物理"));
+                await Invoke(SubjectButton(window, "物理"));
+                await Invoke(Target(window, "走班 · 物理走班 A 组"));
                 Require(model.EditorText == "物理真实录入：复核实验数据和单位。",
                     "Switching to the course group restores only its own draft", checks);
                 await Invoke(Named<Button>(window, "ReviewEntry"));
@@ -218,7 +243,14 @@ internal static partial class DesktopChecks
         }
     }
 
-    private static Button Target(Window window, string subject) => window.GetVisualDescendants().OfType<Button>().Single(
+    private static bool IsInForm(Control field, ScrollViewer form) =>
+        field.TranslatePoint(default, form) is { Y: >= 0 } top && top.Y + field.Bounds.Height <= form.Bounds.Height + 1;
+
+    private static Button SubjectButton(Window window, string subject) => window.GetVisualDescendants().OfType<Button>().Single(
+        control => control.IsEffectivelyVisible && AutomationProperties.GetAutomationId(control) == "LiveSubject" &&
+        control.CommandParameter is LiveEntrySubject row && row.Name == subject);
+
+    private static Button Target(Window window, string scope) => window.GetVisualDescendants().OfType<Button>().Single(
         control => control.IsEffectivelyVisible && AutomationProperties.GetAutomationId(control) == "LiveTarget" &&
-        control.CommandParameter is EntryRow row && row.Subject == subject);
+        control.CommandParameter is EntryRow row && row.Scope == scope);
 }

@@ -22,8 +22,6 @@ internal sealed class EntryRow(Subject subject) : ViewState
 {
     public Subject SubjectInfo { get; } = subject;
     public string Subject => SubjectInfo.Name;
-    public Avalonia.Media.IBrush ChoiceFill => Avalonia.Media.Brush.Parse(IsSelected ? "#F2B56B" : "#272823");
-    public Avalonia.Media.IBrush ChoiceInk => Avalonia.Media.Brush.Parse(IsSelected ? "#242017" : "#E8E6DB");
     public bool HasOptional => Optional.Length > 0;
     public bool HasBring => Bring.Length > 0;
     public bool HasRequest => LiveOperation is not null || HasPending;
@@ -114,14 +112,19 @@ internal sealed partial class BoardViewModel : ViewState
     public bool Editing => _section == Section.Editing;
     public bool Reviewing => _section == Section.Review;
     public bool ShowingResults => _section == Section.Results;
+    public bool ShowDemoEntryTarget => !ShowLiveEntry && Editing;
+    public bool ShowEntryHeaderClose => !ShowLiveEntry || !Editing;
     public bool HasDetail => Detail is not null;
     public bool ShowWindowChrome => !_fullScreen;
     public int BoardColumns => _layout.Columns;
     public bool IsThreeColumn => BoardColumns == 3;
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
-    public Thickness EntryMargin => _keyboardOpen ? new(14, 8) : new(26, 18);
-    public Thickness KeyboardPadding => new(0, 0, 0, EntryOpen ? _layout.KeyboardInset : 0);
+    public Thickness EntryMargin => ShowLiveEntry
+        ? _keyboardOpen ? new(18, 4, 18, _layout.KeyboardInset + 4)
+            : new(24, Math.Clamp((_height - 540) * .4, 20, 86), 24, 0)
+        : _keyboardOpen ? new(14, 8) : new(26, 18);
+    public Thickness KeyboardPadding => new(0, 0, 0, EntryOpen && !ShowLiveEntry ? _layout.KeyboardInset : 0);
 
     public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
     public IEnumerable<BoardCard> FirstColumn => CardsInColumn(SpreadColumns, 0);
@@ -137,7 +140,7 @@ internal sealed partial class BoardViewModel : ViewState
     public string EntryActionLabel => (ShowLiveEntry ? _liveWorkspace?.Results.Count > 0 : _workspace?.ShowResults == true) ? "查看提交结果" : "录入作业";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
     public bool CanReview => ShowLiveEntry ? CanReviewLive : _workspace?.Drafts.Count > 0;
-    public string SubmitEntryLabel => ShowLiveEntry ? "确认提交" : "确认发布";
+    public string SubmitEntryLabel => ShowLiveEntry ? "确认保存" : "确认发布";
     public bool CanSubmit => Reviewing && CanReview && (!ShowLiveEntry || _liveJob is null);
     public bool HasPendingRows => ShowLiveEntry ? _liveWorkspace?.HasUnresolved == true : _workspace?.HasPending == true;
     public int SubmittedCount => ShowLiveEntry ? _liveWorkspace?.Results.Count(item => item.State == SchoolEntryState.Saved) ?? 0 : _workspace?.CurrentResults.Count(item => item.Confirmed) ?? 0;
@@ -308,6 +311,8 @@ internal sealed partial class BoardViewModel : ViewState
         _section = section;
         Changed(nameof(EntryOpen));
         Changed(nameof(Editing));
+        Changed(nameof(ShowDemoEntryTarget));
+        Changed(nameof(ShowEntryHeaderClose));
         Changed(nameof(Reviewing));
         Changed(nameof(ShowingResults));
         UpdateLayout();
@@ -398,7 +403,8 @@ internal sealed partial class BoardViewModel : ViewState
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
-            nameof(EntryMargin), nameof(KeyboardPadding), nameof(ShowLiveChoices) })
+            nameof(EntryMargin), nameof(KeyboardPadding), nameof(ShowLiveChoices), nameof(LiveSubjectColumns),
+            nameof(LiveEntryBodyHeight), nameof(LiveSheetContext) })
             Changed(property);
     }
 

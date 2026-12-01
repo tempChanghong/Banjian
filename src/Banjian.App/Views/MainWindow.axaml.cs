@@ -59,7 +59,16 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private void InputPaneChanged(object? sender, InputPaneStateEventArgs args) => ResizeContent(args);
+    private void InputPaneChanged(object? sender, InputPaneStateEventArgs args)
+    {
+        ResizeContent(args);
+        if (args.NewState == InputPaneState.Open && Model is { ShowLiveEntry: true, Editing: true })
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Model.Editing && FocusManager?.GetFocusedElement() is TextBox field)
+                    field.BringIntoView();
+            }, DispatcherPriority.Loaded);
+    }
 
     private void ResizeContent(InputPaneStateEventArgs? change = null)
     {
