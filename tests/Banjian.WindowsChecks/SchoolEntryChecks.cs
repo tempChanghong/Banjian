@@ -104,9 +104,17 @@ internal static partial class DesktopChecks
                     body.TranslatePoint(default, window)?.X == optional.TranslatePoint(default, window)?.X &&
                     body.TranslatePoint(default, window)?.Y < optional.TranslatePoint(default, window)?.Y,
                     "All fields align in the original single-column order above the fixed footer", checks);
-                Require(Math.Abs(sheet.Bounds.Width - 896) <= 1 && Math.Abs(sheet.Bounds.Height - 595) <= 1 &&
-                    Math.Abs(footer.Bounds.Height - 85) <= 1 && Math.Abs(body.Bounds.Height - 150) <= 1,
-                    "Wide sheet matches measured web reference in logical pixels", checks);
+                Require(Math.Abs(sheet.Bounds.Width - 896) <= 1 && Math.Abs(sheet.Bounds.Height - 595) <= 1,
+                    "The wide sheet keeps its bottom-sheet footprint", checks);
+                double shortBodyHeight = body.Bounds.Height;
+                Require(shortBodyHeight is >= 100 and <= 120 && footer.Bounds.Height is >= 60 and <= 68,
+                    "A short assignment and ordinary footer leave their spare height to the form", checks);
+                body.Text = string.Join(Environment.NewLine, Enumerable.Repeat("整理课堂笔记，并写出推导过程。", 8));
+                await WaitForLayout();
+                Require(body.Bounds.Height >= shortBodyHeight + 100,
+                    "A long assignment grows in the scrollable form", checks);
+                body.Text = mathDraft;
+                await WaitForLayout();
                 var quick = Named<ItemsControl>(window, "LiveQuickInput");
                 Require(quick.GetVisualDescendants().OfType<Button>().Count() == 12,
                     "All four original quick-input groups provide their twelve actions", checks);
@@ -124,11 +132,19 @@ internal static partial class DesktopChecks
                 var subjects = window.GetVisualDescendants().OfType<Button>().Where(button =>
                     button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "LiveSubject").ToArray();
                 Require(Math.Abs(sheet.Bounds.Width - 588) <= 1 && Math.Abs(sheet.Bounds.Height - 489) <= 1 &&
+                    form.Viewport.Height >= 359 &&
                     subjects.GroupBy(button => button.TranslatePoint(default, window)?.Y).Select(row => row.Count()).SequenceEqual([4, 2]) &&
                     Named<Button>(window, "LivePublish").Bounds.Height >= 44 &&
                     !window.GetVisualDescendants().OfType<Button>().Any(button =>
                         button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "ReviewEntry"),
                     "At 840×600, the reference width and four-plus-two subject grid preserve direct save", checks);
+                var ordinarySheetBounds = sheet.Bounds;
+                model.Resize(840, 600, true, 0);
+                await WaitForLayout();
+                Require(sheet.Bounds == ordinarySheetBounds && footer.TranslatePoint(new(0, footer.Bounds.Height), window) is
+                        { Y: var ordinaryBottom } && Math.Abs(ordinaryBottom - window.ClientSize.Height) <= 1,
+                    "An open input pane without bottom overlap leaves the sheet docked at the window edge", checks);
+                model.Resize(840, 600, false, 0);
                 await Snapshot(window, output, "02-entry-narrow.png");
                 Require(!BodyPreviewVisible(form, bodyHeading, body), "Narrow view initially puts the preview below the fold", checks);
 
@@ -179,14 +195,16 @@ internal static partial class DesktopChecks
 
                 form.Offset = new Vector(0, Math.Max(0, form.Offset.Y + body.TranslatePoint(default, form)!.Value.Y - 16));
                 await Snapshot(window, output, "02c-narrow-body.png");
-                var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
                 date.SelectedDate = null;
                 form.ScrollToHome();
                 await WaitForLayout();
                 var jumpToDate = Named<Button>(window, "LiveGoToBringDate");
-                Require(!model.CanPublishLive && !model.ShowLiveFooterStatus && jumpToDate.IsEffectivelyVisible,
+                Require(!model.CanPublishLive && !model.ShowLiveFooterStatus && jumpToDate.IsEffectivelyVisible &&
+                    footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var dateFooterBottom } &&
+                    Math.Abs(dateFooterBottom - window.ClientSize.Height) <= 1,
                     "Missing carry date leaves a single actionable link in the fixed footer", checks);
                 await Snapshot(window, output, "03a-carry-date-link.png");
+                var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
                 await Invoke(jumpToDate);
                 await WaitForLayout();
                 Require(form.Offset.Y > 0 && footer.TranslatePoint(default, window)!.Value.Y == footerTop &&
@@ -206,11 +224,21 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 var publish = Named<Button>(window, "LivePublish");
                 Require(body.Bounds.Height >= 90 && publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { Y: <= 360 } &&
+                    footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var insetBottom } && Math.Abs(insetBottom - 360) <= 1 &&
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal),
                     "Docked inset retains the editor, full destination and save action above the keyboard", checks);
+                body.Text = string.Join(Environment.NewLine, Enumerable.Repeat("整理课堂笔记，并写出推导过程。", 16));
+                await WaitForLayout();
+                Require(footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var longBodyFooterBottom } &&
+                    Math.Abs(longBodyFooterBottom - 360) <= 1 &&
+                    body.GetVisualDescendants().OfType<ScrollViewer>().Any(scroll => scroll.Extent.Height > scroll.Viewport.Height),
+                    "Long homework scrolls within the field when the docked keyboard limits its height", checks);
+                body.Text = mathDraft;
                 await Snapshot(window, output, "04-keyboard-inset.png");
                 model.Resize(840, 600, false, 0);
                 await WaitForLayout();
+                Require(sheet.Bounds == ordinarySheetBounds && Math.Abs(body.Bounds.Height - shortBodyHeight) <= 1,
+                    "Removing the inset restores ordinary sheet and body sizes", checks);
 
                 await Invoke(Named<Button>(window, "LiveCloseEditor"));
                 await Invoke(Named<Button>(window, "OpenEntry"));

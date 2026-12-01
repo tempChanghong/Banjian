@@ -67,9 +67,12 @@ internal static partial class DesktopChecks
             Require(editor.TranslatePoint(default, form) is {Y: >= -1} && editor.TranslatePoint(new(0, editor.Bounds.Height), form) is
                     {Y: var editorBottom} && editorBottom <= form.Bounds.Height + 1,
                 "Native input pane scrolls the focused editor fully into its viewport", checks);
-            Require(overlap.Height > 0 && publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { } bottom &&
-                    bottom.Y <= overlap.Top + 1 && editor.IsFocused,
-                "The real keyboard leaves the focused editor and direct publish action above its occlusion", checks);
+            var footer = Named<Border>(window, "LiveFooter");
+            Require(overlap.Height > 0 && footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var footerBottom } &&
+                    Math.Abs(footerBottom - overlap.Top) <= 1 &&
+                    publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { Y: var actionBottom } &&
+                    actionBottom <= footerBottom && publish.Bounds.Height >= 44 && editor.IsFocused,
+                "The real docked keyboard meets the footer with no gap and leaves direct publish reachable", checks);
             IntPtr handle = window.TryGetPlatformHandle()!.Handle;
             string savedDraft = editor.Text ?? "";
             const string before = "请第 5 题。";

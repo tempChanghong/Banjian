@@ -122,11 +122,12 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsSingleColumn => BoardColumns == 1;
     public Thickness EntryMargin => _keyboardOpen ? new(14, 8) : new(26, 18);
     public double LiveComposerWidth => Math.Min(1120, _width * .70);
+    private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     public double LiveComposerMaxHeight => Math.Max(1,
-        _height - (ShowWindowChrome ? 44 : 0) - (_keyboardOpen ? _layout.KeyboardInset : 0)) * (_keyboardOpen ? 1 : .88);
-    public double LiveEditorMaxHeight => _keyboardOpen ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
-    public double LiveEditorMinHeight => Math.Min(150, LiveEditorMaxHeight);
-    public Thickness LiveComposerMargin => new(0, 0, 0, _keyboardOpen ? _layout.KeyboardInset : 0);
+        _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset) * (LiveComposerInset > 0 ? 1 : .88);
+    public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
+    public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
+    public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
     public Thickness KeyboardPadding => new(0, 0, 0, EntryOpen && !ShowLiveEntry ? _layout.KeyboardInset : 0);
 
     public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
