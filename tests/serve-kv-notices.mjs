@@ -67,6 +67,7 @@ if(process.argv.includes('--entry')){
 const entryCheck=process.argv.includes('--entry');
 const control=randomBytes(24).toString('hex');
 let offline=false, feedGets=0, delayedPrevious=0, delayPrevious=false, actualNew, loseSubject=false, entryPosts=0, receiptReads=0;
+let receiptBarrier=null, releaseReceipt=null;
 const app=express();
 app.use(express.json());
 app.use('/api/v2/classroom-screens/feed',(req,res,next)=>{
@@ -94,6 +95,10 @@ app.use('/api/v2/classroom-screens/session',(_req,res,next)=>{
 app.use('/api/v2/classroom-screens/publication-requests',(req,res,next)=>{
  if(req.method==='GET')receiptReads++;
  if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+ if(req.method==='GET' && receiptBarrier){
+  void receiptBarrier.then(()=>{if(!res.destroyed)next();});
+  return;
+ }
  next();
 });
 app.use('/api/v2/classroom-screens/publications',(req,res,next)=>{
@@ -125,6 +130,13 @@ app.post('/__fixture/:op',async(req,res,next)=>{
    case 'offline':offline=true;break;
    case 'online':offline=false;break;
    case 'lose-physics-response':loseSubject=true;break;
+   case 'hold-receipt':
+    if(!receiptBarrier)receiptBarrier=new Promise(resolve=>{releaseReceipt=resolve;});
+    break;
+   case 'release-receipt':
+    releaseReceipt?.();
+    receiptBarrier=releaseReceipt=null;
+    break;
    case 'delay-previous':delayPrevious=true;break;
    case 'new':actualNew=await publish('教务处临时提醒','今天放学前请带走桌面的个人物品。\n\n走读生从南门离校。','URGENT',[room.id]);break;
    case 'withdraw':await teacher('POST','/'+actualNew.id+'/withdraw',{},actualNew.revision);break;

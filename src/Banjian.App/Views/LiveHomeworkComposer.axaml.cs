@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Banjian.Views;
 
@@ -11,6 +13,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     private sealed record QuickWord(string Label, string Text, string AutomationId = "");
     private sealed record QuickGroup(string Name, QuickWord[] Words);
     private long _bodyRevealRequest;
+    private TextPresenter? _quickInputPreedit;
 
     public LiveHomeworkComposer()
     {
@@ -22,6 +25,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
             if (args.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Up or Key.Down)
                 CancelBodyReveal();
         }, RoutingStrategies.Tunnel);
+        LiveAssignmentEditor.LostFocus += (_, _) => ClearQuickInputHint();
         QuickInputGroups.ItemsSource = new QuickGroup[]
         {
             new("动作", [new("完成", "完成", "LivePhraseComplete"), new("预习", "预习"), new("复习", "复习"), new("背诵", "背诵"), new("订正", "订正")]),
@@ -34,6 +38,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     internal void ResetScroll()
     {
         CancelBodyReveal();
+        ClearQuickInputHint();
         FormScroll.ScrollToHome();
     }
 
@@ -66,9 +71,43 @@ internal sealed partial class LiveHomeworkComposer : UserControl
 
     private void InsertWord(object? sender, RoutedEventArgs args)
     {
-        if (!LiveAssignmentEditor.IsEffectivelyEnabled || sender is not Button button) return;
+        if (!LiveAssignmentEditor.IsEffectivelyEnabled || sender is not Button { Tag: string word }) return;
+        var presenter = LiveAssignmentEditor.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (presenter is { PreeditText.Length: > 0 } && LiveAssignmentEditor.IsFocused)
+        {
+            if (_quickInputPreedit != presenter)
+            {
+                ClearQuickInputHint();
+                _quickInputPreedit = presenter;
+                presenter.PropertyChanged += OnQuickInputPreeditChanged;
+            }
+            QuickInputHint.IsVisible = true;
+            return;
+        }
+
+        ClearQuickInputHint();
         LiveAssignmentEditor.Focus();
-        LiveAssignmentEditor.SelectedText = button.Tag as string ?? Environment.NewLine;
+        LiveAssignmentEditor.SelectedText = word;
+    }
+
+    private void OnQuickInputPreeditChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property == TextPresenter.PreeditTextProperty && _quickInputPreedit?.PreeditText is not { Length: > 0 })
+            ClearQuickInputHint();
+    }
+
+    private void ClearQuickInputHint()
+    {
+        if (_quickInputPreedit is not null)
+            _quickInputPreedit.PropertyChanged -= OnQuickInputPreeditChanged;
+        _quickInputPreedit = null;
+        QuickInputHint.IsVisible = false;
+    }
+
+    private void GoToCarryDate(object? sender, RoutedEventArgs args)
+    {
+        CancelBodyReveal();
+        CarryDateSection.BringIntoView();
     }
 
 }

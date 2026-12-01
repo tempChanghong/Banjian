@@ -79,7 +79,14 @@ internal static partial class DesktopChecks
                 body.Focus();
                 body.CaretIndex = 0;
                 await Invoke(Named<Button>(window, "LivePhraseComplete"));
-                Require(body.Text == "完成练习册" && body.IsFocused, "Quick words insert at the original caret without taking focus", checks);
+                Require(body.Text == "完成练习册" && body.CaretIndex == 2 && body.IsFocused,
+                    "Quick words insert at the original caret and leave it after the word", checks);
+                body.Text = "甲乙丙丁";
+                body.SelectionStart = 3;
+                body.SelectionEnd = 1;
+                await Invoke(Named<Button>(window, "LivePhraseComplete"));
+                Require(body.Text == "甲完成丁" && body.CaretIndex == 3 && body.SelectionStart == body.SelectionEnd,
+                    "A quick word replaces precisely the reverse selection and collapses the caret at its end", checks);
                 body.Text = mathDraft;
                 var optional = Named<TextBox>(window, "LiveOptional");
                 optional.Text = "第九题选做。";
@@ -173,12 +180,25 @@ internal static partial class DesktopChecks
                 form.Offset = new Vector(0, Math.Max(0, form.Offset.Y + body.TranslatePoint(default, form)!.Value.Y - 16));
                 await Snapshot(window, output, "02c-narrow-body.png");
                 var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
-                date.BringIntoView();
+                date.SelectedDate = null;
+                form.ScrollToHome();
+                await WaitForLayout();
+                var jumpToDate = Named<Button>(window, "LiveGoToBringDate");
+                Require(!model.CanPublishLive && !model.ShowLiveFooterStatus && jumpToDate.IsEffectivelyVisible,
+                    "Missing carry date leaves a single actionable link in the fixed footer", checks);
+                await Snapshot(window, output, "03a-carry-date-link.png");
+                await Invoke(jumpToDate);
                 await WaitForLayout();
                 Require(form.Offset.Y > 0 && footer.TranslatePoint(default, window)!.Value.Y == footerTop &&
-                    date.TranslatePoint(new(0, date.Bounds.Height), window) is { Y: var dateBottom } && dateBottom <= footerTop + 1,
-                    "One scroll surface reaches the carry date while the fixed footer stays in place", checks);
+                    date.TranslatePoint(default, form) is { Y: >= 0 } &&
+                    date.TranslatePoint(new(0, date.Bounds.Height), form) is { Y: var dateBottom } && dateBottom <= form.Viewport.Height + 1 &&
+                    Named<TextBlock>(window, "LiveBringDateHint").IsEffectivelyVisible,
+                    "The date link uses the existing scroll surface and exposes the inline hint without moving the footer", checks);
                 await Snapshot(window, output, "03-narrow-preparation.png");
+                date.SelectedDate = fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue);
+                await WaitForLayout();
+                Require(model.CanPublishLive && !jumpToDate.IsEffectivelyVisible && !model.LiveNeedsBringDate,
+                    "Choosing a valid carry date clears the link and hint and re-enables saving", checks);
                 body.Focus();
                 model.Resize(840, 600, true, 240);
                 await WaitForLayout();
@@ -236,13 +256,15 @@ internal static partial class DesktopChecks
                 direct.Click += (_, _) => model.PublishLiveCommand.Execute(null);
                 await Invoke(direct);
                 await WaitForNotice(() => model.Editing && model.ShowLiveRecovery &&
-                    model.Feedback.Contains("待核实", StringComparison.Ordinal));
+                    model.LiveRecoveryDetail.Contains("未能确认", StringComparison.Ordinal));
                 EntryRow pending = model.LiveRecovery!;
                 Guid originalId = pending.LiveOperation!.RequestId;
                 var seeded = await Control("stats");
                 AssertWrites(seeded, originalId);
                 Require(seeded.GetProperty("entryPosts").GetInt32() == 2 && pending.Scope == "走班 · 物理走班 A 组",
                     "Two immediate clicks only POST once when the course-group response is lost after commit", checks);
+                Require(!model.ShowLiveFooterStatus && pending.RequestDisplay.Contains(originalId.ToString("N"), StringComparison.Ordinal),
+                    "Pending state, destination and complete operation ID stay in the single recovery area", checks);
                 await Snapshot(window, output, "06-lost-response.png");
 
                 await Control("offline");
@@ -254,14 +276,37 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "OpenEntry"));
                 Require(model.Editing && model.LiveRecovery?.LiveOperation?.RequestId == originalId,
                     "Reopening offline shows the original pending request inside the editor", checks);
-                await Control("online");
+                var recovery = Named<Border>(window, "LiveRecovery");
+                var recoveryBounds = recovery.Bounds;
                 await Invoke(Named<Button>(window, "LiveVerifyReceipt"));
-                await WaitForNotice(() => !model.HasLiveRecovery && !model.EntryOpen && model.LiveSaveNotice.Contains("原编号已查回", StringComparison.Ordinal));
+                await WaitForNotice(() => !model.HasLiveJob && model.LiveRecoveryDetail.Contains("请重试", StringComparison.Ordinal));
+                Require(model.ShowLiveRecovery && !model.ShowLiveFooterStatus && recovery.Bounds == recoveryBounds,
+                    "Offline lookup shows failure in the same recovery area without reflowing the editor", checks);
+                await Snapshot(window, output, "06a-receipt-lookup-failed.png");
+                await Control("online");
+                await Control("hold-receipt");
+                var verify = Named<Button>(window, "LiveVerifyReceipt");
+                await Invoke(verify);
+                Require(model.HasLiveJob && model.ShowLiveRecovery && !model.ShowLiveFooterStatus &&
+                    !verify.IsEffectivelyEnabled && model.LiveRecovery?.LiveOperation?.RequestId == originalId &&
+                    model.LiveRecoveryDetail == "正在查询原回执…" && recovery.Bounds == recoveryBounds,
+                    "A delayed lookup keeps the ID, area and editor position stable with local progress", checks);
+                await Snapshot(window, output, "06b-receipt-lookup-progress.png");
+                await Invoke(SubjectButton(window, "语文"));
+                const string otherDraft = "核对物理回执时写下的语文草稿。";
+                Named<TextBox>(window, "LiveAssignmentEditor").Text = otherDraft;
+                Require(model.HasLiveJob && model.CanEditLiveDraft && model.EditorText == otherDraft,
+                    "A read-only lookup does not lock another subject's draft", checks);
+                await Control("release-receipt");
+                await WaitForNotice(() => !model.HasLiveRecovery && !model.HasLiveJob &&
+                    model.EntryOpen && model.Feedback.Contains("原编号已查回", StringComparison.Ordinal));
+                Require(model.EditorText == otherDraft, "An original receipt does not close or wipe the draft being edited", checks);
                 var afterLookup = await Control("stats");
                 AssertWrites(afterLookup, originalId);
-                Require(afterLookup.GetProperty("entryPosts").GetInt32() == 2 && afterLookup.GetProperty("receiptReads").GetInt32() == 1,
-                    "Original-ID lookup is GET only and creates no duplicate publication", checks);
+                Require(afterLookup.GetProperty("entryPosts").GetInt32() == 2 && afterLookup.GetProperty("receiptReads").GetInt32() == 2,
+                    "Failed and successful lookups use GET only and create no duplicate publication", checks);
                 await Snapshot(window, output, "07-original-receipt.png");
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
                 await ConnectSchool(window, fixture.SecondLogin);
                 await WaitForNotice(() => model.ClassName == "高二 5 班" && model.LiveChoices.Any(row => row.Scope.Contains("B 组")));
                 await Invoke(Named<Button>(window, "CloseNotices"));

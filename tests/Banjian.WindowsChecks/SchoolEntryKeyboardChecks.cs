@@ -4,6 +4,8 @@ using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
+using Avalonia.VisualTree;
 using Banjian;
 
 internal static partial class DesktopChecks
@@ -69,9 +71,13 @@ internal static partial class DesktopChecks
                     bottom.Y <= overlap.Top + 1 && editor.IsFocused,
                 "The real keyboard leaves the focused editor and direct publish action above its occlusion", checks);
             IntPtr handle = window.TryGetPlatformHandle()!.Handle;
-            string before = editor.Text ?? "";
-            editor.CaretIndex = before.Length;
-            foreach (byte key in new byte[] { 0x4E, 0x49, 0x20 })
+            string savedDraft = editor.Text ?? "";
+            const string before = "请第 5 题。";
+            editor.Text = before;
+            const int insertAt = 1;
+            editor.CaretIndex = insertAt;
+            var presenter = editor.GetVisualDescendants().OfType<TextPresenter>().First();
+            foreach (byte key in new byte[] { 0x4E, 0x49 })
             {
                 if (GetForegroundWindow() != handle || !editor.IsFocused)
                     throw new InvalidOperationException("The test editor lost foreground input.");
@@ -80,11 +86,34 @@ internal static partial class DesktopChecks
                 await Task.Delay(160);
             }
             await WaitForLayout();
-            Require(editor.Text is { } typed && typed.StartsWith(before, StringComparison.Ordinal) &&
-                    typed[before.Length..].Any(ch => ch is >= '\u4e00' and <= '\u9fff'),
-                "Microsoft Pinyin commits Chinese text while the touch keyboard is open", checks);
+            string? preedit = presenter.PreeditText;
+            Require(!string.IsNullOrEmpty(preedit) && editor.Text == before,
+                "Microsoft Pinyin has real uncommitted preedit text inside the draft", checks);
+            var quickWord = Named<Button>(window, "LivePhraseComplete");
+            await Invoke(quickWord);
+            Require(editor.Text == before && editor.IsFocused && presenter.PreeditText == preedit &&
+                    Named<TextBlock>(window, "LiveQuickInputHint").IsEffectivelyVisible,
+                "A quick word leaves the real Pinyin candidate and original draft untouched before confirmation", checks);
+            if (GetForegroundWindow() != handle || !editor.IsFocused)
+                throw new InvalidOperationException("Cannot confirm the Pinyin candidate without editor focus.");
+            keybd_event(0x20, 0, 0, UIntPtr.Zero);
+            keybd_event(0x20, 0, 2, UIntPtr.Zero);
+            await WaitForNotice(() => string.IsNullOrEmpty(presenter.PreeditText) && editor.Text != before);
+            string committed = editor.Text!;
+            int candidateLength = committed.Length - before.Length;
+            Require(candidateLength > 0 && committed[..insertAt] == before[..insertAt] &&
+                    committed[(insertAt + candidateLength)..] == before[insertAt..] &&
+                    committed.Substring(insertAt, candidateLength).All(ch => ch is >= '\u4e00' and <= '\u9fff'),
+                "Only the manually confirmed Chinese candidate is committed at the original insertion point", checks);
+            await Invoke(quickWord);
+            int expectedCaret = insertAt + candidateLength + "完成".Length;
+            Require(editor.Text == committed.Insert(insertAt + candidateLength, "完成") &&
+                    editor.CaretIndex == expectedCaret && editor.IsFocused &&
+                    !window.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                        label.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetAutomationId(label) == "LiveQuickInputHint"),
+                "After confirmation, the next tap inserts at the candidate's end and clears the hint", checks);
             await Snapshot(window, output, "02b-native-keyboard-docked.png");
-            editor.Text = before;
+            editor.Text = savedDraft;
             await Invoke(publish);
             var model = (BoardViewModel)window.DataContext!;
             await WaitForNotice(() => !model.HasLiveJob && model.LiveSaveNotice.Contains("已保存到", StringComparison.Ordinal));
