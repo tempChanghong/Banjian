@@ -109,6 +109,14 @@ internal static partial class DesktopChecks
                 await Key(0x1B);
                 Require(!narrow.Model.NoticeCenterOpen && dock.IsFocused, "Second hardware Escape restores the touched dock button", checks);
 
+                var display = Named<Button>(window, "DockDisplay");
+                var displayPopup = (Flyout)display.Flyout!;
+                await Tap(display);
+                Require(displayPopup.IsOpen, "Touch opens the styled display menu", checks);
+                await Key(0x1B);
+                Require(!displayPopup.IsOpen && display.IsFocused,
+                    "Escape closes the display menu and returns focus to its dock button", checks);
+
                 var tools = Named<Button>(window, "DockTools");
                 await Tap(tools);
                 var toolsPanel = (Control)((Flyout)tools.Flyout!).Content!;

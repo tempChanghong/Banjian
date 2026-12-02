@@ -132,87 +132,6 @@
     </Style>
 
     <!-- Dock 48 DIP square icon buttons -->
-    <Style Selector="Button.board-dock-icon">
-      <Setter Property="Width" Value="48" />
-      <Setter Property="Height" Value="48" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="#E5DAC8" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.board-dock-icon:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#3E342A" />
-      <Setter Property="BorderBrush" Value="#5C4E3F" />
-      <Setter Property="Foreground" Value="#F7F1E6" />
-    </Style>
-    <Style Selector="Button.board-dock-icon:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#4A3E32" />
-      <Setter Property="BorderBrush" Value="#75634F" />
-    </Style>
-    <Style Selector="Button.board-dock-icon:focus-visible /template/ ContentPresenter">
-      <Setter Property="Background" Value="#3E342A" />
-      <Setter Property="BorderBrush" Value="#E9BF83" />
-      <Setter Property="BorderThickness" Value="1.5" />
-    </Style>
-
-    <!-- Dock inline calendar + date + today pill button -->
-    <Style Selector="Button.board-dock-today">
-      <Setter Property="Height" Value="48" />
-      <Setter Property="Padding" Value="18,0" />
-      <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="#F3EDE2" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.board-dock-today:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#3E342A" />
-      <Setter Property="BorderBrush" Value="#5C4E3F" />
-    </Style>
-    <Style Selector="Button.board-dock-today:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#4A3E32" />
-      <Setter Property="BorderBrush" Value="#75634F" />
-    </Style>
-    <Style Selector="Button.board-dock-today:focus-visible /template/ ContentPresenter">
-      <Setter Property="Background" Value="#3E342A" />
-      <Setter Property="BorderBrush" Value="#E9BF83" />
-      <Setter Property="BorderThickness" Value="1.5" />
-    </Style>
-
-    <!-- Dock right warm gold main CTA -->
-    <Style Selector="Button.board-dock-cta">
-      <Setter Property="Height" Value="48" />
-      <Setter Property="Padding" Value="18,0" />
-      <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="Background" Value="#E9BF83" />
-      <Setter Property="BorderBrush" Value="#F3D19E" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="#1E1710" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.board-dock-cta:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#F0CA94" />
-      <Setter Property="BorderBrush" Value="#F7DCB2" />
-      <Setter Property="Foreground" Value="#17120C" />
-    </Style>
-    <Style Selector="Button.board-dock-cta:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#DDA964" />
-      <Setter Property="BorderBrush" Value="#E9BF83" />
-      <Setter Property="Foreground" Value="#17120C" />
-    </Style>
-    <Style Selector="Button.board-dock-cta:focus-visible /template/ ContentPresenter">
-      <Setter Property="Background" Value="#F0CA94" />
-      <Setter Property="BorderBrush" Value="#FFF2DC" />
-      <Setter Property="BorderThickness" Value="2" />
-    </Style>
-
     <Style Selector="TextBlock.board-front-title">
       <Setter Property="Foreground" Value="{StaticResource BulletinHeadingInk}"/>
       <Setter Property="FontWeight" Value="Black" />
@@ -318,66 +237,117 @@
     </Grid>
 
   <Grid Grid.Row="3" AutomationProperties.AutomationId="BoardDock" HorizontalAlignment="Center" Margin="0,8,0,0">
-    <Border Background="#F227221C" BorderBrush="#55483A" BorderThickness="1" CornerRadius="17"/>
-    <StackPanel Margin="10,5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-      <Button IsVisible="{Binding ShowBoardDateNavigation}" AutomationProperties.Name="前一天" AutomationProperties.AutomationId="BoardPreviousDate" Classes="board-dock-icon" Command="{Binding PreviousBoardDateCommand}" MinWidth="44" MinHeight="44" ToolTip.Tip="前一天">
-        <Path Width="9" Height="12" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" Data="M15,18 L9,12 L15,6" />
-      </Button>
+    <Border Background="{DynamicResource ClassroomControlSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}"
+            BorderThickness="1" CornerRadius="14"/>
+    <StackPanel Margin="8,5" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+      <StackPanel IsVisible="{Binding ShowBoardDateNavigation}" Orientation="Horizontal" Spacing="4">
+        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
+                AutomationProperties.Name="前一天" AutomationProperties.AutomationId="BoardPreviousDate"
+                Command="{Binding PreviousBoardDateCommand}" ToolTip.Tip="前一天">
+          <Path Width="18" Height="18" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M15,18 L9,12 L15,6"/>
+        </Button>
 
-      <Button IsVisible="{Binding ShowBoardDateNavigation}" AutomationProperties.Name="{Binding BoardDockTodayLabel}" AutomationProperties.AutomationId="BoardToday" Classes="board-dock-today" Command="{Binding TodayBoardDateCommand}" MinHeight="44">
+        <Button Classes="classroom-action" Height="48" AutomationProperties.Name="{Binding BoardDockTodayLabel}"
+                AutomationProperties.AutomationId="BoardToday" Command="{Binding TodayBoardDateCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                  StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                  Data="M4,6 H20 V20 H4 Z M4,10 H20 M8,3 V7 M16,3 V7"/>
+            <TextBlock Text="{Binding BoardDockTodayLabel}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding BoardDockDate}" IsVisible="{Binding BoardDateIsToday}" FontSize="14"
+                       Opacity=".78" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+
+        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
+                AutomationProperties.Name="后一天" AutomationProperties.AutomationId="BoardNextDate"
+                Command="{Binding NextBoardDateCommand}" ToolTip.Tip="后一天">
+          <Path Width="18" Height="18" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M9,18 L15,12 L9,6"/>
+        </Button>
+      </StackPanel>
+
+      <Border Width="1" Height="28" Background="{DynamicResource ClassroomControlOutline}"
+              IsVisible="{Binding ShowBoardDateNavigation}" VerticalAlignment="Center"/>
+
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
+                AutomationProperties.Name="通知中心" AutomationProperties.AutomationId="DockNotices"
+                Command="{Binding OpenNoticesCommand}" ToolTip.Tip="通知中心">
+          <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                Data="M18,8 A6,6 0 0 0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 M13.7,21 A2,2 0 0 1 10.3,21"/>
+        </Button>
+
+        <Button x:Name="ToolsDockButton" Classes="classroom-action" Width="48" Height="48" Padding="0"
+                AutomationProperties.Name="课堂工具" AutomationProperties.AutomationId="DockTools" ToolTip.Tip="课堂工具">
+          <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M3,8 H21 V19 H3 Z M8,8 V5 H16 V8 M3,13 H21"/>
+          <Button.Flyout>
+            <Flyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+              <StackPanel Spacing="4" MinWidth="188">
+                <Button Classes="classroom-action menu-row" Content="学校接入" Click="OpenSchoolConnectionFromTools"/>
+                <Button Classes="classroom-action menu-row" Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}"
+                        Command="{Binding RefreshNoticesCommand}" Click="CloseDockFlyouts"/>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+
+        <Button x:Name="DisplayDockButton" Classes="classroom-action" Width="48" Height="48" Padding="0"
+                AutomationProperties.Name="显示设置" AutomationProperties.AutomationId="DockDisplay" ToolTip.Tip="显示设置">
+          <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20"/>
+          <Button.Flyout>
+            <Flyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+              <StackPanel Spacing="4" MinWidth="188">
+                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardPrimaryTabActive}"
+                        AutomationProperties.Name="{Binding BoardPrimaryTabText}" AutomationProperties.AutomationId="DockOnePage"
+                        Command="{Binding BoardPrimaryTabCommand}" Click="CloseDockFlyouts">
+                  <Grid ColumnDefinitions="*,20">
+                    <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
+                    <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
+                          IsVisible="{Binding BoardPrimaryTabActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                          StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
+                  </Grid>
+                </Button>
+                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardSecondaryTabActive}"
+                        AutomationProperties.Name="{Binding BoardSecondaryTabText}" AutomationProperties.AutomationId="DockDistance"
+                        Command="{Binding BoardSecondaryTabCommand}" Click="CloseDockFlyouts">
+                  <Grid ColumnDefinitions="*,20">
+                    <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
+                    <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
+                          IsVisible="{Binding BoardSecondaryTabActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                          StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
+                  </Grid>
+                </Button>
+                <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle"
+                        Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDockFlyouts"
+                        HorizontalContentAlignment="Left"/>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+
+        <Button Classes="classroom-action" Width="48" Height="48" Padding="0" IsVisible="{Binding ShowSchoolNoticeBoard}"
+                AutomationProperties.Name="刷新作业与通知" Command="{Binding RefreshNoticesCommand}" ToolTip.Tip="刷新作业与通知">
+          <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M21,12 A9,9 0 1 1 18.4,5.6 L21,8 M21,3 V8 H16"/>
+        </Button>
+      </StackPanel>
+
+      <Button Classes="classroom-action primary" Height="48" MinWidth="138" Padding="16,0"
+              AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowEntryAction}"
+              Command="{Binding OpenEntryCommand}">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Path Width="20" Height="20" Stretch="Uniform" Stroke="#E8BA67" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,6 H20 V20 H4 Z M4,10 H20 M8,3 V7 M16,3 V7" />
-          <TextBlock Text="{Binding BoardDockTodayLabel}" FontSize="15" FontWeight="SemiBold" Foreground="#F6F1E7" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding BoardDockDate}" IsVisible="{Binding BoardDateIsToday}" FontSize="14" FontWeight="Medium" Foreground="#C7B69D" VerticalAlignment="Center" />
-        </StackPanel>
-      </Button>
-
-      <Button IsVisible="{Binding ShowBoardDateNavigation}" AutomationProperties.Name="后一天" AutomationProperties.AutomationId="BoardNextDate" Classes="board-dock-icon" Command="{Binding NextBoardDateCommand}" MinWidth="44" MinHeight="44" ToolTip.Tip="后一天">
-        <Path Width="9" Height="12" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" Data="M9,18 L15,12 L9,6" />
-      </Button>
-
-      <Border Width="1" Height="28" Margin="6,0" Background="#2EFFFFFF" IsVisible="{Binding ShowBoardDateNavigation}" VerticalAlignment="Center" />
-
-      <Button AutomationProperties.Name="通知中心" AutomationProperties.AutomationId="DockNotices" Classes="board-dock-icon" Command="{Binding OpenNoticesCommand}" MinWidth="44" MinHeight="44" ToolTip.Tip="通知">
-        <Path Width="20" Height="20" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M18,8 A6,6 0 0 0 6,8 C6,15 3,17 3,17 H21 C21,17 18,15 18,8 M13.7,21 A2,2 0 0 1 10.3,21" />
-      </Button>
-
-      <Button x:Name="ToolsDockButton" AutomationProperties.Name="课堂工具" AutomationProperties.AutomationId="DockTools" Classes="board-dock-icon" MinWidth="44" MinHeight="44" ToolTip.Tip="课堂工具">
-        <Path Width="20" Height="20" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M3,8 H21 V19 H3 Z M8,8 V5 H16 V8 M3,13 H21" />
-        <Button.Flyout>
-          <Flyout Placement="Top">
-            <StackPanel Spacing="6" MinWidth="180">
-              <Button Content="学校接入" Click="OpenSchoolConnectionFromTools" HorizontalAlignment="Stretch" MinHeight="44" />
-              <Button Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}" Command="{Binding RefreshNoticesCommand}" Click="CloseDockFlyouts" HorizontalAlignment="Stretch" MinHeight="44" />
-            </StackPanel>
-          </Flyout>
-        </Button.Flyout>
-      </Button>
-
-      <Button x:Name="DisplayDockButton" AutomationProperties.Name="显示设置" AutomationProperties.AutomationId="DockDisplay" Classes="board-dock-icon" MinWidth="44" MinHeight="44" ToolTip.Tip="显示设置">
-        <Path Width="20" Height="20" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20" />
-        <Button.Flyout>
-          <Flyout Placement="Top">
-            <StackPanel Spacing="6" MinWidth="180">
-              <Button Content="一页全文" Command="{Binding BoardOnePageCommand}" Click="CloseDockFlyouts" HorizontalAlignment="Stretch" MinHeight="44" />
-              <Button Content="远观" Command="{Binding BoardDistanceCommand}" Click="CloseDockFlyouts" HorizontalAlignment="Stretch" MinHeight="44" />
-              <Button AutomationProperties.AutomationId="FullScreenToggle" Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDockFlyouts" HorizontalAlignment="Stretch" MinHeight="44" />
-            </StackPanel>
-          </Flyout>
-        </Button.Flyout>
-      </Button>
-
-      <Button Classes="board-dock-icon" IsVisible="{Binding ShowSchoolNoticeBoard}" AutomationProperties.Name="刷新作业与通知" Command="{Binding RefreshNoticesCommand}" MinWidth="44" MinHeight="44" ToolTip.Tip="刷新">
-        <Path Width="20" Height="20" Stretch="Uniform" Stroke="#F3EFE6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M21,12 A9,9 0 1 1 18.4,5.6 L21,8 M21,3 V8 H16" />
-      </Button>
-
-      <Button AutomationProperties.AutomationId="OpenEntry" Classes="board-dock-cta" IsVisible="{Binding ShowEntryAction}" Command="{Binding OpenEntryCommand}" MinHeight="44">
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Path Width="20" Height="20" Stretch="Uniform" Stroke="#181510" StrokeThickness="1.65" StrokeLineCap="Round" Data="M12,3 A9,9 0 1,1 12,21 A9,9 0 1,1 12,3 Z M12,8 V16 M8,12 H16" />
-          <TextBlock Text="{Binding EntryActionLabel}" FontSize="15" FontWeight="Bold" Foreground="#181510" VerticalAlignment="Center" />
+          <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
+                StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M12,3 A9,9 0 1,1 12,21 A9,9 0 1,1 12,3 Z M12,8 V16 M8,12 H16"/>
+          <TextBlock Text="{Binding EntryActionLabel}" VerticalAlignment="Center"/>
         </StackPanel>
       </Button>
     </StackPanel>
   </Grid>
+
 </Grid>
 </UserControl>

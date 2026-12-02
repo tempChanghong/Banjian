@@ -1,0 +1,106 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <SolidColorBrush x:Key="ClassroomControlSurface" Color="#26211B"/>
+    <SolidColorBrush x:Key="ClassroomControlOutline" Color="#514638"/>
+    <SolidColorBrush x:Key="ClassroomControlText" Color="#F5EDE1"/>
+    <SolidColorBrush x:Key="ClassroomControlMuted" Color="#C9BBA8"/>
+    <SolidColorBrush x:Key="ClassroomPrimaryFill" Color="#E8BA78"/>
+    <SolidColorBrush x:Key="ClassroomPrimaryText" Color="#1E1710"/>
+
+    <ControlTheme x:Key="ClassroomFlyout" TargetType="FlyoutPresenter">
+      <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="Padding" Value="8"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <Style Selector="Button.classroom-action">
+    <Setter Property="MinWidth" Value="44"/>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
+    <Setter Property="FontFamily" Value="Source Han Sans SC, Microsoft YaHei UI, Segoe UI"/>
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusAdorner">
+      <Template>
+        <Border BorderBrush="#FFF2DC" BorderThickness="2" CornerRadius="8" IsHitTestVisible="False"/>
+      </Template>
+    </Setter>
+  </Style>
+  <Style Selector="Button.classroom-action.quiet">
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomControlMuted}"/>
+  </Style>
+  <Style Selector="Button.classroom-action.quiet:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
+  </Style>
+  <Style Selector="Button.classroom-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#352D24"/>
+    <Setter Property="BorderBrush" Value="#685846"/>
+  </Style>
+  <Style Selector="Button.classroom-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#403528"/>
+    <Setter Property="BorderBrush" Value="#7C674F"/>
+  </Style>
+  <Style Selector="Button.classroom-action.primary">
+    <Setter Property="Background" Value="{DynamicResource ClassroomPrimaryFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryText}"/>
+    <Setter Property="BorderBrush" Value="#F3D19E"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.classroom-action.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#F0CA94"/>
+    <Setter Property="BorderBrush" Value="#F7DCB2"/>
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryText}"/>
+  </Style>
+  <Style Selector="Button.classroom-action.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#D8AA6B"/>
+    <Setter Property="BorderBrush" Value="#EAC18A"/>
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryText}"/>
+  </Style>
+  <Style Selector="Button.classroom-action.menu-row">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+  </Style>
+  <Style Selector="Button.classroom-action.selected">
+    <Setter Property="Background" Value="#3B3126"/>
+    <Setter Property="BorderBrush" Value="#96734B"/>
+    <Setter Property="AutomationProperties.ItemStatus" Value="当前模式"/>
+  </Style>
+  <Style Selector="Button.classroom-action.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#48392A"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
+  </Style>
+  <Style Selector="Button.classroom-action.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#52402D"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
+  </Style>
+  <Style Selector="Button.classroom-action:disabled">
+    <Setter Property="Foreground" Value="#B0A393"/>
+  </Style>
+  <Style Selector="Button.classroom-action:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#302A23"/>
+    <Setter Property="BorderBrush" Value="#494035"/>
+    <Setter Property="Foreground" Value="#B0A393"/>
+  </Style>
+</Styles>

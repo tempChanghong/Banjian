@@ -98,6 +98,7 @@ internal static partial class DesktopChecks
         {
             CheckPolishedDockAndBulletins(narrow.Window, checks, "At 840×600 DIP");
             await Snapshot(narrow.Window, output, "polished-board-840x600.png");
+            await CheckDockMenus(narrow.Window, narrow.Model, output, checks);
         }
         finally { narrow.Window.Close(); }
     }
@@ -139,6 +140,10 @@ internal static partial class DesktopChecks
                 dockRect.Y >= CanvasBounds(window).Bottom,
             $"{viewport} the enlarged centered dock keeps seven spaced touch targets in one row", checks);
 
+        Require(buttons[3].X - buttons[2].Right >= 10 && buttons[6].X - buttons[5].Right >= 8 &&
+                buttons[6].Width >= 128,
+            $"{viewport} date, tools and entry have distinct group spacing and a wider main action", checks);
+
         var headers = window.GetVisualDescendants().OfType<TextBlock>().Where(t =>
             t.IsEffectivelyVisible && t.Classes.Contains("board-front-title")).ToArray();
         var grounds = headers.Select(t => t.GetVisualAncestors().OfType<Border>()
@@ -148,6 +153,49 @@ internal static partial class DesktopChecks
             headers.Select((text, index) => (text.Foreground as ISolidColorBrush, Background: grounds[index]))
                 .All(pair => pair.Item1 is { } ink && (Luminance(pair.Background) + .05) / (Luminance(ink.Color) + .05) >= 7);
         Require(reverseInk, $"{viewport} correction and notice use distinct fills and high-contrast dark headings", checks);
+    }
+
+    private static async Task CheckDockMenus(MainWindow window, BoardViewModel model, string output, List<string> checks)
+    {
+        async Task<(Flyout Flyout, Control Panel)> Open(string id, string imageName)
+        {
+            var button = Named<Button>(window, id);
+            var flyout = (Flyout)button.Flyout!;
+            flyout.ShowAt(button);
+            await WaitForLayout();
+            var content = (Control)flyout.Content!;
+            var presenter = content.GetVisualAncestors().OfType<FlyoutPresenter>().First();
+            var rows = content.GetVisualDescendants().OfType<Button>().Where(row => row.IsEffectivelyVisible).ToArray();
+            Require(flyout.IsOpen && presenter.Background is ISolidColorBrush { Color.R: < 70 } &&
+                    presenter.CornerRadius.TopLeft == 14 && rows.Length > 0 &&
+                    rows.All(row => row.Bounds.Width >= 44 && row.Bounds.Height >= 44),
+                $"{id} opens the actual shared dark presenter with touch-sized menu rows", checks);
+            double scale = TopLevel.GetTopLevel(presenter)!.RenderScaling;
+            var pixels = new PixelSize((int)Math.Ceiling(presenter.Bounds.Width * scale),
+                (int)Math.Ceiling(presenter.Bounds.Height * scale));
+            using var bitmap = new RenderTargetBitmap(pixels, new Vector(96 * scale, 96 * scale));
+            bitmap.Render(presenter);
+            bitmap.Save(Path.Combine(output, imageName), new PngBitmapEncoderOptions());
+            return (flyout, content);
+        }
+
+        var tools = await Open("DockTools", "classroom-tools-840x600.png");
+        tools.Flyout.Hide();
+
+        var display = await Open("DockDisplay", "display-one-page-840x600.png");
+        Button Item(Control panel, string id) => panel.GetVisualDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetAutomationId(button) == id);
+        bool IsMarked(Button row) => AutomationProperties.GetItemStatus(row) == "当前模式" &&
+            row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(mark => mark.IsEffectivelyVisible);
+        var onePage = Item(display.Panel, "DockOnePage");
+        var distance = Item(display.Panel, "DockDistance");
+        Require(IsMarked(onePage) && !IsMarked(distance), "Display menu marks and announces only the current mode", checks);
+        await Invoke(distance);
+        Require(model.BoardDistanceActive && !display.Flyout.IsOpen, "Display menu changes mode and closes", checks);
+        display = await Open("DockDisplay", "display-distance-840x600.png");
+        Require(IsMarked(Item(display.Panel, "DockDistance")) && !IsMarked(Item(display.Panel, "DockOnePage")),
+            "Reopening the display menu marks the newly active mode", checks);
+        await Invoke(Item(display.Panel, "DockOnePage"));
     }
 
     private static double Luminance(Color color)

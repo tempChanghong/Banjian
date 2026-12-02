@@ -194,6 +194,11 @@ internal static partial class DesktopChecks
                 var unobscuredSheetBounds = sheet.Bounds;
                 double? unobscuredFooterBottom = footer.TranslatePoint(new(0, footer.Bounds.Height), window)?.Y;
                 const double layoutTolerance = 1;
+                bool FooterIsDocked(double expectedBottom) =>
+                    footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var footerBottom } &&
+                    sheet.TranslatePoint(new(0, sheet.Bounds.Height), window) is { Y: var sheetEdge } &&
+                    Math.Abs(footerBottom - sheetEdge) <= layoutTolerance &&
+                    Math.Abs(sheetEdge - expectedBottom) <= layoutTolerance + 1 / window.RenderScaling;
                 bool sheetStaysDocked = Math.Abs(unobscuredSheetBounds.Left - ordinarySheetBounds.Left) <= layoutTolerance &&
                     Math.Abs(unobscuredSheetBounds.Top - ordinarySheetBounds.Top) <= layoutTolerance &&
                     Math.Abs(unobscuredSheetBounds.Width - ordinarySheetBounds.Width) <= layoutTolerance &&
@@ -295,8 +300,7 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 var jumpToDate = Named<Button>(window, "LiveGoToBringDate");
                 Require(!model.CanPublishLive && !model.ShowLiveFooterStatus && jumpToDate.IsEffectivelyVisible &&
-                    footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var dateFooterBottom } &&
-                    Math.Abs(dateFooterBottom - window.ClientSize.Height) <= 1,
+                    FooterIsDocked(window.ClientSize.Height),
                     "Missing carry date leaves a single actionable link in the fixed footer", checks);
                 await Snapshot(window, output, "03a-carry-date-link.png");
                 var footerTop = footer.TranslatePoint(default, window)!.Value.Y;
@@ -315,6 +319,12 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 Require(model.CanPublishLive && !jumpToDate.IsEffectivelyVisible && !model.LiveNeedsBringDate,
                     "Choosing a valid carry date clears the link and hint and re-enables saving", checks);
+                bool HasPrimaryFace(Button action) => action.GetVisualDescendants()
+                    .OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+                    .Any(presenter => presenter.Background is ISolidColorBrush { Color: { R: > 175, G: > 130, B: < 160 } });
+                Require(HasPrimaryFace(Named<Button>(window, "LivePublish")) &&
+                        !HasPrimaryFace(Named<Button>(window, "LiveCloseEditor")),
+                    "A valid draft gives the warm primary action to Save alone", checks);
                 body.Focus();
                 model.Resize(840, 600, true, 240);
                 await WaitForLayout();
@@ -322,13 +332,12 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 var publish = Named<Button>(window, "LivePublish");
                 Require(body.Bounds.Height >= 90 && publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { Y: <= 360 } &&
-                    footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var insetBottom } && Math.Abs(insetBottom - 360) <= 1 &&
+                    FooterIsDocked(360) &&
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal),
                     "Docked inset retains the editor, full destination and save action above the keyboard", checks);
                 body.Text = string.Join(Environment.NewLine, Enumerable.Repeat("整理课堂笔记，并写出推导过程。", 16));
                 await WaitForLayout();
-                Require(footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var longBodyFooterBottom } &&
-                    Math.Abs(longBodyFooterBottom - 360) <= 1 &&
+                Require(FooterIsDocked(360) &&
                     body.GetVisualDescendants().OfType<ScrollViewer>().Any(scroll => scroll.Extent.Height > scroll.Viewport.Height),
                     "Long homework scrolls within the field when the docked keyboard limits its height", checks);
                 body.Text = mathDraft;
@@ -408,6 +417,10 @@ internal static partial class DesktopChecks
                     "Two immediate clicks only POST once when the course-group response is lost after commit", checks);
                 Require(!model.ShowLiveFooterStatus && pending.RequestDisplay.Contains(originalId.ToString("N"), StringComparison.Ordinal),
                     "Pending state, destination and complete operation ID stay in the single recovery area", checks);
+                var pendingLookup = Named<Button>(window, "LiveVerifyReceipt");
+                Require(pendingLookup.IsEffectivelyEnabled && HasPrimaryFace(pendingLookup) &&
+                        !HasPrimaryFace(Named<Button>(window, "LivePublish")),
+                    "Unresolved publication gives the primary action to the original receipt lookup", checks);
                 await Snapshot(window, output, "06-lost-response.png");
 
                 await Control("offline");
@@ -454,6 +467,8 @@ internal static partial class DesktopChecks
                     !verify.IsEffectivelyEnabled && model.LiveRecovery?.LiveOperation?.RequestId == originalId &&
                     model.LiveRecoveryDetail == "正在查询原回执…" && recovery.Bounds == recoveryBounds,
                     "A delayed lookup keeps the ID, area and editor position stable with local progress", checks);
+                Require(!HasPrimaryFace(verify),
+                    "The busy receipt button keeps its position and visibly withdraws its enabled fill", checks);
                 await Snapshot(window, output, "06b-receipt-lookup-progress.png");
                 await Invoke(SubjectButton(window, "语文"));
                 const string otherDraft = "核对物理回执时写下的语文草稿。";

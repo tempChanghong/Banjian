@@ -3,5 +3,6 @@
              x:Class="Banjian.App" RequestedThemeVariant="Dark">
   <Application.Styles>
     <FluentTheme />
+    <StyleInclude Source="/Styles/ClassroomControls.axaml" />
   </Application.Styles>
 </Application>

@@ -10,7 +10,7 @@
             <Setter Property="Foreground" Value="#EEF0EC"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
-        <Style Selector="Button.form-choice, Button.form-word, Button.form-action">
+        <Style Selector="Button.form-choice, Button.form-word">
             <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="14,6"/>
@@ -35,24 +35,12 @@
             <Setter Property="Margin" Value="0,0,8,8"/>
             <Setter Property="FontSize" Value="16"/>
         </Style>
-        <Style Selector="Button.form-action">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="MinHeight" Value="48"/>
-            <Setter Property="MinWidth" Value="64"/>
-            <Setter Property="FontSize" Value="17"/>
-        </Style>
-        <Style Selector="Button.form-action.save">
-            <Setter Property="Foreground" Value="#F2B56B"/>
-            <Setter Property="MinWidth" Value="180"/>
-            <Setter Property="FontSize" Value="20"/>
-        </Style>
-        <Style Selector="Button.form-action.warning">
+        <Style Selector="Button.classroom-action.warning">
             <Setter Property="Foreground" Value="#F2B56B"/>
             <Setter Property="FontSize" Value="14"/>
-            <Setter Property="MinHeight" Value="44"/>
-            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Padding" Value="6,0"/>
         </Style>
-        <Style Selector="Button.form-word:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.form-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.form-word:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="#464943"/>
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
@@ -75,21 +63,6 @@
             <Setter Property="Background" Value="#383226"/>
             <Setter Property="BorderBrush" Value="#B8934C"/>
             <Setter Property="Foreground" Value="#F7F3E8"/>
-        </Style>
-        <Style Selector="Button.form-action.save:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#302A22"/>
-            <Setter Property="Foreground" Value="#F2B56B"/>
-        </Style>
-        <Style Selector="Button.form-action.save:disabled /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#6B5436"/>
-        </Style>
-        <Style Selector="Button.form-action.save:disabled">
-            <Setter Property="Foreground" Value="#6B5436"/>
-        </Style>
-        <Style Selector="Button.form-action.receipt:disabled /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#BCAC96"/>
         </Style>
         <Style Selector="TextBox.form-field">
             <Setter Property="Background" Value="#202320"/>
@@ -166,7 +139,7 @@
         <Style Selector="Grid.composer-compact TextBlock.compact-line">
             <Setter Property="IsVisible" Value="True"/>
         </Style>
-        <Style Selector="Grid.composer-compact Button.form-action">
+        <Style Selector="Grid.composer-compact Button.classroom-action">
             <Setter Property="MinHeight" Value="44"/>
             <Setter Property="MinWidth" Value="48"/>
             <Setter Property="Padding" Value="8,0"/>
@@ -361,11 +334,14 @@
                             <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
                             <Run Text="  "/><Run Text="{Binding LiveRecovery.RequestDisplay}"/>
                         </TextBlock>
+                        <TextBlock Classes="compact-line" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
+                                   FontSize="12" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Classes="form-action receipt" FontSize="15" IsVisible="{Binding LiveRecovery.HasPending}"
+                    <Button Grid.Column="1" Classes="classroom-action primary" IsVisible="{Binding LiveRecovery.HasPending}"
                             Command="{Binding VerifyLiveCommand}" CommandParameter="{Binding LiveRecovery}" Content="查原回执"
                             AutomationProperties.AutomationId="LiveVerifyReceipt"/>
-                    <Button Grid.Column="2" Classes="form-action receipt" FontSize="15" IsVisible="{Binding LiveRecovery.MayRetry}"
+                    <Button Grid.Column="2" Classes="classroom-action" Classes.primary="{Binding !LiveRecovery.HasPending}"
+                            Classes.quiet="{Binding LiveRecovery.HasPending}" IsVisible="{Binding LiveRecovery.MayRetry}"
                             Command="{Binding RetryLiveCommand}" CommandParameter="{Binding LiveRecovery}"
                             Content="{Binding LiveRecovery.RetryLabel}" AutomationProperties.AutomationId="LiveRetryOperation"/>
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="expanded-line" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
@@ -374,7 +350,8 @@
                 </Grid>
             </Border>
 
-            <Border x:Name="ComposerFooter" Grid.Row="3" Background="#202320" BorderBrush="#3E413D" BorderThickness="0,1,0,0"
+            <Border x:Name="ComposerFooter" Grid.Row="3" Background="{DynamicResource ClassroomControlSurface}"
+                    BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="0,1,0,0"
                     AutomationProperties.AutomationId="LiveFooter">
                 <Grid ColumnDefinitions="*,Auto,Auto">
                     <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,8,0">
@@ -385,24 +362,25 @@
                                    Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus"/>
                         <WrapPanel>
-                            <Button Classes="form-action warning" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
+                            <Button Classes="classroom-action warning" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
                                     Content="去选携带日期 ›" AutomationProperties.AutomationId="LiveGoToBringDate"
                                     Click="GoToCarryDate"/>
-                            <Button Classes="form-action warning" HorizontalAlignment="Left" Margin="0,0,8,0"
+                            <Button Classes="classroom-action warning" HorizontalAlignment="Left" Margin="0,0,8,0"
                                     IsVisible="{Binding HasLiveDraftStorageError}" Command="{Binding RetryLiveDraftSaveCommand}"
                                     Content="草稿未保存 · 重试" ToolTip.Tip="{Binding LiveDraftStorageError}"
                                     AutomationProperties.Name="{Binding LiveDraftStorageError}"
                                     AutomationProperties.AutomationId="LiveRetryDraftWrite"/>
                         </WrapPanel>
                     </StackPanel>
-                    <Button Grid.Column="1" Classes="form-action" VerticalAlignment="Center" Margin="0,0,8,0"
+                    <Button Grid.Column="1" Classes="classroom-action quiet" VerticalAlignment="Center" Margin="0,0,8,0"
                             Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>
-                    <Button Grid.Column="2" Classes="form-action save" VerticalAlignment="Center"
+                    <Button Grid.Column="2" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"
+                            Classes.quiet="{Binding ShowLiveRecovery}" MinWidth="128" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LivePublish" AutomationProperties.Name="{Binding LivePublishLabel}"
                             Command="{Binding PublishLiveCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                             <Path Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
-                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2" StrokeJoin="Round"
+                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8" StrokeJoin="Round"
                                   Data="M 3,2 H 15 L 20,7 V 19 H 3 Z M 7,2 V 8 H 15 V 2 M 7,19 V 13 H 16 V 19"/>
                             <TextBlock Text="{Binding LivePublishLabel}" VerticalAlignment="Center"/>
                         </StackPanel>
