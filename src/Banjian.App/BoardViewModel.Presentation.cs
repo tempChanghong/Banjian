@@ -89,12 +89,9 @@ internal sealed partial class BoardViewModel
     {
         if (_boardDate == date) return;
         _boardDate = date;
-        if (ShowLiveEntry)
-        {
-            if (!ShowLiveComposer) SetFeedback("");
-            SetLiveSaveNotice("");
-            UpdateLiveDate();
-        }
+        if (!ShowLiveComposer) SetFeedback("");
+        SetLiveSaveNotice("");
+        UpdateLiveDate();
         ClearDetail();
         UpdateBoard();
         foreach (string property in new[] { nameof(BoardDateText), nameof(BoardDockDate), nameof(BoardDockTodayLabel), nameof(BoardDateIsToday), nameof(BoardEmptyText),

@@ -30,13 +30,17 @@ internal static partial class DesktopChecks
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
             return CheckSchoolNotices(noticeOutput, fixture);
         if (OperatingSystem.IsWindows() && args is [var previewOutput, "--entry-preview"])
-            return CheckEntryPreview(previewOutput);
+            return CheckEntryPreview(previewOutput, preview: true);
+        if (OperatingSystem.IsWindows() && args is [var localOutput, "--entry-local"])
+            return CheckEntryPreview(localOutput, preview: false);
+        if (OperatingSystem.IsWindows() && args is [var transitionOutput, "--entry-transition", var transitionFixture])
+            return CheckLiveEntry(transitionOutput, transitionFixture, transitionOnly: true);
         if (OperatingSystem.IsWindows() && args is [var entryOutput, "--entry", var entryFixture])
             return CheckLiveEntry(entryOutput, entryFixture);
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);
@@ -93,41 +97,40 @@ internal static partial class DesktopChecks
                 Require(window.WindowState == WindowState.Normal, "Board returns to the original window from full screen", checks);
 
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(first.Model.Editing && Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
-                    Named<Border>(window, "EntrySurface").Bounds.Width < window.ClientSize.Width,
-                    "Wide quick entry overlays the same board without reflowing it", checks);
-                var editor = Named<TextBox>(window, "AssignmentEditor");
-                Require(editor.IsFocused, "Opening entry focuses the main editor", checks);
-                string[] inputs = ["背诵《登高》，并补全赏析。", "完成圆锥曲线第 5 题。", "默写 Unit 5 词汇。", "第 41 页电容器第 4 题，提交到走班 A 组。"];
-
-                for (int i = 0; i < inputs.Length; i++)
-                {
-                    var row = first.Model.EntryRows[i];
-                    var tab = window.GetVisualDescendants().OfType<Button>().Single(button =>
-                        ReferenceEquals(button.Command, first.Model.SelectSubjectCommand) && ReferenceEquals(button.CommandParameter, row));
-                    if (i > 0) await Invoke(tab);
-                    editor.SetCurrentValue(TextBox.TextProperty, inputs[i]);
-                    await WaitForLayout();
-                }
-                Require(first.Model.EntryRows.Select(row => row.Body).SequenceEqual(inputs) &&
-                    first.Model.TargetLabel == "走班 · 物理 A 组", "Four actual editor entries preserve their text and course-group target", checks);
+                Require(first.Model.ShowLiveComposer && Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
+                    Named<Border>(window, "LiveEntrySurface").Bounds.Width < window.ClientSize.Width,
+                    "Wide quick entry opens the shared composer over the same board", checks);
+                var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+                Require(!editor.IsFocused, "Opening entry does not focus the text field", checks);
+                const string mathDraft = "完成圆锥曲线第 5 题。";
+                const string physicsDraft = "第 41 页电容器第 4 题，提交到走班 A 组。";
+                await Invoke(SubjectButton(window, "数学"));
+                editor.Text = mathDraft;
+                await Invoke(SubjectButton(window, "物理"));
+                Require(first.Model.HasMultipleLiveTargets && !first.Model.CanEditLiveDraft,
+                    "Physics requires an explicit local course group", checks);
+                await Invoke(Target(window, first.Model.LiveTargets.Single(row => row.Scope.Contains("A", StringComparison.Ordinal)).Scope));
+                editor.Text = physicsDraft;
+                await WaitForLayout();
+                Require(first.Model.EditorText == physicsDraft && !Named<Button>(window, "LivePublish").IsEffectivelyEnabled,
+                    "An unbound screen keeps the selected group draft local", checks);
                 await Snapshot(window, output, "02-entry-wide.png");
 
                 first.Model.Resize(window.ClientSize.Width, window.ClientSize.Height, true, 220);
                 await WaitForLayout();
-                var entry = Named<Border>(window, "EntrySurface");
-                Require(Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible && entry.Padding.Bottom == 220 && editor.Text == inputs[3],
-                    "Keyboard-inset simulation raises the live overlay without clearing text", checks);
+                Require(Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
+                    first.Model.LiveComposerMargin.Bottom == 220 && editor.Text == physicsDraft,
+                    "Keyboard-inset simulation raises the shared composer without clearing text", checks);
                 await Snapshot(window, output, "03-keyboard-inset.png");
                 first.Model.Resize(window.ClientSize.Width, window.ClientSize.Height, false, 0);
 
-                await Invoke(Named<Button>(window, "CloseEntry"));
-                Require(Named<Button>(window, "OpenEntry").IsFocused, "Closing the in-window overlay returns focus to the recording entry", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                if (!CloakWindows)
+                    Require(Named<Button>(window, "OpenEntry").IsFocused,
+                        "Closing the in-window composer restores focus to the recording entry", checks);
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(editor.Text == inputs[3] && first.Model.EntryRows.Select(row => row.Body).SequenceEqual(inputs),
-                    "Closing and reopening editing on the same board retains drafts", checks);
-                await Invoke(Named<Button>(window, "ReviewEntry"));
-                Require(first.Model.Reviewing, "Normal review command opens an in-window review", checks);
+                Require(editor.Text == physicsDraft && first.Model.CanEditLiveDraft,
+                    "Closing and reopening the same board restores the selected draft", checks);
                 window.Close();
                 window = null;
 
@@ -150,32 +153,16 @@ internal static partial class DesktopChecks
                     "At 1160 DIP the reflow retains every subject", checks);
                 await Snapshot(window, output, "04b-board-1160.png");
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(second.Model.Editing && Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
-                    second.Model.EntryRows.Select(row => row.Body).SequenceEqual(inputs), "Restart recovers four drafts in the narrow board overlay", checks);
+                await Invoke(SubjectButton(window, "数学"));
+                Require(second.Model.ShowLiveComposer && Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
+                    Named<TextBox>(window, "LiveAssignmentEditor").Text == mathDraft,
+                    "Restart recovers the math draft in the narrow board overlay", checks);
+                await Invoke(SubjectButton(window, "物理"));
+                await Invoke(Target(window, second.Model.LiveTargets.Single(row => row.Scope.Contains("A", StringComparison.Ordinal)).Scope));
+                Require(Named<TextBox>(window, "LiveAssignmentEditor").Text == physicsDraft,
+                    "Restart recovers the original course-group draft separately", checks);
                 await Snapshot(window, output, "05-entry-narrow.png");
-                await Invoke(Named<Button>(window, "ReviewEntry"));
-                await Snapshot(window, output, "06-review-narrow.png");
-                await Invoke(Named<Button>(window, "SubmitEntry"));
-                Require(second.Model.ShowingResults && second.Model.SubmittedCount == 3 && second.Model.HasPendingRows,
-                    "Normal submit shows three saved subjects and one uncertain result", checks);
-                Guid original = second.Model.EntryRows.Single(row => row.HasPending).Receipt!.RequestId;
-                string ledger = Path.Combine(profile, "trial-receipts.json");
-                byte[] committed = File.ReadAllBytes(ledger);
-                await Snapshot(window, output, "07-pending-narrow.png");
-                window.Close();
-                window = null;
-
-                var third = await Show(profile, 1160, 720);
-                window = third.Window;
-                await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(third.Model.ShowingResults && third.Model.EntryRows.Single(row => row.HasPending).Receipt!.RequestId == original,
-                    "Pending watermark reopens with the exact original request", checks);
-                var verify = window.GetVisualDescendants().OfType<Button>().Single(button =>
-                    button.IsEffectivelyVisible && button.Name == "VerifyReceipt");
-                await Invoke(verify);
-                Require(!third.Model.HasPendingRows && third.Model.SubmittedCount == 4 &&
-                        File.ReadAllBytes(ledger).SequenceEqual(committed), "Read-only UI lookup confirms four without rewriting the ledger", checks);
-                await Snapshot(window, output, "08-verified-narrow.png");
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
 
                 await Invoke(Named<Button>(window, "WindowMaximize"));
                 Require(window.WindowState == WindowState.Maximized, "Window button maximizes the existing window", checks);
@@ -190,10 +177,9 @@ internal static partial class DesktopChecks
                 window = null;
 
                 string stressProfile = Path.Combine(profile, "long-assignment");
-                var workspace = new HomeworkWorkspace(stressProfile, TrialBoard.Scope, TrialBoard.Subjects, new TrialTransport(stressProfile));
-                workspace.StageText("math", string.Join('\n', Enumerable.Range(1, 28).Select(number => $"第 {number} 行 · 展开详情后阅读。")) + "\n长作业末行");
-                workspace.Submit();
-                var stress = await Show(stressProfile, 1280, 720);
+                string longBody = string.Join('\n', Enumerable.Range(1, 28).Select(number => $"第 {number} 行 · 展开详情后阅读。")) + "\n长作业末行";
+                var stress = await Open(stressProfile, 1280, 720, presentation,
+                    trialCards: TrialBoard.Cards.Select(card => card.IsFeatured ? card with { Body = longBody } : card).ToArray());
                 window = stress.Window;
                 Require(AllCardsFit(window), "An extra-long assignment keeps all six subjects on the board", checks);
                 await Invoke(CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).IsFeatured));
@@ -239,6 +225,7 @@ internal static partial class DesktopChecks
         var model = new BoardViewModel(profile, notices, trialCards);
         if (layoutModes is bool onePage) model.SetLayoutModeReplay(onePage);
         var window = new MainWindow(presentation) { DataContext = model, Width = width, Height = height };
+        if (CloakWindows) CloakBeforeShow(window);
         window.Show();
         if (startReplay is bool leaf)
             window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().StartLayoutReplay(leaf);

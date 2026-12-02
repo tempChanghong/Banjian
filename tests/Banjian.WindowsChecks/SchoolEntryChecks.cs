@@ -20,7 +20,7 @@ internal static partial class DesktopChecks
         string Control, DateOnly Today, string SecondLogin, string RoomId, string CourseId);
 
     [SupportedOSPlatform("windows")]
-    private static int CheckLiveEntry(string output, string fixturePath)
+    private static int CheckLiveEntry(string output, string fixturePath, bool transitionOnly = false)
     {
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
@@ -54,21 +54,36 @@ internal static partial class DesktopChecks
                 BoardViewModel model = live.Model;
                 Require(window.TryGetPlatformHandle() is { Handle: var handle } && handle != 0 &&
                     window.ClientSize == new Size(1280, 720), "Interactive Win32 main window at 1280×720 DIP", checks);
+                const string localDraft = "学校接入前留在本机的草稿。";
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                await Invoke(SubjectButton(window, "数学"));
+                Named<TextBox>(window, "LiveAssignmentEditor").Text = localDraft;
+                Require(!model.CanPublishLive, "The unbound classroom draft cannot be published to school", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+
                 await ConnectSchool(window, fixture.LoginCode);
                 await WaitForNotice(() => model.ShowEntryAction && model.LiveChoices.Count == 7);
                 await Invoke(Named<Button>(window, "CloseNotices"));
                 await Invoke(Named<Button>(window, "OpenEntry"));
+                if (transitionOnly)
+                {
+                    await CheckLocalSchoolTransition(window, model, localDraft);
+                    return;
+                }
                 var composer = window.GetVisualDescendants().OfType<LiveHomeworkComposer>().Single();
                 Require(composer.IsKeyboardFocusWithin && window.FocusManager?.GetFocusedElement() is not TextBox &&
                     window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
                     "The quick-entry keyboard starts inside the sheet without opening the software keyboard", checks);
-                window.Activate();
-                await WaitForNotice(() => GetForegroundWindow() == window.TryGetPlatformHandle()?.Handle);
-                HardwareKey(0x09);
-                await WaitForNotice(() => window.FocusManager?.GetFocusedElement() is Button first &&
-                    AutomationProperties.GetAutomationId(first) == "LiveSubject");
-                Require(window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
-                    "The first hardware Tab reaches a subject and keeps the software keyboard closed", checks);
+                if (!CloakWindows)
+                {
+                    window.Activate();
+                    await WaitForNotice(() => GetForegroundWindow() == window.TryGetPlatformHandle()?.Handle);
+                    HardwareKey(0x09);
+                    await WaitForNotice(() => window.FocusManager?.GetFocusedElement() is Button first &&
+                        AutomationProperties.GetAutomationId(first) == "LiveSubject");
+                    Require(window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                        "The first hardware Tab reaches a subject and keeps the software keyboard closed", checks);
+                }
                 await Invoke(SubjectButton(window, "物理"));
                 Require(model.LiveTargets.Select(row => row.Scope).ToHashSet().SetEquals(["走班 · 物理走班 A 组", "走班 · 物理走班 C 组"]) &&
                     !model.CanEditLiveDraft && !model.CanPublishLive && model.LiveTargets.All(row => !row.IsSelected),
@@ -80,6 +95,8 @@ internal static partial class DesktopChecks
                 const string physicsDraft = "复核实验数据和单位。将电路图和原始读数写在同一页。";
                 body.Text = physicsDraft;
                 await Invoke(SubjectButton(window, "数学"));
+                Require(string.IsNullOrEmpty(body.Text),
+                    "Connecting to the school does not move the local draft into the school workspace", checks);
                 var singleTarget = Named<Border>(window, "LiveSingleTarget");
                 Require(model.CanEditLiveDraft && model.HasSingleLiveTarget && model.SingleLiveTargetDescription == "行政班" &&
                     Named<TextBlock>(window, "LiveDestination").Text!.Contains("高二 4 班", StringComparison.Ordinal) &&
@@ -101,14 +118,17 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "LivePhraseComplete"));
                 Require(body.Text == "甲完成丁" && body.CaretIndex == 3 && body.SelectionStart == body.SelectionEnd,
                     "A quick word replaces precisely the reverse selection and collapses the caret at its end", checks);
-                body.Text = "练习册";
-                body.CaretIndex = 0;
-                var keyboardWord = Named<Button>(window, "LivePhraseComplete");
-                HardwareKey(0x09);
-                await WaitForNotice(() => keyboardWord.IsFocused);
-                HardwareKey(0x0D);
-                await WaitForNotice(() => body.IsFocused && body.Text == "完成练习册");
-                Require(body.CaretIndex == 2, "Tab and Enter insert a quick word at the original caret", checks);
+                if (!CloakWindows)
+                {
+                    body.Text = "练习册";
+                    body.CaretIndex = 0;
+                    var keyboardWord = Named<Button>(window, "LivePhraseComplete");
+                    HardwareKey(0x09);
+                    await WaitForNotice(() => keyboardWord.IsFocused);
+                    HardwareKey(0x0D);
+                    await WaitForNotice(() => body.IsFocused && body.Text == "完成练习册");
+                    Require(body.CaretIndex == 2, "Tab and Enter insert a quick word at the original caret", checks);
+                }
                 body.Text = mathDraft;
                 var optional = Named<TextBox>(window, "LiveOptional");
                 optional.Text = "第九题选做。";
@@ -168,11 +188,23 @@ internal static partial class DesktopChecks
                         button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "ReviewEntry"),
                     "At 840×600, the reference width and four-plus-two subject grid preserve direct save", checks);
                 var ordinarySheetBounds = sheet.Bounds;
+                double? ordinaryFooterBottom = footer.TranslatePoint(new(0, footer.Bounds.Height), window)?.Y;
                 model.Resize(840, 600, true, 0);
                 await WaitForLayout();
-                Require(sheet.Bounds == ordinarySheetBounds && footer.TranslatePoint(new(0, footer.Bounds.Height), window) is
-                        { Y: var ordinaryBottom } && Math.Abs(ordinaryBottom - window.ClientSize.Height) <= 1,
-                    "An open input pane without bottom overlap leaves the sheet docked at the window edge", checks);
+                var unobscuredSheetBounds = sheet.Bounds;
+                double? unobscuredFooterBottom = footer.TranslatePoint(new(0, footer.Bounds.Height), window)?.Y;
+                const double layoutTolerance = 1;
+                bool sheetStaysDocked = Math.Abs(unobscuredSheetBounds.Left - ordinarySheetBounds.Left) <= layoutTolerance &&
+                    Math.Abs(unobscuredSheetBounds.Top - ordinarySheetBounds.Top) <= layoutTolerance &&
+                    Math.Abs(unobscuredSheetBounds.Width - ordinarySheetBounds.Width) <= layoutTolerance &&
+                    Math.Abs(unobscuredSheetBounds.Height - ordinarySheetBounds.Height) <= layoutTolerance;
+                double? sheetBottom = sheet.TranslatePoint(new(0, sheet.Bounds.Height), window)?.Y;
+                Require(sheetStaysDocked && sheetBottom is { } bottom &&
+                    Math.Abs(bottom - window.ClientSize.Height) <= layoutTolerance + 1 / window.RenderScaling &&
+                    ordinaryFooterBottom is { } initialFooter && unobscuredFooterBottom is { } finalFooter &&
+                    Math.Abs(finalFooter - initialFooter) <= layoutTolerance,
+                    $"An open input pane without bottom overlap leaves the sheet docked at the window edge " +
+                    $"({ordinarySheetBounds} → {unobscuredSheetBounds}; sheet bottom {sheetBottom}; footer {ordinaryFooterBottom} → {unobscuredFooterBottom})", checks);
                 model.Resize(840, 600, false, 0);
                 await Snapshot(window, output, "02-entry-narrow.png");
                 var selectedMath = SubjectButton(window, "数学");
@@ -186,19 +218,24 @@ internal static partial class DesktopChecks
                     "The selected subject has bright text and a visible outline in the same-sized button", checks);
 
                 var chinese = SubjectButton(window, "语文");
-                window.Activate();
-                chinese.Focus();
-                await WaitForLayout();
-                if (GetForegroundWindow() != window.TryGetPlatformHandle()!.Handle || !chinese.IsFocused)
-                    throw new InvalidOperationException("The subject button does not have foreground keyboard focus.");
-                keybd_event(0x20, 0, 0, UIntPtr.Zero);
-                keybd_event(0x20, 0, 2, UIntPtr.Zero);
+                if (CloakWindows) await Invoke(chinese);
+                else
+                {
+                    window.Activate();
+                    chinese.Focus();
+                    await WaitForLayout();
+                    if (GetForegroundWindow() != window.TryGetPlatformHandle()!.Handle || !chinese.IsFocused)
+                        throw new InvalidOperationException("The subject button does not have foreground keyboard focus.");
+                    keybd_event(0x20, 0, 0, UIntPtr.Zero);
+                    keybd_event(0x20, 0, 2, UIntPtr.Zero);
+                }
                 await WaitForNotice(() => model.LiveSaveDestination.StartsWith("语文", StringComparison.Ordinal));
                 await WaitForLayout();
                 await Snapshot(window, output, "02a-single-target-reveal.png");
-                Require(BodyPreviewVisible(form, bodyHeading, body) && chinese.IsFocused &&
+                Require(BodyPreviewVisible(form, bodyHeading, body) && (CloakWindows ? !body.IsFocused : chinese.IsFocused) &&
                     window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
-                    "Selecting the single-class subject with Space reveals the heading and two lines without moving focus", checks);
+                    CloakWindows ? "Selecting a single-class subject reveals the heading and two lines without moving focus into the editor"
+                        : "Selecting the single-class subject with Space reveals the heading and two lines without moving focus", checks);
 
                 form.ScrollToHome();
                 await WaitForLayout();
@@ -339,7 +376,7 @@ internal static partial class DesktopChecks
                 Require((await Control("stats")).GetProperty("entryPosts").GetInt32() == 0 && model.Editing && !model.HasLiveRecovery,
                     "An offline authorization request retains drafts before any POST", checks);
                 await Control("online");
-                if (Environment.GetEnvironmentVariable("BANJIAN_NATIVE_KEYBOARD") == "1")
+                if (!CloakWindows && Environment.GetEnvironmentVariable("BANJIAN_NATIVE_KEYBOARD") == "1")
                 {
                     await CheckNativeEntryKeyboard(window, Named<TextBox>(window, "LiveAssignmentEditor"), checks, output);
                 }
@@ -443,6 +480,9 @@ internal static partial class DesktopChecks
                 Require(await client.FindEntryAsync(origin, otherSession, originalId, CancellationToken.None) is null,
                     "The HTTP receipt route hides the original request from the other binding", checks);
                 await Snapshot(window, output, "06-new-binding.png");
+
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await AssertDisconnectReturnsLocalDraft(window, model, localDraft);
             }
             catch (Exception failure)
             {
@@ -455,7 +495,7 @@ internal static partial class DesktopChecks
                 File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new
                 {
                     status = error is null ? "PASSED" : "FAILED", checks, error, size,
-                    os = Environment.OSVersion.VersionString, keyboard = Environment.GetEnvironmentVariable("BANJIAN_NATIVE_KEYBOARD") == "1"
+                    os = Environment.OSVersion.VersionString, keyboard = !CloakWindows && Environment.GetEnvironmentVariable("BANJIAN_NATIVE_KEYBOARD") == "1"
                         ? "Native Windows touch keyboard and simulated inset" : "Simulated Windows input-pane inset"
                 }, new JsonSerializerOptions { WriteIndented = true }));
                 stop.Cancel();
@@ -463,6 +503,69 @@ internal static partial class DesktopChecks
         });
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
+
+        async Task CheckLocalSchoolTransition(MainWindow window, BoardViewModel model, string localDraft)
+        {
+            var session = new SchoolNoticeProfile(profile).Load()?.Session ??
+                throw new InvalidOperationException("The school connection did not save its isolated session.");
+            await Invoke(SubjectButton(window, "数学"));
+            var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+            Require(model.HasSingleLiveTarget && editor.Text == "",
+                "The linked school composer opens the real class without copying the local draft", checks);
+            const string classWork = "行政班联验数学作业。";
+            const string groupWork = "走班联验物理作业。";
+            editor.Text = classWork;
+            await Control("offline");
+            await Invoke(Named<Button>(window, "LivePublish"));
+            await WaitForNotice(() => !model.HasLiveJob && model.Feedback.Contains("暂时无法发布", StringComparison.Ordinal));
+            Require(model.ShowSchoolNoticeBoard && model.CanEditLiveDraft && editor.Text == classWork &&
+                (await Control("stats")).GetProperty("entryPosts").GetInt32() == 0,
+                "Offline retains the bound school draft, makes no publication POST and does not open the local workspace", checks);
+            await Control("online");
+            await Invoke(Named<Button>(window, "LivePublish"));
+            await WaitForNotice(() => !model.EntryOpen && model.LiveSaveNotice.Contains("数学已保存到", StringComparison.Ordinal));
+            await Snapshot(window, output, "01-school-class-saved.png");
+
+            await Invoke(Named<Button>(window, "OpenEntry"));
+            await Invoke(SubjectButton(window, "物理"));
+            Require(model.HasMultipleLiveTargets && !model.CanEditLiveDraft,
+                "The linked school composer still requires an explicit real course group", checks);
+            await Invoke(Target(window, "走班 · 物理走班 A 组"));
+            editor.Text = groupWork;
+            await Invoke(Named<Button>(window, "LivePublish"));
+            await WaitForNotice(() => !model.EntryOpen && model.LiveSaveNotice.Contains("物理已保存到", StringComparison.Ordinal));
+            await Snapshot(window, output, "02-school-group-saved.png");
+
+            var stats = await Control("stats");
+            var writes = stats.GetProperty("writes").EnumerateArray().ToArray();
+            Require(stats.GetProperty("entryPosts").GetInt32() == 2 && writes.Length == 2,
+                "Two saves produce exactly two durable PostgreSQL publications", checks);
+            foreach (var (body, target) in new[] { (classWork, fixture.RoomId), (groupWork, fixture.CourseId) })
+            {
+                var write = writes.Single(item => item.GetProperty("content").GetString() == body);
+                Guid requestId = Guid.ParseExact(write.GetProperty("creationRequestId").GetString()!, "N");
+                var receipt = await client.FindEntryAsync(origin, session, requestId, CancellationToken.None);
+                Require(write.GetProperty("targets").EnumerateArray().Single().GetProperty("workspaceId").GetString() == target &&
+                    receipt?.ClientRequestId == requestId.ToString("N") && receipt.TargetWorkspaceId == target,
+                    "The original school receipt matches the real chosen target and PostgreSQL row", checks);
+            }
+            await AssertDisconnectReturnsLocalDraft(window, model, localDraft);
+        }
+
+        async Task AssertDisconnectReturnsLocalDraft(MainWindow window, BoardViewModel model, string localDraft)
+        {
+            await Invoke(Named<Button>(window, "DockNotices"));
+            var disconnect = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.IsEffectivelyVisible && ReferenceEquals(button.Command, model.DisconnectNoticesCommand));
+            await Invoke(disconnect);
+            await WaitForNotice(() => !model.ShowSchoolNoticeBoard && model.AllCards.Count == 6);
+            await Invoke(Named<Button>(window, "CloseNotices"));
+            await Invoke(Named<Button>(window, "OpenEntry"));
+            await Invoke(SubjectButton(window, "数学"));
+            Require(model.ShowLiveComposer && model.EditorText == localDraft && !model.HasLiveRecovery && !model.CanPublishLive,
+                "Explicit disconnect returns to the same composer with the original local draft and no school receipts", checks);
+            await Snapshot(window, output, "08-disconnect-local-draft.png");
+        }
 
         async Task ConnectSchool(MainWindow current, string code)
         {

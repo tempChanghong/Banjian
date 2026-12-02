@@ -21,11 +21,12 @@ public sealed class SchoolEntryWorkspace
     public IReadOnlyList<SchoolEntryOperation> Results => _state.Results;
     public bool HasUnresolved => _state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
 
-    public SchoolEntryWorkspace(string profile, SchoolEntryScope scope)
+    public SchoolEntryWorkspace(string profile, SchoolEntryScope scope, IReadOnlyList<SchoolEntryDraft>? initialDrafts = null)
     {
         string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)));
         _file = new(Path.Combine(profile, "school-homework", key + ".json"));
-        _state = _file.Read(() => new(scope, [], []));
+        var initial = new SchoolEntryStateFile(scope, initialDrafts?.ToArray() ?? [], []);
+        _state = _file.Read(() => initial);
         if (_state.Scope != scope || _state.Drafts is null || _state.Results is null ||
             _state.Drafts.Any(draft => !IsDraft(draft)) ||
             _state.Drafts.Select(draft => (draft.SubjectId, draft.TargetId)).Distinct().Count() != _state.Drafts.Length ||
@@ -34,6 +35,9 @@ public sealed class SchoolEntryWorkspace
                 item.Choice.TargetId != item.Draft.TargetId || !Enum.IsDefined(item.State)) ||
             _state.Results.Select(item => item.RequestId).Distinct().Count() != _state.Results.Length)
             throw new InvalidDataException("本机作业草稿或原编号记录不完整。");
+        // An existing empty file also counts as migrated, so clearing a draft is permanent.
+        if (ReferenceEquals(_state, initial) && initial.Drafts.Length > 0)
+            Save(initial);
     }
 
     public void Stage(SchoolEntryDraft draft)

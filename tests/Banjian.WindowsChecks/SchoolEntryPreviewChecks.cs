@@ -7,6 +7,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
+using Banjian.Core;
 using Banjian.Views;
 
 internal static partial class DesktopChecks
@@ -20,12 +21,45 @@ internal static partial class DesktopChecks
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(nint window, uint attribute, out uint value, uint size);
 
-    [SupportedOSPlatform("windows")]
-    private static int CheckEntryPreview(string output)
+    private static bool CloakWindows => Environment.GetEnvironmentVariable("BANJIAN_WINDOWS_CHECKS_CLOAK") == "1";
+
+    private static nint CloakBeforeShow(Window window)
     {
+        window.ShowActivated = false;
+        window.ShowInTaskbar = false;
+        nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        int enabled = 1;
+        if (handle == 0 || DwmSetWindowAttribute(handle, DwmCloak, in enabled, sizeof(int)) < 0)
+            throw new InvalidOperationException("Could not hide the test window before showing it.");
+        return handle;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int CheckEntryPreview(string output, bool preview)
+    {
+        string scenario = preview ? "preview" : "local";
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
         string profile = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
+        const string legacyDraft = "旧版草稿仍应保留。";
+        const string legacyPublication = "旧版已发布的演示作业。";
+        const string legacyLostResponse = "旧版写入成功但丢失回复的物理作业。";
+        string? legacyFile = null;
+        byte[]? legacyContents = null;
+        if (!preview)
+        {
+            var legacy = new HomeworkWorkspace(profile, TrialBoard.Scope, TrialBoard.Subjects, new TrialTransport(profile));
+            legacy.StageText("chinese", legacyPublication);
+            legacy.Submit();
+            legacy.Finish();
+            legacy.StageText("physics", legacyLostResponse);
+            legacy.Submit();
+            if (!legacy.HasPending) throw new InvalidOperationException("Expected the old trial transport to lose the physics response.");
+            legacy.StageText("math", legacyDraft);
+            legacy.FlushDrafts();
+            legacyFile = Directory.GetFiles(Path.Combine(profile, "boards"), "*.json").Single();
+            legacyContents = File.ReadAllBytes(legacyFile);
+        }
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var checks = new List<string>();
         var sizes = new List<object>();
@@ -33,14 +67,14 @@ internal static partial class DesktopChecks
         bool complete = false;
         MainWindow? current = null;
         var desktop = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        AppBuilder.Configure(() => new App { Profile = profile, EntryPreview = true }).UsePlatformDetect().SetupWithLifetime(desktop);
+        AppBuilder.Configure(() => new App { Profile = profile, EntryPreview = preview }).UsePlatformDetect().SetupWithLifetime(desktop);
         Dispatcher.UIThread.Post(async () =>
         {
             try
             {
                 const string draft = "完成练习册第 18 页，写出推导过程。";
                 var appWindow = desktop.MainWindow as MainWindow ??
-                    throw new InvalidOperationException("App did not prepare the preview window.");
+                    throw new InvalidOperationException("App did not prepare the classroom window.");
                 var wide = await OpenPreview(1280, 720, appWindow);
                 await Invoke(SubjectButton(wide, "数学"));
                 var model = (BoardViewModel)wide.DataContext!;
@@ -48,14 +82,19 @@ internal static partial class DesktopChecks
                     Named<Border>(wide, "LiveSingleTarget").IsEffectivelyVisible && model.CanEditLiveDraft,
                     "The administrative class is shown on one row and is selected automatically", checks);
                 var editor = Named<TextBox>(wide, "LiveAssignmentEditor");
+                if (!preview)
+                    Require(editor.Text == legacyDraft &&
+                        model.AllCards.Single(card => card.SubjectId == "chinese").Body.EndsWith(legacyPublication, StringComparison.Ordinal) &&
+                        model.AllCards.Single(card => card.SubjectId == "physics").Body.EndsWith(legacyLostResponse, StringComparison.Ordinal),
+                        "The shared composer imports the legacy draft and keeps old publications including a verified lost response", checks);
                 editor.Text = draft;
                 await WaitForLayout();
                 Require(model.EditorText == draft && !model.CanPublishLive &&
                     !Named<Button>(wide, "LivePublish").IsEffectivelyEnabled,
-                    "Preview lets the user write an otherwise publishable assignment while school publication is disabled", checks);
-                await Snapshot(wide, output, "01-preview-1280x720.png");
+                    "An otherwise valid local assignment can be edited while school publication is disabled", checks);
+                await Snapshot(wide, output, $"01-{scenario}-1280x720.png");
                 await Invoke(Named<Button>(wide, "LiveCloseEditor"));
-                Require(!model.ShowLiveComposer, "The preview sheet can be collapsed in the same window", checks);
+                Require(!model.ShowLiveComposer, "The composer can be collapsed in the same window", checks);
                 wide.Close();
 
                 var narrow = await OpenPreview(840, 600);
@@ -63,22 +102,25 @@ internal static partial class DesktopChecks
                 if (model.ActiveSubject != "数学")
                     await Invoke(SubjectButton(narrow, "数学"));
                 Require(Named<TextBox>(narrow, "LiveAssignmentEditor").Text == draft,
-                    "A new window and view model restore the original draft from the preview profile", checks);
-                await Invoke(Named<Button>(narrow, "LiveCloseEditor"));
-                await Invoke(Named<Button>(narrow, "BoardNextDate"));
-                await Invoke(Named<Button>(narrow, "OpenEntry"));
-                if (model.ActiveSubject != "数学")
-                    await Invoke(SubjectButton(narrow, "数学"));
-                Require(string.IsNullOrEmpty(Named<TextBox>(narrow, "LiveAssignmentEditor").Text),
-                    "The next board date does not reuse the original math draft", checks);
+                    "A new window and view model restore the original draft from the local profile", checks);
+                if (preview)
+                {
+                    await Invoke(Named<Button>(narrow, "LiveCloseEditor"));
+                    await Invoke(Named<Button>(narrow, "BoardNextDate"));
+                    await Invoke(Named<Button>(narrow, "OpenEntry"));
+                    if (model.ActiveSubject != "数学")
+                        await Invoke(SubjectButton(narrow, "数学"));
+                    Require(string.IsNullOrEmpty(Named<TextBox>(narrow, "LiveAssignmentEditor").Text),
+                        "The next board date does not reuse the original math draft", checks);
 
-                await Invoke(Named<Button>(narrow, "LiveCloseEditor"));
-                await Invoke(Named<Button>(narrow, "BoardToday"));
-                await Invoke(Named<Button>(narrow, "OpenEntry"));
-                if (model.ActiveSubject != "数学")
-                    await Invoke(SubjectButton(narrow, "数学"));
-                Require(Named<TextBox>(narrow, "LiveAssignmentEditor").Text == draft,
-                    "Returning to the original board date restores its own draft", checks);
+                    await Invoke(Named<Button>(narrow, "LiveCloseEditor"));
+                    await Invoke(Named<Button>(narrow, "BoardToday"));
+                    await Invoke(Named<Button>(narrow, "OpenEntry"));
+                    if (model.ActiveSubject != "数学")
+                        await Invoke(SubjectButton(narrow, "数学"));
+                    Require(Named<TextBox>(narrow, "LiveAssignmentEditor").Text == draft,
+                        "Returning to the original board date restores its own draft", checks);
+                }
 
                 await Invoke(SubjectButton(narrow, "物理"));
                 var targets = model.LiveTargets.Select(row => row.Scope).ToArray();
@@ -87,7 +129,7 @@ internal static partial class DesktopChecks
                     targets.Any(target => target.Contains("B", StringComparison.Ordinal)) &&
                     model.LiveTargets.All(row => !row.IsSelected) && !model.CanEditLiveDraft,
                     "Physics A and B are both offered and no course group is chosen automatically", checks);
-                await Snapshot(narrow, output, "02-preview-840x600.png");
+                await Snapshot(narrow, output, $"02-{scenario}-840x600.png");
                 await Invoke(Target(narrow, targets.Single(target => target.Contains("B", StringComparison.Ordinal))));
                 Require(model.CanEditLiveDraft && model.LiveTargets.Single(row => row.IsSelected).Scope.Contains("B", StringComparison.Ordinal),
                     "Explicitly choosing a course group opens its own editable draft", checks);
@@ -97,7 +139,20 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => BodyPreviewVisible(form, heading, narrowEditor));
                 Require(!narrowEditor.IsFocused,
                     "Choosing a course group reveals the editor heading and writing area without moving focus into the text box", checks);
-                await Snapshot(narrow, output, "03-preview-840x600-group-b.png");
+                await Snapshot(narrow, output, $"03-{scenario}-840x600-group-b.png");
+                if (legacyFile is not null && legacyContents is not null)
+                {
+                    await Invoke(SubjectButton(narrow, "数学"));
+                    Named<TextBox>(narrow, "LiveAssignmentEditor").Text = "";
+                    await Invoke(Named<Button>(narrow, "LiveCloseEditor"));
+                    narrow.Close();
+
+                    var reopened = await OpenPreview(840, 600);
+                    await Invoke(SubjectButton(reopened, "数学"));
+                    Require(string.IsNullOrEmpty(Named<TextBox>(reopened, "LiveAssignmentEditor").Text) &&
+                        File.ReadAllBytes(legacyFile).SequenceEqual(legacyContents),
+                        "Clearing the migrated draft stays cleared after restart and leaves the legacy file unchanged", checks);
+                }
                 complete = true;
             }
             catch (Exception failure)
@@ -122,36 +177,40 @@ internal static partial class DesktopChecks
         {
             var window = existing ?? new MainWindow(BoardPresentation.Spread)
             {
-                DataContext = SchoolEntryPreview.CreateBoard(profile)
+                DataContext = preview ? SchoolEntryPreview.CreateBoard(profile) : new BoardViewModel(profile)
             };
             var model = (BoardViewModel)window.DataContext!;
             window.Width = width;
             window.Height = height;
-            window.ShowActivated = false;
-            window.ShowInTaskbar = false;
-            nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
-            int enabled = 1;
-            if (handle == 0 || DwmSetWindowAttribute(handle, DwmCloak, in enabled, sizeof(int)) < 0)
-                throw new InvalidOperationException("Could not hide the preview test window before showing it.");
+            nint handle = CloakBeforeShow(window);
             current = window;
             window.Show();
             await WaitForLayout();
             Require(window.TryGetPlatformHandle() is { Handle: not 0 } && window.ClientSize == new Size(width, height),
-                $"Native Windows preview window measures {width}×{height} DIP", checks);
+                $"Native Windows window measures {width}×{height} DIP", checks);
             Require(DwmGetWindowAttribute(handle, DwmCloaked, out uint cloak, sizeof(uint)) == 0 &&
                 (cloak & 1) != 0 && GetForegroundWindow() != handle,
                 $"The {width}×{height} test window stays hidden and does not activate", checks);
             sizes.Add(WindowSize(window));
-            Require(model.SyncLabel == "录入预览" && window.GetVisualDescendants().OfType<TextBlock>()
-                .Any(label => label.IsEffectivelyVisible && label.Text == "录入预览"),
-                $"The preview status is shown at {width}×{height}", checks);
-            Require(!model.OpenNoticeConnectionCommand.CanExecute(null) && !model.ConnectNoticesCommand.CanExecute(null),
-                $"The preview keeps school connection unavailable at {width}×{height}", checks);
+            if (preview)
+            {
+                Require(model.SyncLabel == "录入预览" && window.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(label => label.IsEffectivelyVisible && label.Text == "录入预览"),
+                    $"The preview status is shown at {width}×{height}", checks);
+                Require(!model.OpenNoticeConnectionCommand.CanExecute(null) && !model.ConnectNoticesCommand.CanExecute(null),
+                    $"The preview keeps school connection unavailable at {width}×{height}", checks);
+            }
+            else
+            {
+                Require(!model.NoticeConnectionActive && model.AllCards.Count == 6 &&
+                    model.OpenNoticeConnectionCommand.CanExecute(null) && model.ConnectNoticesCommand.CanExecute(null),
+                    $"The unbound classroom keeps the sample board and allows school connection at {width}×{height}", checks);
+            }
             await Invoke(Named<Button>(window, "OpenEntry"));
             var surface = Named<Border>(window, "LiveEntrySurface");
             Require(model.ShowLiveComposer && surface.IsEffectivelyVisible &&
-                !Named<Border>(window, "EntrySurface").IsEffectivelyVisible,
-                $"The entry button opens the new same-window composer and the old editor stays hidden at {width}×{height}", checks);
+                window.FindControl<Border>("EntrySurface") is null,
+                $"The entry button opens the new same-window composer with the legacy editor removed at {width}×{height}", checks);
             Require(surface.TranslatePoint(default, window) is { X: >= 0, Y: >= 0 } &&
                 surface.TranslatePoint(new Point(surface.Bounds.Width, surface.Bounds.Height), window) is { } bottom &&
                 bottom.X <= width + 1 && bottom.Y <= height + 1,

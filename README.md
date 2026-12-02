@@ -20,13 +20,13 @@ dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --profile
 dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --board-layout ledger --profile .artifacts/preview-ledger
 ```
 
-试用一次四科快录。在物理行核对去向为走班 A 组，然后核对并提交。模拟服务保存数据后故意丢失物理一科的响应，班笺显示「待核实」。关闭并重开后，从「查看提交结果」按同一个编号核对。核对只查本地模拟服务的原记录。
+首次启动点「录入作业」即可打开与学校共用的快速录入表单。样例板上，数学自动选中行政班，物理需选择走班 A 组或 B 组。样例只保存本机草稿。旧演示的草稿会在首次打开新版样例工作区时导入，原文件仍可留作备查。连接学校后，同一表单使用学校的去向和草稿。
 
 ## Visual Studio 2026 调试
 
 安装 Visual Studio 的「.NET 桌面开发」工作负载和仓库所需的 .NET 10 SDK。以普通用户打开 `Banjian.sln`，在 Debug 配置下，从工具栏启动下拉菜单选择「班笺 · 本机调试」，按 F5 启动班笺。标题栏显示「录入预览」。点底栏「录入作业」即可打开学校录入使用的新版表单。数学只有一个行政班去向，物理要手动选走班 A 组或 B 组。调试入口可在 `src/Banjian.App/Program.cs` 的 `Main` 设断点。如果下拉菜单没有共享配置，在 Visual Studio 的选项里启用多项目启动配置。
 
-预览完全离线，发布按钮禁用。草稿目录固定为构建输出下的 `vs-profile/entry-preview`，以便与学校联调资料分开。要测试学校连接和发布，选「班笺 · 学校联调」，继续使用 `vs-profile/spread`。要看此前的行列版式，选「班笺 · Ledger 调试」，使用 `vs-profile/ledger`。F5 和 Ctrl+F5 使用所选配置的同一份资料，Debug 和 Release 的输出目录各自保存资料。
+预览完全离线，发布按钮禁用。草稿目录固定为构建输出下的 `vs-profile/entry-preview`，以便与学校联调资料分开。要测试学校连接和发布，选「班笺 · 学校联调」，继续使用 `vs-profile/spread`。未绑定时也可以用新版表单试录。要看此前的行列版式，选「班笺 · Ledger 调试」，使用 `vs-profile/ledger`。F5 和 Ctrl+F5 使用所选配置的同一份资料，Debug 和 Release 的输出目录各自保存资料。
 
 命令行的 `dotnet run` 默认也会选第一个启动配置。运行上面的正式资料或自选资料命令时保留 `--no-launch-profile`。
 
@@ -48,7 +48,7 @@ KV 支持按原编号读取回执时，已绑定大屏可以在底栏打开「�
 
 - [深色主题](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/plugins/vuetify.js) 的炭绿底、卡面、前景和琥珀强调色。
 - [大屏设置](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenDisplaySettings.js) 按可读卡片宽度计算自动列数。班笺用 Avalonia DIPs 和实际字形度量选择排布，内容多时保留全文入口。
-- [大屏草稿](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenHomeworkDraft.js) 按原屏和原对象隔离，读坏文件时保留原文件。班笺的四科新增原型按学校、学期、屏和板面日期隔离，并在每份草稿中保存目标空间。
+- [大屏草稿](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenHomeworkDraft.js) 按原屏和原对象隔离，读坏文件时保留原文件。班笺按学校、学期、屏和板面日期隔离草稿，并在每份草稿中保存目标空间。
 - [大屏发布队列](https://github.com/tempChanghong/NPClassworks/blob/fd083de0362e7105e41d7b14f1049e21b1b127b8/src/utils/screenPublicationQueue.js) 的原请求编号、可恢复待核实状态。班笺在发送前先写原编号并按科核对回包。
 
 ## 验收
@@ -57,6 +57,7 @@ KV 支持按原编号读取回执时，已绑定大屏可以在底栏打开「�
 dotnet run --project tests/Banjian.Checks -c Release
 dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks-spread spread
 dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks-ledger ledger
+dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks-local --entry-local
 ```
 
 ### 百叶流离线回放
@@ -71,7 +72,7 @@ dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/leaf-f
 
 可以用 `--leaf-modes` 替换回放命令末尾的 `--leaf-flow`，对比「一页模式」与「适应模式」。一页模式先尝试完整排版，最低用 18 DIP 正文。容量不足时优先保留科目和截止信息，提供全文入口。连这些信息也放不下时，页码明确标出「一页放不下」。18 DIP 是离线试验值，教室可读性需要实机验收。
 
-Windows 检查会打开短时的专属原型窗体，以隔离配置运行，用真实的 Avalonia 按钮自动化入口并渲染窗口图。检查包含 1280×720 DIP 六科样例全文同屏、超长作业同窗详情、四科草稿、重开、原回执和三键。软键盘遮挡测试为模拟输入区，物理触摸和真实中文软键盘应在学校设备上补验。
+Windows 检查会打开短时的专属原型窗体，以隔离配置运行，用真实的 Avalonia 按钮自动化入口并渲染窗口图。检查包含 1280×720 DIP 六科样例全文同屏、超长作业同窗详情、草稿重开、旧本地记录导入和窗口三键。模拟丢回包和按原编号核对由核心检查与隔离 KV 联验覆盖。软键盘遮挡测试为模拟输入区，物理触摸和真实中文软键盘应在学校设备上补验。
 
 作业与通知联验使用独立的回环 PostgreSQL 库 `npclassworks_test_banjian_*`，先用 KV 应用其数据库迁移。为专用输出目录准备仅用于本次验证的 `key.pem` 和 `cert.pem`，证书需要包含 `IP:127.0.0.1`。将新库的连接串和本轮独立 JWT 密钥传给下列 fixture。Windows 测试只信任 fixture 文件所指定的回环证书。
 

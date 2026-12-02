@@ -51,8 +51,9 @@ internal sealed partial class BoardViewModel
     private readonly DispatcherTimer _saveNoticeTimer = new() { Interval = TimeSpan.FromSeconds(6) };
     private string _liveSaveNotice = "";
 
-    public bool ShowLiveEntry => _schoolNotices || _entryPreview;
-    public bool ShowEntryAction => ShowDemoEntry || _liveWorkspace is not null && _noticeScreen is not null &&
+    private SavedNoticeScreen? EntryScreen => _schoolNotices ? _noticeScreen :
+        _entryPreview ? SchoolEntryPreview.Screen : SchoolEntryPreview.LocalScreen;
+    public bool ShowEntryAction => _liveWorkspace is not null && _liveScreen is not null && _liveScreen == EntryScreen &&
         (_liveContext is { Choices.Length: > 0 } || _liveWorkspace.HasUnresolved);
     public int LiveSubjectColumns => LiveGridColumns(LiveSubjects.Count, 120);
     public int LiveTargetColumns => LiveGridColumns(LiveTargets.Count, 190);
@@ -65,7 +66,7 @@ internal sealed partial class BoardViewModel
     public bool HasLiveJob => _liveJob is not null;
     private bool LiveEditLocked => HasLiveJob && _liveWorkspace == _liveJobWorkspace && _liveLookup is null;
     public bool CanEditLiveDraft => Editing && !LiveEditLocked && _liveSelected?.LiveChoice is { } choice &&
-        _noticeScreen == _liveScreen && _noticeScreen is not null && _liveWorkspace is { } workspace &&
+        _liveScreen is not null && _liveScreen == EntryScreen && _liveWorkspace is { } workspace &&
         !workspace.Results.Any(item => item.Choice.SubjectId == choice.SubjectId &&
             item.Choice.TargetId == choice.TargetId && item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
     internal (SchoolEntryScope Scope, string SubjectId, string TargetId)? EditableLiveSelection =>
@@ -74,7 +75,6 @@ internal sealed partial class BoardViewModel
     private bool HasSelectedLiveDraft => _liveSelected?.LiveChoice is { } choice && DraftFor(choice) is { HasInput: true };
     internal bool CanResumeLiveDraft => _lastClosedLiveDraft is { } last &&
         EditableLiveSelection == last && HasSelectedLiveDraft;
-    public string LiveTargetLabel => _liveSelected is null ? "未选发布班级" : _liveSelected.Name;
     public bool HasLiveEditorText => !string.IsNullOrEmpty(EditorText);
     public bool HasLiveOptionalText => !string.IsNullOrEmpty(OptionalText);
     public string LiveBodyCaption => HasLiveOptionalText ? "必做内容" : "作业内容";
@@ -84,7 +84,7 @@ internal sealed partial class BoardViewModel
     public string LiveFooterDestination => ShowLiveRecovery && _liveSelected?.LiveChoice == LiveRecovery?.LiveOperation?.Choice
         ? LiveEntryDateText : LiveSaveDestination;
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
-    public bool CanPublishLive => !_entryPreview && !HasLiveJob && CanEditLiveDraft && _liveWorkspace is { HasUnresolved: false } &&
+    public bool CanPublishLive => _schoolNotices && !HasLiveJob && CanEditLiveDraft && _liveWorkspace is { HasUnresolved: false } &&
         _liveSelected?.LiveChoice is { } choice && DraftFor(choice) is { IsValid: true };
     public IReadOnlyList<LiveEntrySubject> LiveSubjects { get; private set; } = [];
     public IReadOnlyList<EntryRow> LiveTargets { get; private set; } = [];
@@ -99,7 +99,7 @@ internal sealed partial class BoardViewModel
     public string LiveStatus => HasFeedback ? Feedback :
         HasLiveJob ? "正在发布…" :
         HasLiveValidationText ? LiveValidationText :
-        _entryPreview ? "预览 · 草稿保存在本机" :
+        !_schoolNotices ? "草稿保存在本机" :
         _liveReachable && !HasNoticeStatus ? "大屏保存后会同步到作业板" : "离线可继续编辑";
     public string LiveFooterStatus => LiveStatus;
     public bool ShowLiveFooterStatus => !ShowLiveRecovery && !ShowLiveBringDateLink;
@@ -188,7 +188,7 @@ internal sealed partial class BoardViewModel
         VerifyLiveCommand = Command(value =>
         {
             if (((EntryRow)value!).LiveOperation is { } original) _ = VerifyLiveAsync(original);
-        }, value => Editing && !HasLiveJob && value is EntryRow { LiveOperation: { State: SchoolEntryState.Pending } operation } &&
+        }, value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { State: SchoolEntryState.Pending } operation } &&
             operation.RequestId == LiveRecovery?.LiveOperation?.RequestId);
         RetryLiveCommand = Command(value =>
         {
@@ -203,7 +203,7 @@ internal sealed partial class BoardViewModel
             _confirmRetry = null;
             _ = PublishLiveAsync(((EntryRow)value!).LiveOperation!.Choice, requestId);
         },
-            value => Editing && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
+            value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
                 operation.RequestId == LiveRecovery?.LiveOperation?.RequestId &&
                 (operation.State == SchoolEntryState.Unsent ||
                  operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId));
@@ -212,13 +212,15 @@ internal sealed partial class BoardViewModel
 
     private void SyncLiveBinding()
     {
-        if (_liveScreen == _noticeScreen) return;
+        var screen = EntryScreen;
+        if (_liveScreen == screen) return;
         if (_liveWorkspace is not null && !FlushDrafts()) return;
         StopLiveRequests();
         _lastClosedLiveDraft = null;
         SetLiveSaveNotice("");
-        if (ShowLiveEntry && EntryOpen) ChangeSection(Section.Board);
-        _liveScreen = _noticeScreen;
+        if (EntryOpen) ChangeSection(Section.Board);
+        _liveScreen = screen;
+        _liveSubjectId = null;
         _liveReachable = false;
         _liveNextContextRead = default;
         _liveContextRateLimited = false;
@@ -226,10 +228,10 @@ internal sealed partial class BoardViewModel
         SetFeedback("");
         _liveWorkspace = null;
         RebuildLiveChoices();
-        if (_entryPreview)
-            ApplyLiveContext(SchoolEntryPreview.Screen, SchoolEntryPreview.Context);
-        else if (_liveScreen is { Session: { } session } saved)
-            RunLocal(() => ApplyLiveContext(saved, SchoolEntryContextCache.Load(_entryProfile, saved.Origin, session)),
+        if (!_schoolNotices && screen is not null)
+            ApplyLiveContext(screen, SchoolEntryPreview.Context);
+        else if (screen is { Session: { } session })
+            RunLocal(() => ApplyLiveContext(screen, SchoolEntryContextCache.Load(_entryProfile, screen.Origin, session)),
                 clearFeedback: false);
         UpdateLiveEntry();
     }
@@ -249,7 +251,7 @@ internal sealed partial class BoardViewModel
 
     private async Task RefreshLiveContextAsync(bool force = false)
     {
-        if (_entryPreview) return;
+        if (!_schoolNotices) return;
         SyncLiveBinding();
         if (_liveRead is not null || _liveJob is not null || _liveScreen is not { Session: { } session } saved ||
             saved != _noticeScreen || (DateTimeOffset.UtcNow < _liveNextContextRead && (!force || _liveContextRateLimited))) return;
@@ -288,14 +290,14 @@ internal sealed partial class BoardViewModel
 
     private void ApplyLiveContext(SavedNoticeScreen saved, SchoolEntryContext? context)
     {
-        if (saved != _noticeScreen) return;
+        if (saved != EntryScreen) return;
         if (_liveWorkspace is not null && !FlushDrafts()) return;
         var previous = _liveContext;
         _liveContext = context;
         UpdateLiveDate();
         if (_liveWorkspace is not null && (previous is null || context is null || !previous.Choices.SequenceEqual(context.Choices)))
             RebuildLiveChoices();
-        if (context is null && EntryOpen && ShowLiveEntry)
+        if (context is null && EntryOpen)
             ChangeSection(Section.Board);
     }
 
@@ -316,8 +318,10 @@ internal sealed partial class BoardViewModel
             {
                 _liveSelected = null;
                 _liveWorkspace = null;
+                var initialDrafts = _liveScreen == SchoolEntryPreview.LocalScreen && date == TrialBoard.Scope.Date
+                    ? _legacyDemo.Drafts : null;
                 RunLocal(() => _liveWorkspace = _liveJobWorkspace?.Scope == scope
-                    ? _liveJobWorkspace : new SchoolEntryWorkspace(_entryProfile, scope), clearFeedback: false);
+                    ? _liveJobWorkspace : new SchoolEntryWorkspace(_entryProfile, scope, initialDrafts), clearFeedback: false);
                 _checkedMissing = null;
                 _confirmRetry = null;
                 _liveRecoveryDetail = null;
@@ -412,7 +416,6 @@ internal sealed partial class BoardViewModel
 
     private void UpdateLiveEntry()
     {
-        if (!ShowLiveEntry) { Changed(nameof(ShowEntryAction)); return; }
         foreach (var row in LiveChoices)
             row.UpdateLive(DraftFor(row.LiveChoice!), row == _liveSelected);
         foreach (var subject in LiveSubjects)
@@ -422,12 +425,12 @@ internal sealed partial class BoardViewModel
         LiveRecovery = FindLiveRecovery();
         foreach (string property in new[] { nameof(EditorText), nameof(OptionalText), nameof(BringText),
             nameof(HasBringText), nameof(BringDateText), nameof(BringDateValue), nameof(CanEditLiveDraft), nameof(CanPublishLive),
-            nameof(LiveTargetLabel), nameof(LiveEntryDateText), nameof(LiveSaveDestination), nameof(LiveFooterDestination), nameof(CanChooseLiveBringDate),
+            nameof(LiveEntryDateText), nameof(LiveSaveDestination), nameof(LiveFooterDestination), nameof(CanChooseLiveBringDate),
             nameof(LiveNeedsBringDate), nameof(ShowLiveBringDateLink),
             nameof(HasLiveEditorText), nameof(HasLiveOptionalText), nameof(LiveBodyCaption), nameof(LivePublishLabel),
             nameof(LiveFooterStatus), nameof(ShowLiveFooterStatus), nameof(HasLiveJob),
             nameof(LiveRecovery), nameof(ShowLiveRecovery), nameof(LiveRecoveryDetail),
-            nameof(ShowEntryAction), nameof(ShowLiveEntry), nameof(ScopeLabel), nameof(ActiveSubject), nameof(LiveValidationText), nameof(HasLiveValidationText) })
+            nameof(ShowEntryAction), nameof(SyncLabel), nameof(ActiveSubject), nameof(LiveValidationText), nameof(HasLiveValidationText) })
             Changed(property);
         RaiseCommandStates();
     }
@@ -443,7 +446,7 @@ internal sealed partial class BoardViewModel
 
     private async Task PublishLiveAsync(SchoolEntryChoice choice, Guid? retry = null)
     {
-        if (_entryPreview || HasLiveJob || _liveScreen is not { Session: { } session } saved || saved != _noticeScreen ||
+        if (!_schoolNotices || HasLiveJob || _liveScreen is not { Session: { } session } saved || saved != _noticeScreen ||
             _liveWorkspace is not { } workspace || _liveContext is not { } original) return;
         using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         _liveJob = operation;

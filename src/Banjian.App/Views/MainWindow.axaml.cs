@@ -44,7 +44,6 @@ internal sealed partial class MainWindow : Window
         {
             _inputPane = InputPane;
             if (_inputPane is not null) _inputPane.StateChanged += InputPaneChanged;
-            Model.EditFocusRequested += FocusEditor;
             Model.LiveSelectionChangedByUser += LiveComposer.QueueBodyReveal;
             Model.PropertyChanged += RestoreEntryFocus;
             Model.PropertyChanged += OnBoardOverlayChanged;
@@ -69,7 +68,6 @@ internal sealed partial class MainWindow : Window
             LiveComposer.CancelBodyReveal();
             if (DataContext is BoardViewModel model)
             {
-                model.EditFocusRequested -= FocusEditor;
                 model.LiveSelectionChangedByUser -= LiveComposer.QueueBodyReveal;
                 model.PropertyChanged -= RestoreEntryFocus;
                 model.PropertyChanged -= OnBoardOverlayChanged;
@@ -231,11 +229,6 @@ internal sealed partial class MainWindow : Window
         FocusBoardOverlay();
         args.Handled = true;
     }
-
-    private void FocusEditor() => Dispatcher.UIThread.Post(() =>
-    {
-        if (Model.Editing && Model.ShowDemoEntry) AssignmentEditor.Focus();
-    }, DispatcherPriority.Loaded);
 
     private void CloseLiveComposerFromScrim(object? sender, PointerReleasedEventArgs args)
     {

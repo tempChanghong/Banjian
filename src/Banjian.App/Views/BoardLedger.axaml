@@ -174,7 +174,7 @@
     <Grid>
     <views:BoardSpread IsVisible="{Binding ShowSchoolNoticeBoard}" />
     <ScrollViewer VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding ShowDemoEntry}">
+                  HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding ShowLocalBoard}">
         <Grid RowDefinitions="Auto,Auto,*"
               RowSpacing="16"
               Margin="28,16,28,24">
@@ -230,7 +230,7 @@
                             Content="{Binding FullScreenLabel}" />
                     <Button x:Name="OpenEntry"
                             Classes="LedgerActionPrimary"
-                            AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowDemoEntry}"
+                            AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowEntryAction}"
                             Command="{Binding OpenEntryCommand}"
                             Content="{Binding EntryActionLabel}" />
                 </StackPanel>
@@ -238,7 +238,7 @@
 
             <views:NoticeStrip Grid.Row="1" />
 
-      <Grid Grid.Row="2" IsVisible="{Binding ShowDemoEntry}">
+      <Grid Grid.Row="2" IsVisible="{Binding ShowLocalBoard}">
                 <Grid IsVisible="{Binding !IsSingleColumn}"
                       ColumnDefinitions="*,1,*"
                       ColumnSpacing="24">

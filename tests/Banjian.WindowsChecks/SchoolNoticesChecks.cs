@@ -184,13 +184,13 @@ internal static partial class DesktopChecks
                 await Control("revoke");
                 await Invoke(Named<Button>(window, "RefreshNotices"));
                 await WaitForNotice(() => !model.NoticeConnectionActive && model.Notices.Count == 0);
-                Require(model.SelectedNotice is null && model.AllCards.Count == 0 && new SchoolNoticeProfile(profile).Load()?.Session is null,
-                    "Revocation clears live notice and stored credential without presenting demo data", checks);
+                Require(model.SelectedNotice is null && model.AllCards.Count == 0 && !model.ShowEntryAction && new SchoolNoticeProfile(profile).Load()?.Session is null,
+                    "Revocation clears live content and stored credential without opening local entry", checks);
                 window.Close();
                 live = await Open(profile, 840, 600, BoardPresentation.Ledger, notices);
                 window = live.Window;
                 Require(!live.Model.NoticeConnectionActive && live.Model.Notices.Count == 0 && live.Model.AllCards.Count == 0 &&
-                    live.Model.NoticeStatus.Contains("重新连接", StringComparison.Ordinal),
+                    !live.Model.ShowEntryAction && live.Model.NoticeStatus.Contains("重新连接", StringComparison.Ordinal),
                     "Reopening a revoked classroom screen requests reconnection without falling back to demo homework", checks);
             }
             catch (Exception failure)

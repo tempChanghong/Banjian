@@ -41,7 +41,7 @@ internal sealed partial class BoardViewModel
     public bool NoticeConnectionOpen => _noticeConnectionOpen;
     public bool NoticeListOpen => !_noticeConnectionOpen;
     public bool NoticeConnectionActive => !_entryPreview && _noticeScreen is not null;
-    public bool ShowDemoEntry => !ShowLiveEntry;
+    public bool ShowLocalBoard => !_schoolNotices;
     public bool ShowSchoolNoticeBoard => _schoolNotices;
     public string NoticeServer { get; set; } = "";
     public string NoticeSchoolCode { get; set; } = "";
@@ -59,7 +59,7 @@ internal sealed partial class BoardViewModel
 
     internal void SetLayoutReplayNotices(IReadOnlyList<SchoolNotice> notices)
     {
-        if (!ShowDemoEntry) throw new InvalidOperationException("A layout replay requires the offline sample board.");
+        if (!ShowLocalBoard) throw new InvalidOperationException("A layout replay requires the offline sample board.");
         Notices = notices;
         foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights), nameof(HasNotice) })
             Changed(property);
@@ -110,11 +110,7 @@ internal sealed partial class BoardViewModel
             if (CanRefreshNotices() && DateTimeOffset.UtcNow >= _noticeNextRead) _ = ReadNoticesAsync();
             else if (_noticeRateLimited && DateTimeOffset.UtcNow >= _noticeNextRead) RaiseCommandStates();
         };
-        if (_entryPreview)
-        {
-            _noticeScreen = SchoolEntryPreview.Screen;
-            return;
-        }
+        if (_entryPreview) return;
 
         try
         {
@@ -171,7 +167,7 @@ internal sealed partial class BoardViewModel
             SetConnectionFeedback("请填写 HTTPS 后端地址、学校代码、大屏账号和 PIN。");
             return;
         }
-        if (EntryOpen && !FlushDrafts())
+        if (!FlushDrafts())
         {
             SetConnectionFeedback("本机草稿未能保存，请稍后再连接。");
             return;
@@ -184,6 +180,11 @@ internal sealed partial class BoardViewModel
             string identity = _noticeProfile.Fingerprint(site, school, account);
             SchoolScreenSession authenticated = await _noticeClient.LoginAsync(site, school, account, pin, identity, request.Token);
             if (_noticeRequest != request) return;
+            if (!FlushDrafts())
+            {
+                SetConnectionFeedback("本机草稿未能保存，请稍后再连接。");
+                return;
+            }
             var saved = new SavedNoticeScreen(site.AbsoluteUri, school, account, authenticated);
             try { _noticeProfile.Save(saved); }
             catch (Exception error) when (IsNoticeStorageError(error))
@@ -326,7 +327,7 @@ internal sealed partial class BoardViewModel
         SyncLiveBinding();
         UpdateBoard();
         foreach (string property in new[] { nameof(ClassName), nameof(BoardDateText), nameof(BoardDateDay), nameof(BoardDateCaption), nameof(SyncLabel),
-            nameof(ShowDemoEntry), nameof(ShowLiveEntry), nameof(ShowEntryAction), nameof(EntryRows), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
+            nameof(ShowLocalBoard), nameof(ShowEntryAction), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
             nameof(BoardDateIsToday),
             nameof(BoardEmptyText), nameof(NoticeConnectionActive), nameof(NoticeHeading),
             nameof(ShowBoardCorrection), nameof(ShowDemoBoardNotice), nameof(BoardNoticeColumn), nameof(BoardNoticeColumnSpan) }) Changed(property);
@@ -360,6 +361,11 @@ internal sealed partial class BoardViewModel
 
     private void DisconnectNotices()
     {
+        if (!FlushDrafts())
+        {
+            SetConnectionFeedback("本机草稿未能保存，请稍后再断开。");
+            return;
+        }
         try { _noticeProfile.Forget(); }
         catch (Exception error) when (IsNoticeStorageError(error))
         {
