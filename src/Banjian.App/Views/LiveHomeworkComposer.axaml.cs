@@ -13,6 +13,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     private sealed record QuickWord(string Label, string Text, string AutomationId = "");
     private sealed record QuickGroup(string Name, QuickWord[] Words);
     private long _bodyRevealRequest;
+    private int _openFocusVersion;
     private TextPresenter? _quickInputPreedit;
     private bool _syncCarryCalendar;
 
@@ -44,13 +45,21 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         CancelBodyReveal();
         ClearQuickInputHint();
         FormScroll.ScrollToHome();
+        int version = ++_openFocusVersion;
         Dispatcher.UIThread.Post(() =>
         {
-            if (!IsEffectivelyVisible || IsKeyboardFocusWithin) return;
+            if (version != _openFocusVersion || !IsEffectivelyVisible || IsKeyboardFocusWithin) return;
             if (!ComposerHeading.Focus()) FormScroll.Focus();
         }, DispatcherPriority.Loaded);
         if (DataContext is BoardViewModel { CanResumeLiveDraft: true })
             QueueBodyReveal();
+    }
+
+    internal void Close()
+    {
+        _openFocusVersion++;
+        CancelBodyReveal();
+        BringCalendarButton.Flyout?.Hide();
     }
 
     internal void CancelBodyReveal() => _bodyRevealRequest++;

@@ -82,6 +82,7 @@ internal sealed partial class BoardViewModel : ViewState
     private static readonly int[] LedgerColumns = [0, 0, 1, 1, 0, 1];
 
     public event Action? FullScreenRequested;
+    internal event Action? LiveEntryClosingByUser;
 
     public string ClassName => _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
     public string BoardDateText => FormatBoardDate(_boardDate);
@@ -225,6 +226,7 @@ internal sealed partial class BoardViewModel : ViewState
         if (!FlushDrafts()) return;
         _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
+        LiveEntryClosingByUser?.Invoke();
         ChangeSection(Section.Board);
         UpdateLiveDate();
     }

@@ -36,6 +36,8 @@ internal sealed partial class MainWindow : Window
     internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
+        _quickEntryMotion = new QuickEntryMotion(QuickEntryScrim);
+        SettleQuickEntryMotion(false);
         BoardSurface.Content =
             presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
@@ -45,7 +47,8 @@ internal sealed partial class MainWindow : Window
             _inputPane = InputPane;
             if (_inputPane is not null) _inputPane.StateChanged += InputPaneChanged;
             Model.LiveSelectionChangedByUser += LiveComposer.QueueBodyReveal;
-            Model.PropertyChanged += RestoreEntryFocus;
+            Model.PropertyChanged += OnEntryChanged;
+            Model.LiveEntryClosingByUser += CaptureQuickEntryExit;
             Model.PropertyChanged += OnBoardOverlayChanged;
             Model.FullScreenRequested += ToggleFullScreen;
             ResizeContent();
@@ -54,6 +57,7 @@ internal sealed partial class MainWindow : Window
             Model.StartNotices();
         };
         SizeChanged += (_, _) => ResizeContent();
+        ScalingChanged += (_, _) => FinishMotionBeforeLayout();
         PropertyChanged += (_, args) =>
         {
             if (args.Property == WindowStateProperty) RefreshWindowButtons();
@@ -65,11 +69,14 @@ internal sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
-            LiveComposer.CancelBodyReveal();
+            _entryFocusVersion++;
+            LiveComposer.Close();
+            SettleQuickEntryMotion(false);
             if (DataContext is BoardViewModel model)
             {
                 model.LiveSelectionChangedByUser -= LiveComposer.QueueBodyReveal;
-                model.PropertyChanged -= RestoreEntryFocus;
+                model.PropertyChanged -= OnEntryChanged;
+                model.LiveEntryClosingByUser -= CaptureQuickEntryExit;
                 model.PropertyChanged -= OnBoardOverlayChanged;
                 model.FullScreenRequested -= ToggleFullScreen;
                 model.StopNotices();
@@ -93,6 +100,7 @@ internal sealed partial class MainWindow : Window
     private void ResizeContent(InputPaneStateEventArgs? change = null)
     {
         if (DataContext is not BoardViewModel model) return;
+        FinishMotionBeforeLayout();
         bool open = (change?.NewState ?? _inputPane?.State) == InputPaneState.Open;
         Rect area = change?.EndRect ?? _inputPane?.OccludedRect ?? default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
@@ -100,21 +108,10 @@ internal sealed partial class MainWindow : Window
         model.Resize(ClientSize.Width, ClientSize.Height, open, coveredHeight);
     }
 
-    private void RestoreEntryFocus(object? sender, PropertyChangedEventArgs args)
+    private void FinishMotionBeforeLayout()
     {
-        if (args.PropertyName != nameof(BoardViewModel.EntryOpen)) return;
-        if (Model.EntryOpen)
-        {
-            if (Model.ShowLiveComposer) LiveComposer.Open();
-            return;
-        }
-        LiveComposer.CancelBodyReveal();
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!Model.EntryOpen && !Model.NoticeCenterOpen && IsVisible)
-                this.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
-                    button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
-        }, DispatcherPriority.Loaded);
+        if (IsQuickEntryAnimating && DataContext is BoardViewModel model)
+            SettleQuickEntryMotion(model.ShowLiveComposer);
     }
 
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
@@ -258,6 +255,7 @@ internal sealed partial class MainWindow : Window
 
     private void RefreshWindowButtons()
     {
+        FinishMotionBeforeLayout();
         bool expanded = WindowState is WindowState.Maximized or WindowState.FullScreen;
         this.FindControl<Path>("MaximizeIcon")!.Data = Geometry.Parse(expanded
             ? "M3.5,1.1 H10.1 V7.6 M1,3.4 H7.6 V10 H1 Z"

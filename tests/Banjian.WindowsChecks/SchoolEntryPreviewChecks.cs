@@ -211,6 +211,7 @@ internal static partial class DesktopChecks
             Require(model.ShowLiveComposer && surface.IsEffectivelyVisible &&
                 window.FindControl<Border>("EntrySurface") is null,
                 $"The entry button opens the new same-window composer with the legacy editor removed at {width}×{height}", checks);
+            await WaitForNotice(() => !window.IsQuickEntryAnimating);
             Require(surface.TranslatePoint(default, window) is { X: >= 0, Y: >= 0 } &&
                 surface.TranslatePoint(new Point(surface.Bounds.Width, surface.Bounds.Height), window) is { } bottom &&
                 bottom.X <= width + 1 && bottom.Y <= height + 1,
