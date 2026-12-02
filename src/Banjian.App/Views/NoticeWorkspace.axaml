@@ -1,61 +1,85 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:system="using:System"
+             xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.NoticeWorkspace" x:CompileBindings="False">
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="NoticeInk" Color="#A9D1EE"/>
+    <system:Double x:Key="TextControlPlaceholderOpacity">1</system:Double>
+  </UserControl.Resources>
   <UserControl.Styles>
-    <Style Selector="Button.notice-button">
-      <Setter Property="MinHeight" Value="44" />
-      <Setter Property="Padding" Value="12,8" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="Background" Value="#223448" />
-      <Setter Property="Foreground" Value="#DAEAF8" />
+    <Style Selector="Button.classroom-action.notice-row">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="MinHeight" Value="54"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="Background" Value="{DynamicResource ClassroomFieldSurface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
     </Style>
-    <Style Selector="Button.notice-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#2B445E" />
-      <Setter Property="Foreground" Value="#E7F0F9" />
+    <Style Selector="Button.classroom-action.notice-row.current-notice">
+      <Setter Property="Background" Value="#302D28"/>
+      <Setter Property="BorderBrush" Value="#7DA2B9"/>
+      <Setter Property="AutomationProperties.ItemStatus" Value="当前通知"/>
     </Style>
-    <Style Selector="Button.notice-item">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="MinHeight" Value="54" />
-      <Setter Property="Padding" Value="10,7" />
-      <Setter Property="Background" Value="#19222D" />
-      <Setter Property="Foreground" Value="#E1EBF5" />
+    <Style Selector="Button.classroom-action.notice-row.current-notice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3A352C"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource NoticeInk}"/>
+    </Style>
+    <Style Selector="Button.classroom-action.notice-row.current-notice:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#423A30"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource NoticeInk}"/>
+    </Style>
+    <Style Selector="Button.classroom-action.notice-disconnect">
+      <Setter Property="Foreground" Value="#E7AA94"/>
     </Style>
   </UserControl.Styles>
 
-  <Grid Background="#890E1114" RowDefinitions="*" Margin="0">
-    <Border Background="#171E27" BorderBrush="#3A536A" BorderThickness="1"
+  <Grid Background="#89110E0B" RowDefinitions="*" Margin="0">
+    <Border Background="{DynamicResource ClassroomControlSurface}"
+            BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1" CornerRadius="14"
             MaxWidth="1000" MaxHeight="700" Margin="24" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
       <Grid RowDefinitions="Auto,*,Auto" Margin="18">
         <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
           <StackPanel VerticalAlignment="Center" Spacing="4">
-            <TextBlock Text="通知中心" FontSize="24" FontWeight="SemiBold" Foreground="#ECF3FB" />
-            <TextBlock Text="{Binding NoticeHeading}" Foreground="#A9CAE8" FontSize="14" />
+            <TextBlock Text="通知中心" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ClassroomControlText}" />
+            <TextBlock Text="{Binding NoticeHeading}" Foreground="{DynamicResource NoticeInk}" FontSize="14" />
           </StackPanel>
-          <Button x:Name="ReturnToBoard" Grid.Column="1" Content="返回板面" Classes="notice-button" VerticalAlignment="Center" TabIndex="10"
+          <Button x:Name="ReturnToBoard" Grid.Column="1" Content="返回板面" Classes="classroom-action quiet" VerticalAlignment="Center" TabIndex="10"
                   AutomationProperties.AutomationId="CloseNotices" Command="{Binding CloseNoticesCommand}" />
         </Grid>
 
         <Grid Grid.Row="1" IsVisible="{Binding NoticeListOpen}" ColumnDefinitions="0.9*,1.4*" ColumnSpacing="14">
           <Grid RowDefinitions="Auto,*">
             <TextBlock Text="{Binding NoticeStatus}" IsVisible="{Binding HasNoticeStatus}" TextWrapping="Wrap"
-                       Foreground="#AFC9E0" Margin="0,0,0,8" />
+                       Foreground="{DynamicResource NoticeInk}" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8" />
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="5">
                 <TextBlock Text="{Binding NoticeEmptyText}" IsVisible="{Binding ShowNoticeEmpty}" TextWrapping="Wrap"
-                           Foreground="#A9BACB" />
+                           Foreground="{DynamicResource ClassroomControlMuted}" />
                 <ItemsControl ItemsSource="{Binding Notices}" AutomationProperties.AutomationId="NoticeList">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate><StackPanel Spacing="3" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Button Classes="notice-item" Command="{Binding $parent[UserControl].DataContext.SelectNoticeCommand}"
+                      <Button Classes="classroom-action notice-row" Classes.current-notice="{Binding $self.Tag}"
+                              Command="{Binding $parent[UserControl].DataContext.SelectNoticeCommand}"
                               CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayTitle}">
-                        <StackPanel Spacing="2">
-                          <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" MaxLines="1" FontWeight="SemiBold" />
-                          <TextBlock Text="{Binding Metadata}" Foreground="#A1C3E3" TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="12" />
-                        </StackPanel>
+                        <Button.Tag>
+                          <MultiBinding Converter="{x:Static views:NoticeWorkspace.SameNoticeId}">
+                            <Binding Path="Id"/>
+                            <Binding Path="$parent[UserControl].DataContext.SelectedNotice.Id"/>
+                          </MultiBinding>
+                        </Button.Tag>
+                        <Grid ColumnDefinitions="3,*" ColumnSpacing="8">
+                          <Border Background="{DynamicResource NoticeInk}" CornerRadius="1"
+                                  IsVisible="{Binding $parent[Button].Tag}"/>
+                          <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" MaxLines="1" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding Metadata}" Foreground="{DynamicResource NoticeInk}"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="12"/>
+                          </StackPanel>
+                        </Grid>
                       </Button>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -63,14 +87,15 @@
               </StackPanel>
             </ScrollViewer>
           </Grid>
-          <Border Grid.Column="1" Padding="14,2,0,0" BorderBrush="#3A536A" BorderThickness="1,0,0,0"
+          <Border Grid.Column="1" Padding="14,10" BorderBrush="{DynamicResource ClassroomControlOutline}"
+                  Background="{DynamicResource ClassroomFieldSurface}" BorderThickness="1" CornerRadius="8"
                   IsVisible="{Binding HasSelectedNotice}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="11">
-                <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#ECF3FB" />
-                <TextBlock Text="{Binding SelectedNotice.Metadata}" Foreground="#A9CAE8" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
+                <TextBlock Text="{Binding SelectedNotice.Metadata}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding SelectedNotice.Content}" AutomationProperties.AutomationId="NoticeBody"
-                           FontSize="19" LineHeight="30" TextWrapping="Wrap" Foreground="#DFEBF6" />
+                           FontSize="19" LineHeight="30" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
               </StackPanel>
             </ScrollViewer>
           </Border>
@@ -79,42 +104,43 @@
         <ScrollViewer Grid.Row="1" IsVisible="{Binding NoticeConnectionOpen}" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel MaxWidth="530" HorizontalAlignment="Stretch" Spacing="8">
-            <TextBlock x:Name="ConnectionHeading" Text="连接学校通知" Foreground="#E6F1FD" FontSize="21" FontWeight="SemiBold"
+            <TextBlock x:Name="ConnectionHeading" Text="连接学校通知" Foreground="{DynamicResource ClassroomControlText}" FontSize="21" FontWeight="SemiBold"
                        Focusable="True" IsTabStop="False" AutomationProperties.Name="连接学校通知"
                        AutomationProperties.AutomationId="NoticeConnectionHeading" />
             <TextBlock Text="请使用分配给班笺的独立大屏账号。已有网页大屏可继续使用原账号。"
-                       Foreground="#A9CAE8" TextWrapping="Wrap" />
-            <TextBlock Text="HTTPS 后端地址" Foreground="#DBE8F4" />
-            <TextBox Text="{Binding NoticeServer}" AutomationProperties.AutomationId="NoticeServer" PlaceholderText="https://学校后端域名" />
+                       Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
+            <TextBlock Text="HTTPS 后端地址" Foreground="{DynamicResource ClassroomControlText}" />
+            <TextBox Text="{Binding NoticeServer}" Classes="classroom-field" AutomationProperties.AutomationId="NoticeServer" AutomationProperties.Name="HTTPS 后端地址" PlaceholderText="https://学校后端域名" />
             <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
               <StackPanel Spacing="4">
-                <TextBlock Text="学校代码" Foreground="#DBE8F4" />
-                <TextBox Text="{Binding NoticeSchoolCode}" AutomationProperties.AutomationId="NoticeSchoolCode" />
+                <TextBlock Text="学校代码" Foreground="{DynamicResource ClassroomControlText}" />
+                <TextBox Text="{Binding NoticeSchoolCode}" Classes="classroom-field" AutomationProperties.AutomationId="NoticeSchoolCode" AutomationProperties.Name="学校代码" />
               </StackPanel>
               <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="大屏账号" Foreground="#DBE8F4" />
-                <TextBox Text="{Binding NoticeLoginCode}" AutomationProperties.AutomationId="NoticeLoginCode" />
+                <TextBlock Text="大屏账号" Foreground="{DynamicResource ClassroomControlText}" />
+                <TextBox Text="{Binding NoticeLoginCode}" Classes="classroom-field" AutomationProperties.AutomationId="NoticeLoginCode" AutomationProperties.Name="大屏账号" />
               </StackPanel>
             </Grid>
-            <TextBlock Text="PIN" Foreground="#DBE8F4" />
-            <TextBox Text="{Binding NoticePin}" PasswordChar="●" AutomationProperties.AutomationId="NoticePin" />
+            <TextBlock Text="PIN" Foreground="{DynamicResource ClassroomControlText}" />
+            <TextBox Text="{Binding NoticePin}" PasswordChar="●" Classes="classroom-field" AutomationProperties.AutomationId="NoticePin" AutomationProperties.Name="PIN" />
           </StackPanel>
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Spacing="7" Margin="0,10,0,0">
-          <TextBlock Text="{Binding NoticeConnectionFeedback}" TextWrapping="Wrap" Foreground="#BED4EB" />
+          <TextBlock Text="{Binding NoticeConnectionFeedback}" TextWrapping="Wrap" Foreground="{DynamicResource NoticeInk}" AutomationProperties.LiveSetting="Polite" />
           <WrapPanel IsVisible="{Binding NoticeListOpen}" Orientation="Horizontal" ItemSpacing="8" LineSpacing="5">
-            <Button x:Name="OpenConnection" Content="连接学校" Classes="notice-button" AutomationProperties.AutomationId="OpenNoticeConnection"
+            <Button x:Name="OpenConnection" Content="连接学校" Classes="classroom-action" Classes.primary="{Binding !NoticeConnectionActive}"
+                    Classes.quiet="{Binding NoticeConnectionActive}" AutomationProperties.AutomationId="OpenNoticeConnection"
                     Command="{Binding OpenNoticeConnectionCommand}" />
-            <Button Content="刷新通知" Classes="notice-button" AutomationProperties.AutomationId="RefreshNotices"
+            <Button Content="刷新通知" Classes="classroom-action primary" AutomationProperties.AutomationId="RefreshNotices"
                     IsVisible="{Binding NoticeConnectionActive}" Command="{Binding RefreshNoticesCommand}" />
-            <Button Content="断开并返回演示" Classes="notice-button" IsVisible="{Binding ShowSchoolNoticeBoard}"
+            <Button Content="断开并返回演示" Classes="classroom-action notice-disconnect" IsVisible="{Binding ShowSchoolNoticeBoard}"
                     Command="{Binding DisconnectNoticesCommand}" />
           </WrapPanel>
           <StackPanel IsVisible="{Binding NoticeConnectionOpen}" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-            <Button Content="取消" Classes="notice-button" AutomationProperties.AutomationId="CloseNoticeConnection"
+            <Button Content="取消" Classes="classroom-action quiet" AutomationProperties.AutomationId="CloseNoticeConnection"
                     Command="{Binding CloseNoticeConnectionCommand}" />
-            <Button Content="连接" Classes="notice-button" Command="{Binding ConnectNoticesCommand}"
+            <Button Content="连接" Classes="classroom-action primary" Command="{Binding ConnectNoticesCommand}"
                     AutomationProperties.AutomationId="ConnectNotices" />
           </StackPanel>
         </StackPanel>

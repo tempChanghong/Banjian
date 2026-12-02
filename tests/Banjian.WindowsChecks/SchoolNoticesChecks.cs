@@ -52,6 +52,10 @@ internal static partial class DesktopChecks
                 BoardViewModel model = live.Model;
                 await Invoke(Named<Button>(window, "DockNotices"));
                 await Invoke(Named<Button>(window, "OpenNoticeConnection"));
+                Require(Named<Button>(window, "ConnectNotices").Classes.Contains("primary") &&
+                    Named<TextBox>(window, "NoticePin").PasswordChar != default &&
+                    Named<TextBox>(window, "NoticePin").Bounds.Height >= 44,
+                    "The connection panel has one clear primary action and keeps the PIN masked at touch size", checks);
                 Named<TextBox>(window, "NoticeServer").Text = fixture.Origin;
                 Named<TextBox>(window, "NoticeSchoolCode").Text = fixture.SchoolCode;
                 Named<TextBox>(window, "NoticeLoginCode").Text = fixture.BrowserLoginCode;
@@ -74,6 +78,16 @@ internal static partial class DesktopChecks
                 Require(model.Notices[0].Title.Contains("交周练", StringComparison.Ordinal) &&
                     Named<TextBlock>(window, "NoticeBody").Text?.Contains("\n\n课代表", StringComparison.Ordinal) == true,
                     "Normal notification center shows publisher text verbatim", checks);
+                Require(Named<Button>(window, "RefreshNotices").Classes.Contains("primary") &&
+                    !Named<Button>(window, "OpenNoticeConnection").Classes.Contains("primary"),
+                    "Refresh becomes the only emphasized action when a school is connected", checks);
+                AssertCurrentNotice(window, model.SelectedNotice, checks);
+                var otherNotice = Named<ItemsControl>(window, "NoticeList").GetVisualDescendants().OfType<Button>()
+                    .Single(row => row.CommandParameter is SchoolNotice item && item.Id != model.SelectedNotice?.Id);
+                await Invoke(otherNotice);
+                AssertCurrentNotice(window, model.SelectedNotice, checks);
+                Require(Named<TextBlock>(window, "NoticeBody").Text == ((SchoolNotice)otherNotice.CommandParameter!).Content,
+                    "Selecting another notice updates the selection and the original body together", checks);
                 await Snapshot(window, output, "01-notice-center-wide.png");
                 await Invoke(Named<Button>(window, "CloseNotices"));
                 var math = model.AllCards.Single(card => card.Subject == "数学");
@@ -136,6 +150,7 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "DockNotices"));
                 Require(Named<TextBlock>(window, "NoticeBody").Text?.EndsWith("走读生从南门离校。", StringComparison.Ordinal) == true,
                     "Narrow notification center retains the urgent notice's last sentence", checks);
+                AssertCurrentNotice(window, model.SelectedNotice, checks);
                 await Snapshot(window, output, "04-notice-center-narrow.png");
                 model.Back();
                 await WaitForLayout();
@@ -145,6 +160,7 @@ internal static partial class DesktopChecks
                 await Invoke(noticeButton);
                 Require(Named<TextBlock>(window, "NoticeBody").Text?.EndsWith("通知原文结尾。", StringComparison.Ordinal) == true,
                     "Narrow notice reader preserves the full long notice including its last sentence", checks);
+                AssertCurrentNotice(window, model.SelectedNotice, checks);
                 await Snapshot(window, output, "07-long-notice.png");
 
                 await Control("offline");
@@ -170,6 +186,8 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "RefreshNotices"));
                 await WaitForNotice(() => model.Notices.Count == 2 && model.NoticeStatus.Length == 0);
                 Require(model.SelectedNotice?.Title != "教务处临时提醒", "Reconnect removes withdrawn notice and closes its stale original selection", checks);
+
+                AssertCurrentNotice(window, model.SelectedNotice, checks);
 
                 await Control("ephemeral");
                 await Invoke(Named<Button>(window, "RefreshNotices"));
@@ -220,6 +238,18 @@ internal static partial class DesktopChecks
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<JsonElement>();
         }
+    }
+
+    private static void AssertCurrentNotice(Window window, SchoolNotice? selected, List<string> checks)
+    {
+        var rows = Named<ItemsControl>(window, "NoticeList").GetVisualDescendants().OfType<Button>()
+            .Where(row => row.CommandParameter is SchoolNotice).ToArray();
+        var marked = rows.Where(row => row.Classes.Contains("current-notice")).ToArray();
+        Require(selected is not null && marked.Length == 1 &&
+            ((SchoolNotice)marked[0].CommandParameter!).Id == selected.Id &&
+            AutomationProperties.GetItemStatus(marked[0]) == "当前通知" &&
+            rows.Except(marked).All(row => string.IsNullOrEmpty(AutomationProperties.GetItemStatus(row))),
+            "Only the notice being read has a visual and accessible current marker", checks);
     }
 
     private static async Task AssertCanvas(MainWindow window, List<string> checks)
