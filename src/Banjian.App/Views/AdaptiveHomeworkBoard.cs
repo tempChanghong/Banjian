@@ -80,6 +80,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         if (ReferenceEquals(model, _model)) return;
         if (_model is not null) _model.PropertyChanged -= OnModelChanged;
         _model = model;
+        _readingScope = null;
         if (_model is not null) _model.PropertyChanged += OnModelChanged;
         QueueRefresh();
     }
@@ -87,10 +88,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (UseLeafFlow && args.PropertyName == nameof(BoardViewModel.BoardDateText))
-        {
-            _page = 0;
             QueueRefresh();
-        }
         if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDistanceActive) or
             nameof(BoardViewModel.OnePageLayoutReplay) or nameof(BoardViewModel.BoardEmptyText))
         {
@@ -116,6 +114,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         double width = Bounds.Width, height = Bounds.Height;
         if (_model is null || width <= 0 || height <= 0) return;
         var cards = _model.AllCards;
+        bool sameScope = _readingScope == _model.ReadingScope;
         var pages = ReplayOrStandardPages(cards, width, height);
         _page = Math.Clamp(_page, 0, Math.Max(0, pages.Count - 1));
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button;
@@ -143,8 +142,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             Canvas.SetTop(item.Button, item.Bounds.Y);
             _surface.Children.Add(item.Button);
         }
-        if (focusedCard is not null)
-            _surface.Children.OfType<Button>().FirstOrDefault(b => Equals(b.CommandParameter, focusedCard))?.Focus();
+        if (sameScope && focusedCard is not null)
+            _surface.Children.OfType<Button>().FirstOrDefault(b =>
+                b.CommandParameter is BoardCard card && card.SubjectId == focusedCard.SubjectId)?.Focus();
         else if (ReferenceEquals(focused, _next) && !_next.IsEnabled) _previous.Focus();
         else if (ReferenceEquals(focused, _previous) && !_previous.IsEnabled) _next.Focus();
     }
@@ -294,18 +294,19 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     {
         var key = new MeasureKey(card, density, preview, width, featureRail, readingWidth, previewLines);
         if (_leafMeasures?.TryGetValue(key, out var cached) == true) return cached;
-        var button = MakeCard(card, density, preview, linkOnly: preview && previewLines == 0,
-            featureRail: featureRail, readingWidth: readingWidth, previewLines: previewLines);
-        var content = (Control)button.Content!;
         double inset = featureRail ? 0 : density.Inset * 2;
-        content.Measure(new Size(Math.Max(20, width - inset - 4), double.PositiveInfinity));
+        double contentWidth = Math.Max(20, width - inset - 4);
+        var button = MakeCard(card, density, preview, linkOnly: preview && previewLines == 0,
+            featureRail: featureRail, readingWidth: readingWidth, previewLines: previewLines, availableWidth: contentWidth);
+        var content = (Control)button.Content!;
+        content.Measure(new Size(contentWidth, double.PositiveInfinity));
         var result = new Measured(button, Math.Ceiling(content.DesiredSize.Height + (featureRail ? 0 : density.Vertical * 2) + 4));
         _leafMeasures?.Add(key, result);
         return result;
     }
 
     private Button MakeCard(BoardCard card, Density density, bool preview, bool linkOnly = false, bool featureRail = false,
-        double readingWidth = double.PositiveInfinity, int previewLines = 2)
+        double readingWidth = double.PositiveInfinity, int previewLines = 2, double availableWidth = double.PositiveInfinity)
     {
         var content = new StackPanel { Spacing = density.Gap, VerticalAlignment = VerticalAlignment.Top };
         if (double.IsFinite(readingWidth))
@@ -313,32 +314,59 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             content.MaxWidth = readingWidth;
             content.HorizontalAlignment = HorizontalAlignment.Left;
         }
+        double effectiveWidth = double.IsFinite(readingWidth) ? Math.Min(availableWidth, readingWidth) : availableWidth;
+        bool narrowHeader = !featureRail && effectiveWidth < 260;
+
         var heading = Label(card.Subject, density.Body * 1.18, HeadingInk, FontWeight.Black);
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        heading.TextWrapping = TextWrapping.NoWrap;
+
+        var head = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
         head.Children.Add(heading);
         if (!string.IsNullOrWhiteSpace(card.Group))
         {
-            var group = Label(card.Group, density.Body * .59, Gold, FontWeight.Medium);
+            var group = Label(card.Group, density.Body * .59, Gold, FontWeight.Medium, lines: 1);
+            group.TextWrapping = TextWrapping.NoWrap;
             group.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(group, card.Group);
+            SetColumn(group, 1);
             head.Children.Add(group);
         }
+
         if (card.HasDeadline && (!linkOnly || density.MetadataFloor > 0))
         {
-            var header = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
-            if (!featureRail) header.Children.Add(head);
+            var deadlineLabel = Label("截止", Math.Max(density.MetadataFloor, density.Body * .51), Muted, FontWeight.Normal);
+            deadlineLabel.TextWrapping = TextWrapping.NoWrap;
+            var deadlineValue = Label(card.Deadline, Math.Max(density.MetadataFloor, density.Body * .58), Gold, FontWeight.Medium);
+            deadlineValue.TextWrapping = TextWrapping.NoWrap;
+
             var deadline = new StackPanel
             {
-                Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Right,
+                Orientation = Orientation.Horizontal, Spacing = 5,
+                HorizontalAlignment = narrowHeader ? HorizontalAlignment.Left : HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            deadline.Children.Add(Label("截止", Math.Max(density.MetadataFloor, density.Body * .51), Muted, FontWeight.Normal));
-            deadline.Children.Add(Label(card.Deadline, Math.Max(density.MetadataFloor, density.Body * .58), Gold, FontWeight.Medium));
-            SetColumn(deadline, 1);
-            header.Children.Add(deadline);
-            content.Children.Add(header);
+            deadline.Children.Add(deadlineLabel);
+            deadline.Children.Add(deadlineValue);
+
+            if (narrowHeader)
+            {
+                var stackedHeader = new StackPanel { Spacing = 4 };
+                stackedHeader.Children.Add(head);
+                stackedHeader.Children.Add(deadline);
+                content.Children.Add(stackedHeader);
+            }
+            else
+            {
+                var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+                if (!featureRail) header.Children.Add(head);
+                SetColumn(deadline, 1);
+                header.Children.Add(deadline);
+                content.Children.Add(header);
+            }
             if (featureRail) content.Children.Add(new Border { Height = 1, Background = Rule });
         }
         else if (!featureRail) content.Children.Add(head);
+
         if (!linkOnly)
         {
             if (!string.IsNullOrWhiteSpace(card.Title))

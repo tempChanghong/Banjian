@@ -28,6 +28,8 @@ internal sealed partial class MainWindow : Window
     private BoardOverlay _boardOverlay;
     private OverlayOpener? _boardOverlayOpener;
     private int _overlayFocusVersion;
+    private string? _detailSubjectId;
+    private int _detailScrollVersion;
 
     public MainWindow() : this(BoardPresentation.Spread) { }
 
@@ -49,6 +51,7 @@ internal sealed partial class MainWindow : Window
             Model.FullScreenRequested += ToggleFullScreen;
             ResizeContent();
             UpdateBoardOverlayFocus();
+            SyncDetailScroll();
             Model.StartNotices();
         };
         SizeChanged += (_, _) => ResizeContent();
@@ -132,9 +135,27 @@ internal sealed partial class MainWindow : Window
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
+            SyncDetailScroll();
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen))
             UpdateBoardOverlayFocus();
+    }
+
+    private void SyncDetailScroll()
+    {
+        string? subjectId = Model.Detail?.SubjectId;
+        if (string.Equals(_detailSubjectId, subjectId, StringComparison.Ordinal)) return;
+        _detailSubjectId = subjectId;
+        int version = ++_detailScrollVersion;
+        if (subjectId is null) return;
+        DetailReader.Offset = Vector.Zero;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version == _detailScrollVersion &&
+                string.Equals(Model.Detail?.SubjectId, subjectId, StringComparison.Ordinal))
+                DetailReader.Offset = Vector.Zero;
+        }, DispatcherPriority.Loaded);
     }
 
     private void UpdateBoardOverlayFocus()

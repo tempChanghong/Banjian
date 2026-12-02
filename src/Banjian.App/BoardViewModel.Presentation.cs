@@ -26,6 +26,8 @@ internal sealed partial class BoardViewModel
     public string BoardEmptyText => _schoolNotices && _noticeSnapshot?.Date != _boardDate
         ? (_noticeScreen is null ? "连接学校后查看作业" : "尚未取得这一天的作业")
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
+    internal BoardReadingScope ReadingScope => new(_boardDate, _schoolNotices, _noticeScreen?.Origin,
+        _noticeScreen?.Session?.SchoolId, _noticeScreen?.Session?.BindingId);
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
     internal bool? OnePageLayoutReplay { get; private set; }
@@ -133,3 +135,6 @@ internal sealed partial class BoardViewModel
         else SetBoardDistance(!primary);
     }
 }
+
+internal readonly record struct BoardReadingScope(DateOnly Date, bool SchoolBoard, string? Origin,
+    string? SchoolId, string? BindingId);

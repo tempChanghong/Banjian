@@ -21,6 +21,10 @@ internal static partial class DesktopChecks
             return RunLeafReplay(replayOutput);
         if (OperatingSystem.IsWindows() && args is [var modeOutput, "--leaf-modes"])
             return RunLeafReplay(modeOutput, compareModes: true);
+        if (OperatingSystem.IsWindows() && args is [var readingOutput, "--board-reading-ux"])
+            return RunBoardReadingUx(readingOutput);
+        if (OperatingSystem.IsWindows() && args is [var anchorOutput, "--board-reading-anchor"])
+            return RunBoardReadingAnchor(anchorOutput);
         if (OperatingSystem.IsWindows() && args is [var overlayOutput, "--overlay-focus"])
             return CheckOverlayFocus(overlayOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
@@ -30,7 +34,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--overlay-focus]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);
@@ -132,7 +136,8 @@ internal static partial class DesktopChecks
                 {
                     var assignment = (BoardCard)card.CommandParameter!;
                     var content = card.GetVisualDescendants().OfType<TextBlock>().ToArray();
-                    return assignment.Body.Split("\n\n").All(paragraph => IsCompleteText(content, paragraph)) &&
+                    return (IsCompleteText(content, assignment.Body) ||
+                        assignment.Body.Split("\n\n").All(paragraph => IsCompleteText(content, paragraph))) &&
                         (assignment.Title.Length == 0 || IsCompleteText(content, assignment.Title));
                 }), "Every sample title and assignment body is shown in full at 1280×720 DIP", checks);
                 windowSizes.Add(WindowSize(window));

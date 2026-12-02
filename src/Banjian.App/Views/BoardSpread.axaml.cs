@@ -19,8 +19,8 @@ internal sealed partial class BoardSpread : UserControl
         {
             double scale = Math.Clamp(Bounds.Width / 1280, .65, 1);
             BoardBrand.FontSize = 30.5 * scale;
-            BoardClass.FontSize = 22 * scale;
-            BoardMastheadDate.FontSize = 19 * scale;
+            BoardClass.FontSize = Math.Max(15, 22 * scale);
+            BoardMastheadDate.FontSize = Math.Max(14, 19 * scale);
             BoardClock.FontSize = 41 * scale;
         };
     }

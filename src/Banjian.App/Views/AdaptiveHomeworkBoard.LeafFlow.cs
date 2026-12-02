@@ -9,6 +9,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 {
     private bool _trackReplay;
     private bool _leafReplay;
+    private BoardReadingScope? _readingScope;
     private ReplayKey? _lastReplayKey;
     private List<Layout>? _lastReplayPages;
     private Dictionary<MeasureKey, Measured>? _leafMeasures;
@@ -40,6 +41,15 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private List<Layout> ReplayOrStandardPages(IReadOnlyList<BoardCard> cards, double width, double height)
     {
+        var scope = _model!.ReadingScope;
+        if (_readingScope != scope)
+        {
+            _readingScope = scope;
+            _page = 0;
+            _lastReplayKey = null;
+            _lastReplayPages = null;
+        }
+
         if (!_trackReplay && !UseLeafFlow) return StandardPages(cards, width, height);
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         var key = new ReplayKey(cards, width, height, scale, _model!.BoardDistanceActive, PreferOnePage);
@@ -50,17 +60,39 @@ internal sealed partial class AdaptiveHomeworkBoard
         var pages = UseLeafFlow ? PlanLeafPages(cards, width, height, scale) : StandardPages(cards, width, height);
         _lastPlanMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _replayPlans++;
-        if (UseLeafFlow && _lastReplayKey is { } previous && ReferenceEquals(previous.Cards, cards) &&
-            _lastReplayPages is { Count: > 0 } oldPages && oldPages[Math.Min(_page, oldPages.Count - 1)].Cards.FirstOrDefault().Button
-                ?.CommandParameter is BoardCard anchor)
-        {
-            int anchorPage = pages.FindIndex(page => page.Cards.Any(slot => slot.Button.CommandParameter is BoardCard card &&
-                card.SubjectId == anchor.SubjectId));
-            if (anchorPage >= 0) _page = anchorPage;
-        }
+        if (UseLeafFlow && _lastReplayKey is { } previous && previous.Distance == key.Distance &&
+            previous.OnePage == key.OnePage && _lastReplayPages is { Count: > 0 } oldPages)
+            _page = FindReadingPage(oldPages, pages);
         _lastReplayKey = key;
         _lastReplayPages = pages;
         return pages;
+    }
+
+    private int FindReadingPage(IReadOnlyList<Layout> oldPages, IReadOnlyList<Layout> pages)
+    {
+        var destinationById = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < pages.Count; i++)
+            foreach (var slot in pages[i].Cards)
+                if (slot.Button.CommandParameter is BoardCard card)
+                    destinationById.TryAdd(card.SubjectId, i);
+
+        string? selectedId = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button focused &&
+            _surface.Children.Contains(focused) && focused.CommandParameter is BoardCard selected ? selected.SubjectId : null;
+        if (selectedId is not null && destinationById.TryGetValue(selectedId, out int selectedPage))
+            return selectedPage;
+
+        var before = oldPages.SelectMany(page => page.Cards).Select(slot => ((BoardCard)slot.Button.CommandParameter!).SubjectId).ToArray();
+        int anchor = selectedId is null ? -1 : Array.IndexOf(before, selectedId);
+        if (anchor < 0) anchor = oldPages.Take(Math.Clamp(_page, 0, oldPages.Count - 1)).Sum(page => page.Cards.Count);
+        // Locate the same record or its nearest surviving neighbor in the original order.
+        for (int distance = 0; distance < before.Length; distance++)
+        {
+            int next = anchor + distance, previous = anchor - distance;
+            if (next < before.Length && destinationById.TryGetValue(before[next], out int page)) return page;
+            if (distance > 0 && previous >= 0 && previous < before.Length &&
+                destinationById.TryGetValue(before[previous], out page)) return page;
+        }
+        return Math.Clamp(_page, 0, pages.Count - 1);
     }
 
     private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale)

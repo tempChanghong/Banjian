@@ -696,6 +696,10 @@
                                     <TextBlock Text="{Binding Detail.Title}" FontSize="26" FontWeight="Bold"
                                                IsVisible="{Binding Detail.Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                Foreground="#F4EFE7" TextWrapping="Wrap" />
+                                    <TextBlock AutomationProperties.AutomationId="DetailGroup"
+                                               Text="{Binding Detail.Group}" FontSize="15" Foreground="#C8CEC6"
+                                               IsVisible="{Binding Detail.Group, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Detail.Deadline}" FontSize="15" Foreground="#D3BA93"
                                                IsVisible="{Binding Detail.Deadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
@@ -706,8 +710,16 @@
                                            TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Optional, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    <TextBlock Text="{Binding Detail.Bring, StringFormat='需带  {0}'}" TextWrapping="Wrap"
-                                               IsVisible="{Binding Detail.Bring, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <TextBlock AutomationProperties.AutomationId="DetailBring"
+                                               TextWrapping="Wrap"
+                                               IsVisible="{Binding Detail.Bring, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                        <TextBlock.Text>
+                                            <MultiBinding StringFormat="{}{0}  {1}">
+                                                <Binding Path="Detail.BringLabel" />
+                                                <Binding Path="Detail.Bring" />
+                                            </MultiBinding>
+                                        </TextBlock.Text>
+                                    </TextBlock>
                                     <TextBlock Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Submission, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 </StackPanel>

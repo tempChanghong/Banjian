@@ -13,7 +13,10 @@
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     VerticalContentAlignment="Top"
-                    MinHeight="44">
+                    MinHeight="44"
+                    AutomationProperties.AutomationId="LedgerRowButton"
+                    AutomationProperties.Name="{Binding Subject, StringFormat='{}{0}，阅读全文'}"
+                    AutomationProperties.HelpText="打开详情阅读全文">
                 <Border BorderBrush="#2B302C"
                         BorderThickness="0,0,0,1"
                         Padding="6,14,8,16">
@@ -28,12 +31,22 @@
                                        FontWeight="SemiBold"
                                        Foreground="#C4CCC3"
                                        TextWrapping="NoWrap"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextTrimming="CharacterEllipsis"
+                                       AutomationProperties.AutomationId="LedgerRowSubject" />
                             <Border IsVisible="{Binding IsFeatured}"
                                     Width="24"
                                     Height="2"
                                     HorizontalAlignment="Left"
-                                    Background="#F2B56B" />
+                                    Background="#F2B56B"
+                                    AutomationProperties.AutomationId="LedgerRowFeaturedBar" />
+                            <TextBlock Text="阅读全文 ›"
+                                       FontSize="13"
+                                       FontWeight="Medium"
+                                       LineHeight="18"
+                                       Foreground="#C4CCC3"
+                                       Opacity="0.78"
+                                       TextWrapping="NoWrap"
+                                       AutomationProperties.AutomationId="LedgerRowDetailCue" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="1"
@@ -48,7 +61,8 @@
                                            LineHeight="30"
                                            TextWrapping="Wrap"
                                            MaxLines="2"
-                                           TextTrimming="CharacterEllipsis" />
+                                           TextTrimming="CharacterEllipsis"
+                                           AutomationProperties.AutomationId="LedgerRowTitle" />
                                 <TextBlock Grid.Column="1"
                                            Text="{Binding Deadline}"
                                            IsVisible="{Binding HasDeadline}"
@@ -57,7 +71,8 @@
                                            Foreground="#F2B56B"
                                            VerticalAlignment="Top"
                                            Margin="0,6,0,0"
-                                           TextAlignment="Right" />
+                                           TextAlignment="Right"
+                                           AutomationProperties.AutomationId="LedgerRowDeadline" />
                             </Grid>
 
                             <TextBlock Text="{Binding Body}"
@@ -66,8 +81,9 @@
                                        Foreground="#D4DAD3"
                                        LineHeight="28"
                                        TextWrapping="Wrap"
-                                       MaxLines="5"
-                                       TextTrimming="CharacterEllipsis" />
+                                       MaxLines="6"
+                                       TextTrimming="CharacterEllipsis"
+                                       AutomationProperties.AutomationId="LedgerRowBody" />
                         </StackPanel>
                     </Grid>
                 </Border>
