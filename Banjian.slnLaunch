@@ -1,0 +1,22 @@
+[
+  {
+    "Name": "班笺 · 本机调试",
+    "Projects": [
+      {
+        "Path": "src\\Banjian.App\\Banjian.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "本机调试"
+      }
+    ]
+  },
+  {
+    "Name": "班笺 · Ledger 调试",
+    "Projects": [
+      {
+        "Path": "src\\Banjian.App\\Banjian.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "Ledger 调试"
+      }
+    ]
+  }
+]

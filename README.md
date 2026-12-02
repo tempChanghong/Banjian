@@ -8,7 +8,7 @@ Windows x64，开发依赖 .NET 10 SDK。从本仓库目录运行：
 
 ```powershell
 dotnet build Banjian.sln -c Release
-dotnet run --project src/Banjian.App -c Release
+dotnet run --project src/Banjian.App -c Release --no-launch-profile
 ```
 
 默认本机资料保存在当前 Windows 用户的应用数据目录下的 `Banjian`。可以传入 `-- --profile .artifacts/manual-profile` 使用独立目录。程序每个资料目录只打开一个实例。F11 切换全屏，Esc 先退出当前详情或快录。窗口化支持最小化、最大化／还原和关闭。
@@ -16,11 +16,19 @@ dotnet run --project src/Banjian.App -c Release
 首页默认用无衬线整板。空板、单科和多科共用一幅画布，多科之间共用分隔线。优先按已有字号和实际字形测量全文。过长的单科会标出「预览 · 阅读全文」，科目仍排不下时可手动翻页。录入在同一窗口的板中板打开。可用独立试用资料比较整板与此前的行列版式。
 
 ```powershell
-dotnet run --project src/Banjian.App -c Release -- --profile .artifacts/preview-spread
-dotnet run --project src/Banjian.App -c Release -- --board-layout ledger --profile .artifacts/preview-ledger
+dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --profile .artifacts/preview-spread
+dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --board-layout ledger --profile .artifacts/preview-ledger
 ```
 
 试用一次四科快录。在物理行核对去向为走班 A 组，然后核对并提交。模拟服务保存数据后故意丢失物理一科的响应，班笺显示「待核实」。关闭并重开后，从「查看提交结果」按同一个编号核对。核对只查本地模拟服务的原记录。
+
+## Visual Studio 2026 调试
+
+安装 Visual Studio 的「.NET 桌面开发」工作负载和仓库所需的 .NET 10 SDK。以普通用户打开 `Banjian.sln`，在 Debug 配置下，从工具栏启动下拉菜单选择「班笺 · 本机调试」，按 F5 启动班笺。可以先在 `src/Banjian.App/Program.cs` 的 `Main` 设断点。要看此前的行列版式，选「班笺 · Ledger 调试」。如果下拉菜单没有共享配置，在 Visual Studio 的选项里启用多项目启动配置。
+
+本机调试和 Ledger 调试分别使用当前工作树的应用构建输出目录下的 `vs-profile/spread` 和 `vs-profile/ledger`（例如 `src/Banjian.App/bin/Debug/net10.0/vs-profile/spread`）。F5 和 Ctrl+F5 都使用所选配置的同一份资料。Debug、Release 等构建输出各自保存调试资料。空目录首次启动显示合成样例。联调时若主动连接了测试学校，下次使用同一配置会继续使用该测试连接。需要从空白调试资料开始时，退出后移走对应的 `vs-profile` 子目录。
+
+命令行的 `dotnet run` 默认也会选第一个启动配置。运行上面的正式资料或自选资料命令时保留 `--no-launch-profile`。
 
 ## 学校作业板
 

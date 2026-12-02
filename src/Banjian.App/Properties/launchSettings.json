@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "本机调试": {
+      "commandName": "Project",
+      "commandLineArgs": "--vs-local-profile"
+    },
+    "Ledger 调试": {
+      "commandName": "Project",
+      "commandLineArgs": "--vs-local-profile --board-layout ledger"
+    }
+  }
+}
