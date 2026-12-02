@@ -59,38 +59,6 @@
             <Setter Property="Foreground" Value="#FFFFFF" />
         </Style>
 
-        <Style Selector="Button.secondary-btn">
-            <Setter Property="MinHeight" Value="46" />
-            <Setter Property="MinWidth" Value="96" />
-            <Setter Property="Padding" Value="18,10" />
-            <Setter Property="Background" Value="#252925" />
-            <Setter Property="Foreground" Value="#EEF0EC" />
-            <Setter Property="BorderBrush" Value="#3D443D" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-        <Style Selector="Button.secondary-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#2F352F" />
-            <Setter Property="BorderBrush" Value="#525B52" />
-            <Setter Property="Foreground" Value="#EEF0EC" />
-        </Style>
-        <Style Selector="Button.secondary-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#202420" />
-            <Setter Property="BorderBrush" Value="#3D443D" />
-            <Setter Property="Foreground" Value="#EEF0EC" />
-        </Style>
-        <Style Selector="Button.secondary-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#1E211E" />
-            <Setter Property="BorderBrush" Value="#2B302B" />
-            <Setter Property="Foreground" Value="#6F776E" />
-        </Style>
-
-        <!-- Amber Outline Action (Verify Receipt) -->
     </Window.Styles>
 
     <!-- Root Frame: 1px outer border so borderless window stays crisp against dark desktops -->
@@ -207,38 +175,33 @@
                 <Grid x:Name="DetailOverlay" Grid.Column="0"
                       KeyboardNavigation.TabNavigation="Cycle"
                       IsVisible="{Binding HasDetail}"
-                      Background="#CC0F1110">
+                      Background="#CC12100D">
                     <Border MaxWidth="860"
                             Margin="48,32"
-                            Background="#202320"
-                            BorderBrush="#464E46"
+                            Background="{DynamicResource ClassroomControlSurface}"
+                            BorderBrush="{DynamicResource ClassroomControlOutline}"
                             BorderThickness="1"
-                            CornerRadius="12"
+                            CornerRadius="14"
                             HorizontalAlignment="Stretch"
                             VerticalAlignment="Stretch">
                         <Grid RowDefinitions="Auto,*,Auto">
                             <!-- Detail Header -->
                             <Border Grid.Row="0"
                                     Padding="28,22,24,18"
-                                    BorderBrush="#2E332E"
+                                    BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,0,0,1">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <StackPanel Grid.Column="0" Spacing="6" Margin="0,0,20,0">
-                                        <StackPanel Orientation="Horizontal" Spacing="12">
-                                            <TextBlock Text="{Binding Detail.Subject}"
-                                                       FontSize="17"
-                                                       FontWeight="Bold"
-                                                       Foreground="#F2B56B" />
-                                        </StackPanel>
-                                    </StackPanel>
+                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="17" FontWeight="Bold"
+                                               Foreground="{DynamicResource ClassroomPrimaryFill}" TextWrapping="Wrap"
+                                               VerticalAlignment="Center" Margin="0,0,20,0"/>
 
                                     <Button Grid.Column="1"
-                                            Classes="secondary-btn"
-                                            MinWidth="84"
-                                            MinHeight="44"
-                                            VerticalAlignment="Top"
+                                            Classes="classroom-action quiet"
+                                            MinWidth="68"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.AutomationId="CloseAssignmentDetail"
                                             Command="{Binding CloseDetailCommand}"
-                                            Content="关闭" />
+                                            Content="关闭"/>
                                 </Grid>
                             </Border>
 
@@ -289,11 +252,12 @@
                             <!-- Detail Footer -->
                             <Border Grid.Row="2"
                                     Padding="28,14"
-                                    Background="#1B1E1C"
-                                    BorderBrush="#2E332E"
+                                    Background="{DynamicResource ClassroomFieldSurface}"
+                                    BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,1,0,0"
-                                    CornerRadius="0,0,12,12">
-                                <Button Classes="secondary-btn"
+                                    CornerRadius="0,0,14,14">
+                                <Button Classes="classroom-action quiet choice"
+                                        AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
                                         HorizontalAlignment="Right"
                                         MinWidth="112"
                                         Command="{Binding CloseDetailCommand}"

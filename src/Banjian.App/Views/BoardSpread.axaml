@@ -30,46 +30,21 @@
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
-    <!-- Header mode tabs ('一页全文' / '远观') -->
-    <Style Selector="Button.board-mode-button">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Padding" Value="6,8,6,7" />
-      <Setter Property="FontFamily" Value="Source Han Sans SC" />
-      <Setter Property="FontSize" Value="16" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="#A59886" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Style Selector="Button.classroom-action.board-mode-button">
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomControlMuted}"/>
     </Style>
-    <Style Selector="Button.board-mode-button:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#E9DFD0" />
+    <Style Selector="Button.classroom-action.board-mode-button:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
     </Style>
-    <Style Selector="Button.board-mode-button:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#F5EFE4" />
+    <Style Selector="Button.classroom-action.board-mode-button.active">
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="AutomationProperties.ItemStatus" Value="当前模式"/>
     </Style>
-    <Style Selector="Button.board-mode-button.active">
-      <Setter Property="Foreground" Value="#F5EFE4" />
-      <Setter Property="BorderBrush" Value="#D9B46C" />
-    </Style>
-    <Style Selector="Button.board-mode-button.active /template/ ContentPresenter">
-      <Setter Property="Foreground" Value="#E9BF83" />
-    </Style>
-    <Style Selector="Button.board-mode-button.active Grid.mode-label">
-      <Setter Property="Background" Value="#0FE9BF83" />
-    </Style>
-    <Style Selector="Button.board-mode-button.active Border.mode-indicator">
-      <Setter Property="Background" Value="#D9B46C" />
-    </Style>
-    <Style Selector="Button.board-mode-button:focus-visible">
-      <Setter Property="Background" Value="#2A241C" />
-      <Setter Property="BorderBrush" Value="#E9BF83" />
-      <Setter Property="BorderThickness" Value="1,1,1,2" />
-      <Setter Property="CornerRadius" Value="6,6,0,0" />
+    <Style Selector="Button.classroom-action.board-mode-button.active Border.mode-indicator">
+      <Setter Property="Background" Value="{DynamicResource ClassroomPrimaryFill}"/>
     </Style>
 
     <!-- Demo integrated notice band button -->
@@ -96,42 +71,18 @@
       <Setter Property="BorderThickness" Value="1.5" />
     </Style>
 
-    <!-- AdaptiveHomeworkBoard pager buttons: centered chevron, low opacity when disabled -->
-    <Style Selector="Button.board-pager-button">
-      <Setter Property="Width" Value="38" />
-      <Setter Property="Height" Value="38" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="11" />
-      <Setter Property="Background" Value="#2B241D" />
-      <Setter Property="BorderBrush" Value="#4A3F33" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Foreground" Value="#E8DEC9" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Style Selector="Button.classroom-action.board-pager-button">
+      <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
     </Style>
-    <Style Selector="Button.board-pager-button:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#3A3127" />
-      <Setter Property="BorderBrush" Value="#6D5C4A" />
-      <Setter Property="Foreground" Value="#F5EFE4" />
+    <Style Selector="Button.classroom-action.board-pager-button:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
     </Style>
-    <Style Selector="Button.board-pager-button:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#43382D" />
-      <Setter Property="BorderBrush" Value="#D9B46C" />
-    </Style>
-    <Style Selector="Button.board-pager-button:focus-visible /template/ ContentPresenter">
-      <Setter Property="BorderBrush" Value="#E9BF83" />
-      <Setter Property="BorderThickness" Value="1.5" />
-    </Style>
-    <Style Selector="Button.board-pager-button:disabled">
-      <Setter Property="Opacity" Value="0.28" />
-    </Style>
-    <Style Selector="Button.board-pager-button:disabled /template/ ContentPresenter">
-      <Setter Property="Background" Value="#241E18" />
-      <Setter Property="BorderBrush" Value="#3B3229" />
-      <Setter Property="Foreground" Value="#9E9281" />
+    <Style Selector="Button.classroom-action.board-pager-button:disabled">
+      <Setter Property="Foreground" Value="#877968"/>
     </Style>
 
-    <!-- Dock 48 DIP square icon buttons -->
     <Style Selector="TextBlock.board-front-title">
       <Setter Property="Foreground" Value="{StaticResource BulletinHeadingInk}"/>
       <Setter Property="FontWeight" Value="Black" />
@@ -189,16 +140,18 @@
                HorizontalAlignment="Center" VerticalAlignment="Center" />
 
     <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
-      <Button AutomationProperties.AutomationId="BoardModeOnePage" Classes="board-mode-button" Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}" MinHeight="44" Padding="0">
-        <Grid Classes="mode-label" Height="27" RowDefinitions="*,1">
-          <TextBlock Text="{Binding BoardPrimaryTabText}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0"/>
-          <Border Grid.Row="1" Classes="mode-indicator"/>
+      <Button AutomationProperties.AutomationId="BoardModeOnePage" Classes="classroom-action board-mode-button"
+              Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
+        <Grid Height="42" RowDefinitions="*,2,5">
+          <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
+          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
         </Grid>
       </Button>
-      <Button AutomationProperties.AutomationId="BoardModeDistance" Classes="board-mode-button" Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}" MinHeight="44" Padding="0">
-        <Grid Classes="mode-label" Height="27" RowDefinitions="*,1">
-          <TextBlock Text="{Binding BoardSecondaryTabText}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" Margin="8,0"/>
-          <Border Grid.Row="1" Classes="mode-indicator"/>
+      <Button AutomationProperties.AutomationId="BoardModeDistance" Classes="classroom-action board-mode-button"
+              Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}">
+        <Grid Height="42" RowDefinitions="*,2,5">
+          <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
+          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
         </Grid>
       </Button>
     </StackPanel>

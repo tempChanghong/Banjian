@@ -32,10 +32,20 @@ internal static partial class DesktopChecks
         Require(model.BoardDockDate == "12/1" && !CardButtons(window).Any(),
             "Next day navigates without paging through assignments", checks);
         await Invoke(Named<Button>(window, "BoardToday"));
-        await Invoke(Named<Button>(window, "BoardModeDistance"));
-        Require(model.BoardDistanceActive, "The distance mode switch changes the board", checks);
-        await Invoke(Named<Button>(window, "BoardModeOnePage"));
-        Require(model.BoardOnePageActive && CardButtons(window).Count() == 6, "One page restores the full board", checks);
+        var onePage = Named<Button>(window, "BoardModeOnePage");
+        var distance = Named<Button>(window, "BoardModeDistance");
+        await Invoke(distance);
+        Require(model.BoardDistanceActive && CurrentMode(distance) && !CurrentMode(onePage),
+            "Distance mode moves the underline and accessible status to the active touch-sized tab", checks);
+        await Invoke(onePage);
+        Require(model.BoardOnePageActive && CardButtons(window).Count() == 6 && CurrentMode(onePage) && !CurrentMode(distance),
+            "One page restores the full board and carries the current mode marker", checks);
+
+        static bool CurrentMode(Button tab) =>
+            tab.Bounds is { Width: >= 44, Height: >= 44 } &&
+            AutomationProperties.GetItemStatus(tab) == "当前模式" &&
+            tab.GetVisualDescendants().OfType<Border>().Any(border => border.Classes.Contains("mode-indicator") &&
+                border.Bounds.Height > 1 && border.Background is ISolidColorBrush { Color.A: > 0 });
     }
 
     private static async Task ToggleFullScreen(MainWindow window, BoardViewModel model, BoardPresentation presentation)

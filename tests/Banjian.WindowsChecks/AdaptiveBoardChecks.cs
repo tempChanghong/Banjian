@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Banjian;
 using Banjian.Core;
@@ -89,15 +91,22 @@ internal static partial class DesktopChecks
             Button next = Named<Button>(crowded.Window, "NextBoardPage");
             Button previous = Named<Button>(crowded.Window, "PreviousBoardPage");
             var pager = Named<Border>(crowded.Window, "HomeworkPager");
-            Require(pager.TranslatePoint(new Point(pager.Bounds.Width / 2, 0), crowded.Window) is { } center &&
+            var pageStatus = Named<TextBlock>(crowded.Window, "BoardPageStatus");
+            Require(pageStatus.TranslatePoint(new Point(pageStatus.Bounds.Width / 2, 0), crowded.Window) is { } center &&
                     Math.Abs(center.X - crowded.Window.ClientSize.Width / 2) < 1 &&
-                    next.Bounds.Size == previous.Bounds.Size && next.Bounds.Height >= 44 && !previous.IsEnabled,
+                    next.Bounds.Size == previous.Bounds.Size && next.Bounds is { Width: >= 44, Height: >= 44 } &&
+                    pager.Bounds.Height == 48 && !previous.IsEnabled && pageStatus.Text?.Contains("第 1 /", StringComparison.Ordinal) == true,
                 "Both page chevrons are equally sized and the page counter stays centered", checks);
+            Require(ChevronColor(previous) != ChevronColor(next) &&
+                previous.Foreground is ISolidColorBrush previousInk && ChevronColor(previous) == previousInk.Color &&
+                next.Foreground is ISolidColorBrush nextInk && ChevronColor(next) == nextInk.Color,
+                "The disabled page arrow follows the subdued button foreground", checks);
             string first = ((BoardCard)CardButtons(crowded.Window).First().CommandParameter!).SubjectId;
             await Task.Delay(220);
             Require(((BoardCard)CardButtons(crowded.Window).First().CommandParameter!).SubjectId == first,
                 "Crowded board stays on the same page until manually advanced", checks);
             await Snapshot(crowded.Window, output, "14-crowded-manual-pages.png");
+            Require(next.Focus(NavigationMethod.Tab), "The next page is reachable from the keyboard", checks);
             while (true)
             {
                 paths.AddRange(CardButtons(crowded.Window).Select(c => ((BoardCard)c.CommandParameter!).SubjectId));
@@ -105,8 +114,19 @@ internal static partial class DesktopChecks
                 await Invoke(next);
             }
             Require(paths.SequenceEqual(many.Select(c => c.SubjectId)), "Every record appears once in the original order across manual pages", checks);
+            Require(previous.IsFocused && previous.IsEnabled && !next.IsEnabled,
+                "The last page leaves keyboard focus on the available previous page control", checks);
+            await Snapshot(crowded.Window, output, "14b-last-page.png");
+            while (previous.IsEnabled) await Invoke(previous);
+            Require(next.IsFocused && next.IsEnabled && !previous.IsEnabled &&
+                    crowded.Model.BoardDockDate == "11/30",
+                "Returning to the first page leaves focus on Next and keeps the board date", checks);
         }
         finally { crowded.Window.Close(); }
+
+        static Color ChevronColor(Button button) =>
+            (button.Content as Avalonia.Controls.Shapes.Path)?.Stroke is ISolidColorBrush brush
+                ? brush.Color : throw new InvalidOperationException("Missing visible page chevron.");
 
         string noticeProfile = Path.Combine(profile, "long-notices");
         new SchoolNoticeProfile(noticeProfile).Save(new("https://127.0.0.1/", "SAMPLE", "DISPLAY",

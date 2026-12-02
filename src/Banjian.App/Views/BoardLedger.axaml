@@ -113,62 +113,6 @@
             <Setter Property="BorderBrush" Value="#F2B56B" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-
-        <Style Selector="Button.LedgerAction">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#D4DAD3" />
-            <Setter Property="BorderBrush" Value="#323833" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="2" />
-            <Setter Property="MinHeight" Value="44" />
-            <Setter Property="Padding" Value="16,10" />
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-        <Style Selector="Button.LedgerAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#202320" />
-            <Setter Property="BorderBrush" Value="#485049" />
-            <Setter Property="Foreground" Value="#EEF0EC" />
-        </Style>
-        <Style Selector="Button.LedgerAction:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#262A26" />
-            <Setter Property="BorderBrush" Value="#576158" />
-        </Style>
-        <Style Selector="Button.LedgerAction:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="BorderBrush" Value="#F2B56B" />
-            <Setter Property="BorderThickness" Value="1" />
-        </Style>
-
-        <Style Selector="Button.LedgerActionPrimary">
-            <Setter Property="Background" Value="#202320" />
-            <Setter Property="Foreground" Value="#F2B56B" />
-            <Setter Property="BorderBrush" Value="#3B403B" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="2" />
-            <Setter Property="MinHeight" Value="44" />
-            <Setter Property="Padding" Value="18,10" />
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-        <Style Selector="Button.LedgerActionPrimary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#282C28" />
-            <Setter Property="BorderBrush" Value="#545B54" />
-            <Setter Property="Foreground" Value="#F6C482" />
-        </Style>
-        <Style Selector="Button.LedgerActionPrimary:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#2E332E" />
-            <Setter Property="BorderBrush" Value="#636B63" />
-        </Style>
-        <Style Selector="Button.LedgerActionPrimary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="BorderBrush" Value="#F2B56B" />
-            <Setter Property="BorderThickness" Value="1" />
-        </Style>
     </UserControl.Styles>
 
     <Grid>
@@ -224,12 +168,12 @@
                             Orientation="Horizontal"
                             Spacing="10"
                             VerticalAlignment="Center">
-                    <Button Classes="LedgerAction"
+                    <Button Classes="classroom-action choice"
                             AutomationProperties.AutomationId="FullScreenToggle"
                             Command="{Binding ToggleBoardFullScreenCommand}"
                             Content="{Binding FullScreenLabel}" />
                     <Button x:Name="OpenEntry"
-                            Classes="LedgerActionPrimary"
+                            Classes="classroom-action primary"
                             AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowEntryAction}"
                             Command="{Binding OpenEntryCommand}"
                             Content="{Binding EntryActionLabel}" />

@@ -36,7 +36,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private readonly TextBlock _pageStatus = new()
     {
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Muted,
-        FontFamily = Sans, FontSize = 13, FontWeight = FontWeight.Medium, MinWidth = 70,
+        FontFamily = Sans, FontSize = 14, FontWeight = FontWeight.Medium, MinWidth = 96, Margin = new(10, 0),
         TextAlignment = TextAlignment.Center
     };
     private readonly Button _previous = PageButton(true, "PreviousBoardPage");
@@ -50,6 +50,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     {
         RowDefinitions = new("*,Auto");
         AutomationProperties.SetAutomationId(_surface, "HomeworkCanvas");
+        AutomationProperties.SetAutomationId(_pageStatus, "BoardPageStatus");
         var pageControls = new Grid { ColumnDefinitions = new("44,Auto,44"), VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_pageStatus, 1);
         SetColumn(_next, 2);
@@ -471,17 +472,19 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private static Button PageButton(bool previous, string id)
     {
         string name = previous ? "上一页" : "下一页";
+        var chevron = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse(previous ? "M15,18 L9,12 L15,6" : "M9,18 L15,12 L9,6"),
+            StrokeThickness = 1.8, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+            Width = 16, Height = 16, Stretch = Stretch.Uniform
+        };
         var button = new Button
         {
-            Content = new Avalonia.Controls.Shapes.Path
-            {
-                Data = Geometry.Parse(previous ? "M9 3 L4 8 L9 13" : "M5 3 L10 8 L5 13"),
-                Stroke = Gold, StrokeThickness = 1.5, Width = 10, Height = 12, Stretch = Stretch.Uniform
-            },
+            Content = chevron,
             Width = 44, Height = 44, Padding = new(0), VerticalAlignment = VerticalAlignment.Center,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-            Classes = { "board-pager-button" }
+            Classes = { "classroom-action", "board-pager-button" }
         };
+        chevron.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, button.GetObservable(Button.ForegroundProperty));
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, name);
         AutomationProperties.SetAutomationId(button, id);
