@@ -3,17 +3,18 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 
 namespace Banjian.Views;
 
-internal sealed class QuickEntryMotion(Border scrim) : Animatable
+internal sealed class PanelMotion(Border scrim, double travel, int enterMilliseconds, int exitMilliseconds,
+    bool scrimLeads = false) : Animatable
 {
-    private const double Travel = 16;
     private static readonly Easing EnterEasing = new SplineEasing { X1 = .22, Y1 = 1, X2 = .36, Y2 = 1 };
     private static readonly Easing ExitEasing = new SplineEasing { X1 = .4, Y1 = 0, X2 = 1, Y2 = 1 };
     private static readonly StyledProperty<double> ProgressProperty =
-        AvaloniaProperty.Register<QuickEntryMotion, double>("Progress");
+        AvaloniaProperty.Register<PanelMotion, double>("Progress");
 
     private CancellationTokenSource? _current;
     private Control? _panel;
@@ -51,7 +52,7 @@ internal sealed class QuickEntryMotion(Border scrim) : Animatable
         _current = action;
         var animation = new Animation
         {
-            Duration = TimeSpan.FromMilliseconds(Math.Max(16, (open ? 180 : 120) * Math.Abs(to - from))),
+            Duration = TimeSpan.FromMilliseconds(Math.Max(16, (open ? enterMilliseconds : exitMilliseconds) * Math.Abs(to - from))),
             Easing = open ? EnterEasing : ExitEasing,
             FillMode = FillMode.Forward,
             Children =
@@ -85,9 +86,37 @@ internal sealed class QuickEntryMotion(Border scrim) : Animatable
 
     private void Apply(double progress)
     {
-        scrim.Opacity = progress;
-        if (_panel is not null) _panel.Opacity = progress;
-        _offset.Y = (1 - progress) * Travel;
+        scrim.Opacity = scrimLeads ? Math.Min(progress * 1.15, 1) : progress;
+        if (_panel is not null)
+            _panel.Opacity = scrimLeads ? Math.Max((progress - .10) / .90, 0) : progress;
+        _offset.Y = (1 - progress) * travel;
+    }
+
+    internal static RenderTargetBitmap? CaptureFrame(Control source)
+    {
+        if (source.Bounds is not { Width: > 0, Height: > 0 } bounds) return null;
+        // One pixel per DIP avoids Skia applying the DPI twice after nested clips.
+        var pixels = new PixelSize((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height));
+        RenderTargetBitmap? frame = null;
+        try
+        {
+            frame = new RenderTargetBitmap(pixels, new Vector(96, 96));
+            frame.Render(source);
+            return frame;
+        }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
+        {
+            frame?.Dispose();
+            return null;
+        }
+    }
+
+    internal static void ClearFrame(Image image)
+    {
+        image.IsVisible = false;
+        var frame = image.Source as RenderTargetBitmap;
+        image.Source = null;
+        frame?.Dispose();
     }
 
     private void Cancel()

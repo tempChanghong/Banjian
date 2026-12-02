@@ -83,6 +83,7 @@ internal sealed partial class BoardViewModel : ViewState
 
     public event Action? FullScreenRequested;
     internal event Action? LiveEntryClosingByUser;
+    internal event Action? BoardReaderClosingByUser;
 
     public string ClassName => _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
     public string BoardDateText => FormatBoardDate(_boardDate);
@@ -168,7 +169,7 @@ internal sealed partial class BoardViewModel : ViewState
             Changed(nameof(Detail));
             Changed(nameof(HasDetail));
         }, value => value is BoardCard);
-        CloseDetailCommand = Command(_ => ClearDetail());
+        CloseDetailCommand = Command(_ => CloseDetail());
         InitializeBoardPresentation();
         InitializeNotices(profile, noticeClient);
         InitializeLiveEntry(profile);
@@ -207,7 +208,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         if (NoticeCenterOpen && NoticeConnectionOpen) { CloseNoticeConnection(); return true; }
         if (NoticeCenterOpen) { CloseNotices(); return true; }
-        if (HasDetail) { ClearDetail(); return true; }
+        if (HasDetail) { CloseDetail(); return true; }
         if (!EntryOpen) return false;
         CloseEntry();
         return true;
@@ -229,6 +230,12 @@ internal sealed partial class BoardViewModel : ViewState
         LiveEntryClosingByUser?.Invoke();
         ChangeSection(Section.Board);
         UpdateLiveDate();
+    }
+
+    private void CloseDetail()
+    {
+        if (HasDetail) BoardReaderClosingByUser?.Invoke();
+        ClearDetail();
     }
 
     private void ClearDetail()

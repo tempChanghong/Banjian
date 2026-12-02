@@ -50,7 +50,7 @@ internal static partial class DesktopChecks
                     string windowProfile = Path.Combine(profile, size);
                     var (window, model) = await Open(windowProfile, width, height, BoardPresentation.Spread);
                     current = window;
-                    window.QuickEntryAnimationPreference = () => true;
+                    window.OverlayAnimationPreference = () => true;
                     if (!CloakWindows)
                     {
                         window.Activate();
@@ -164,7 +164,7 @@ internal static partial class DesktopChecks
                     Require(!model.HasLiveDraftStorageError && !model.EntryOpen && (CloakWindows || dock.IsFocused),
                         $"{size}: closing succeeds and restores focus after the file is unlocked", checks);
 
-                    window.QuickEntryAnimationPreference = () => false;
+                    window.OverlayAnimationPreference = () => false;
                     var instantOpen = await Record("reduced-motion-open", () => Trigger(dock));
                     Require(model.EntryOpen && sheet.IsEffectivelyVisible && editor.Text == draft &&
                             instantOpen.All(frame => !frame.Animating && Math.Abs(frame.OffsetY) < .1),
@@ -182,7 +182,7 @@ internal static partial class DesktopChecks
                     }
                     if (nativeKeyboard)
                     {
-                        window.QuickEntryAnimationPreference = () => true;
+                        window.OverlayAnimationPreference = () => true;
                         await Invoke(dock);
                         await WaitForNotice(() => !window.IsQuickEntryAnimating);
                         if (model.ActiveSubject != "数学") await Invoke(SubjectButton(window, "数学"));

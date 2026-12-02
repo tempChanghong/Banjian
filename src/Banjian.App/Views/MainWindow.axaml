@@ -143,7 +143,7 @@
                 </Grid>
             </Border>
             <!-- The editor stays in the board window as an overlay. -->
-            <Grid Grid.Row="1" ClipToBounds="True">
+            <Grid x:Name="OverlayHost" Grid.Row="1" ClipToBounds="True">
 
                 <ContentControl x:Name="BoardSurface"
                                 AutomationProperties.AutomationId="BoardSurface"
@@ -176,12 +176,15 @@
                                             KeyboardNavigation.TabNavigation="Cycle"/>
 
                 <!-- IN-WINDOW DETAIL OVERLAY (Strictly within Row 1 so Top Title Bar & 3 Buttons are NEVER obscured) -->
+                <Border x:Name="ReadingScrim" IsVisible="False" IsHitTestVisible="False"/>
+                <Image x:Name="ReadingExit" IsVisible="False" IsHitTestVisible="False"
+                       AutomationProperties.AccessibilityView="Raw"
+                       HorizontalAlignment="Left" VerticalAlignment="Top" Stretch="Fill"/>
+
                 <Grid x:Name="DetailOverlay" Grid.Column="0"
                       KeyboardNavigation.TabNavigation="Cycle"
-                      IsVisible="{Binding HasDetail}"
-                      Background="#CC12100D">
-                    <Border MaxWidth="860"
-                            Margin="48,32"
+                      IsVisible="False" IsEnabled="False" MaxWidth="860" Margin="48,32">
+                    <Border x:Name="DetailFrame"
                             Background="{DynamicResource ClassroomControlSurface}"
                             BorderBrush="{DynamicResource ClassroomControlOutline}"
                             BorderThickness="1"
@@ -271,7 +274,7 @@
                     </Border>
                 </Grid>
 
-                <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="{Binding NoticeCenterOpen}"
+                <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="False" IsEnabled="False"
                                        KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>
         </Grid>

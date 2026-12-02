@@ -34,10 +34,9 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid Background="#89110E0B" RowDefinitions="*" Margin="0">
-    <Border Background="{DynamicResource ClassroomControlSurface}"
-            BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1" CornerRadius="14"
-            MaxWidth="1000" MaxHeight="700" Margin="24" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+  <Grid x:Name="NoticeMotionPanel" MaxWidth="1000" MaxHeight="700" Margin="24">
+    <Border x:Name="NoticeFrame" Background="{DynamicResource ClassroomControlSurface}"
+            BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1" CornerRadius="14">
       <Grid RowDefinitions="Auto,*,Auto" Margin="18">
         <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
           <StackPanel VerticalAlignment="Center" Spacing="4">

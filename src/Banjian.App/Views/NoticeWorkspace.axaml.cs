@@ -11,6 +11,9 @@ internal sealed partial class NoticeWorkspace : UserControl
 
     public NoticeWorkspace() => InitializeComponent();
 
+    internal Grid MotionPanel => NoticeMotionPanel;
+    internal Border Frame => NoticeFrame;
+
     internal void FocusNotices(bool returningFromConnection)
     {
         if (returningFromConnection) OpenConnection.Focus();

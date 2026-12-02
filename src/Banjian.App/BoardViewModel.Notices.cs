@@ -336,6 +336,7 @@ internal sealed partial class BoardViewModel
 
     private void CloseNotices()
     {
+        if (NoticeCenterOpen && !_noticeConnectionOpen) BoardReaderClosingByUser?.Invoke();
         if (_noticeConnectionOpen) CloseNoticeConnection();
         NoticeCenterOpen = false;
         Changed(nameof(NoticeCenterOpen));

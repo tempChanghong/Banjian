@@ -36,8 +36,10 @@ internal sealed partial class MainWindow : Window
     internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
-        _quickEntryMotion = new QuickEntryMotion(QuickEntryScrim);
+        _quickEntryMotion = new PanelMotion(QuickEntryScrim, travel: 16, enterMilliseconds: 180, exitMilliseconds: 120);
+        _readingMotion = new PanelMotion(ReadingScrim, travel: 10, enterMilliseconds: 200, exitMilliseconds: 130, scrimLeads: true);
         SettleQuickEntryMotion(false);
+        SettleReadingMotion(false);
         BoardSurface.Content =
             presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
@@ -49,6 +51,7 @@ internal sealed partial class MainWindow : Window
             Model.LiveSelectionChangedByUser += LiveComposer.QueueBodyReveal;
             Model.PropertyChanged += OnEntryChanged;
             Model.LiveEntryClosingByUser += CaptureQuickEntryExit;
+            Model.BoardReaderClosingByUser += CaptureReadingExit;
             Model.PropertyChanged += OnBoardOverlayChanged;
             Model.FullScreenRequested += ToggleFullScreen;
             ResizeContent();
@@ -70,13 +73,17 @@ internal sealed partial class MainWindow : Window
         {
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
             _entryFocusVersion++;
+            _readingMotionVersion++;
+            _overlayFocusVersion++;
             LiveComposer.Close();
             SettleQuickEntryMotion(false);
+            SettleReadingMotion(false);
             if (DataContext is BoardViewModel model)
             {
                 model.LiveSelectionChangedByUser -= LiveComposer.QueueBodyReveal;
                 model.PropertyChanged -= OnEntryChanged;
                 model.LiveEntryClosingByUser -= CaptureQuickEntryExit;
+                model.BoardReaderClosingByUser -= CaptureReadingExit;
                 model.PropertyChanged -= OnBoardOverlayChanged;
                 model.FullScreenRequested -= ToggleFullScreen;
                 model.StopNotices();
@@ -112,6 +119,8 @@ internal sealed partial class MainWindow : Window
     {
         if (IsQuickEntryAnimating && DataContext is BoardViewModel model)
             SettleQuickEntryMotion(model.ShowLiveComposer);
+        if (IsReadingOverlayAnimating)
+            SettleReadingMotion(_boardOverlay != BoardOverlay.None);
     }
 
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
@@ -130,6 +139,7 @@ internal sealed partial class MainWindow : Window
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
+        DiscardOutdatedReadingExit(args.PropertyName);
         if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
             SyncDetailScroll();
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
@@ -161,6 +171,7 @@ internal sealed partial class MainWindow : Window
         BoardOverlay previous = _boardOverlay;
         if (previous == next) return;
         _boardOverlay = next;
+        UpdateReadingMotion(previous, next);
         OverlayOpener? opener = _boardOverlayOpener;
         if (next == BoardOverlay.None) _boardOverlayOpener = null;
         int version = ++_overlayFocusVersion;

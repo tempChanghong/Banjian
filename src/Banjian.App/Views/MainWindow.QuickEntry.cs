@@ -1,10 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -13,11 +11,11 @@ namespace Banjian.Views;
 internal sealed partial class MainWindow
 {
     private const uint GetClientAreaAnimation = 0x1042;
-    private readonly QuickEntryMotion _quickEntryMotion;
+    private readonly PanelMotion _quickEntryMotion;
     private int _entryFocusVersion;
     private bool _entryMotionWaitingForLayout;
 
-    internal Func<bool> QuickEntryAnimationPreference { get; set; } = SystemAllowsClientAnimations;
+    internal Func<bool> OverlayAnimationPreference { get; set; } = SystemAllowsClientAnimations;
     internal bool IsQuickEntryAnimating => _entryMotionWaitingForLayout || _quickEntryMotion.IsRunning;
 
     private void OnEntryChanged(object? sender, PropertyChangedEventArgs args)
@@ -29,7 +27,7 @@ internal sealed partial class MainWindow
         _entryMotionWaitingForLayout = false;
         if (open)
         {
-            ClearQuickEntryExit();
+            PanelMotion.ClearFrame(QuickEntryExit);
             _quickEntryMotion.UsePanel(LiveComposer);
             QuickEntryScrim.IsVisible = true;
             QuickEntryScrim.IsHitTestVisible = true;
@@ -54,7 +52,7 @@ internal sealed partial class MainWindow
             }, DispatcherPriority.Loaded);
         }
 
-        if (!QuickEntryAnimationPreference())
+        if (!OverlayAnimationPreference())
         {
             SettleQuickEntryMotion(open);
         }
@@ -91,44 +89,21 @@ internal sealed partial class MainWindow
     private void HideQuickEntryVisuals()
     {
         QuickEntryScrim.IsVisible = false;
-        ClearQuickEntryExit();
+        PanelMotion.ClearFrame(QuickEntryExit);
     }
 
     private void CaptureQuickEntryExit()
     {
         // Only an accepted manual close can retain a decorative frame of the editor.
-        if (!QuickEntryAnimationPreference() || !LiveComposer.IsEffectivelyVisible ||
+        if (!OverlayAnimationPreference() || !LiveComposer.IsEffectivelyVisible ||
             _inputPane?.State == InputPaneState.Open || LiveComposer.Margin.Bottom > 0 ||
-            LiveComposer.Content is not Control content ||
-            content.Bounds is not { Width: > 0, Height: > 0 } bounds)
+            LiveComposer.Content is not Control content || PanelMotion.CaptureFrame(content) is not { } frame)
             return;
 
-        // Use one pixel per DIP for the short-lived exit image. Skia can double-apply DPI after nested clips.
-        var pixels = new PixelSize((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height));
-        RenderTargetBitmap? frame = null;
-        try
-        {
-            frame = new RenderTargetBitmap(pixels, new Vector(96, 96));
-            frame.Render(content);
-        }
-        catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
-        {
-            frame?.Dispose();
-            return;
-        }
-
-        QuickEntryExit.Width = bounds.Width;
-        QuickEntryExit.Height = bounds.Height;
+        QuickEntryExit.Width = content.Bounds.Width;
+        QuickEntryExit.Height = content.Bounds.Height;
         QuickEntryExit.Source = frame;
         QuickEntryExit.IsVisible = true;
-    }
-
-    private void ClearQuickEntryExit()
-    {
-        QuickEntryExit.IsVisible = false;
-        var frame = QuickEntryExit.Source as RenderTargetBitmap;
-        QuickEntryExit.Source = null;
-        frame?.Dispose();
     }
 
     private static bool SystemAllowsClientAnimations() =>
