@@ -59,10 +59,16 @@ internal static partial class DesktopChecks
                 string[] selected = VisibleIds();
                 int selectedIndex = Array.FindIndex(model.AllCards.ToArray(), card => card.SubjectId == selected[0]);
                 string survivor = model.AllCards[selectedIndex + 1].SubjectId;
+                var focused = CardButtons(window).First();
+                Require(focused.Focus() && ReferenceEquals(window.FocusManager?.GetFocusedElement(), focused),
+                    "The original assignment accepts keyboard focus before deletion", checks);
                 feed.Remove([.. leading, selected[0]]);
                 await Refresh(18 - oldFirst.Length - leading.Length - 1);
                 Require(VisibleIds().Contains(survivor, StringComparer.Ordinal) && !previous.IsEnabled,
                     "When the selected assignment disappears, its nearest surviving neighbor stays visible", checks);
+                Require(window.FocusManager?.GetFocusedElement() is Button { CommandParameter: BoardCard item } &&
+                    item.SubjectId == survivor,
+                    "Keyboard focus transfers to the nearest surviving assignment", checks);
 
                 await Invoke(next);
                 string originalDate = model.BoardDateText;

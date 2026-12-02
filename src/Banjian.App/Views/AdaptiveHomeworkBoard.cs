@@ -115,10 +115,11 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         if (_model is null || width <= 0 || height <= 0) return;
         var cards = _model.AllCards;
         bool sameScope = _readingScope == _model.ReadingScope;
-        var pages = ReplayOrStandardPages(cards, width, height);
+        var pages = ReplayOrStandardPages(cards, width, height, out string? anchorId);
         _page = Math.Clamp(_page, 0, Math.Max(0, pages.Count - 1));
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button;
-        var focusedCard = focused?.CommandParameter as BoardCard;
+        var focusedCard = focused is not null && _surface.Children.Contains(focused)
+            ? focused.CommandParameter as BoardCard : null;
         _surface.Children.Clear();
         _ink.SetZones(pages[_page].Cards);
         _pager.IsVisible = pages.Count > 1;
@@ -143,8 +144,12 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             _surface.Children.Add(item.Button);
         }
         if (sameScope && focusedCard is not null)
-            _surface.Children.OfType<Button>().FirstOrDefault(b =>
-                b.CommandParameter is BoardCard card && card.SubjectId == focusedCard.SubjectId)?.Focus();
+        {
+            string targetId = anchorId ?? focusedCard.SubjectId;
+            var visibleCards = _surface.Children.OfType<Button>();
+            (visibleCards.FirstOrDefault(b => b.CommandParameter is BoardCard card && card.SubjectId == targetId) ??
+                visibleCards.FirstOrDefault())?.Focus();
+        }
         else if (ReferenceEquals(focused, _next) && !_next.IsEnabled) _previous.Focus();
         else if (ReferenceEquals(focused, _previous) && !_previous.IsEnabled) _next.Focus();
     }

@@ -39,8 +39,9 @@ internal sealed partial class AdaptiveHomeworkBoard
     private bool UseLeafFlow => _leafReplay || _model?.ShowSchoolNoticeBoard == true;
     private bool PreferOnePage => _model?.OnePageLayoutReplay ?? (_model is { ShowSchoolNoticeBoard: true, BoardDistanceActive: false });
 
-    private List<Layout> ReplayOrStandardPages(IReadOnlyList<BoardCard> cards, double width, double height)
+    private List<Layout> ReplayOrStandardPages(IReadOnlyList<BoardCard> cards, double width, double height, out string? anchorId)
     {
+        anchorId = null;
         var scope = _model!.ReadingScope;
         if (_readingScope != scope)
         {
@@ -62,13 +63,13 @@ internal sealed partial class AdaptiveHomeworkBoard
         _replayPlans++;
         if (UseLeafFlow && _lastReplayKey is { } previous && previous.Distance == key.Distance &&
             previous.OnePage == key.OnePage && _lastReplayPages is { Count: > 0 } oldPages)
-            _page = FindReadingPage(oldPages, pages);
+            (_page, anchorId) = FindReadingPage(oldPages, pages);
         _lastReplayKey = key;
         _lastReplayPages = pages;
         return pages;
     }
 
-    private int FindReadingPage(IReadOnlyList<Layout> oldPages, IReadOnlyList<Layout> pages)
+    private (int Page, string? AnchorId) FindReadingPage(IReadOnlyList<Layout> oldPages, IReadOnlyList<Layout> pages)
     {
         var destinationById = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < pages.Count; i++)
@@ -79,7 +80,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         string? selectedId = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button focused &&
             _surface.Children.Contains(focused) && focused.CommandParameter is BoardCard selected ? selected.SubjectId : null;
         if (selectedId is not null && destinationById.TryGetValue(selectedId, out int selectedPage))
-            return selectedPage;
+            return (selectedPage, selectedId);
 
         var before = oldPages.SelectMany(page => page.Cards).Select(slot => ((BoardCard)slot.Button.CommandParameter!).SubjectId).ToArray();
         int anchor = selectedId is null ? -1 : Array.IndexOf(before, selectedId);
@@ -88,11 +89,11 @@ internal sealed partial class AdaptiveHomeworkBoard
         for (int distance = 0; distance < before.Length; distance++)
         {
             int next = anchor + distance, previous = anchor - distance;
-            if (next < before.Length && destinationById.TryGetValue(before[next], out int page)) return page;
+            if (next < before.Length && destinationById.TryGetValue(before[next], out int page)) return (page, before[next]);
             if (distance > 0 && previous >= 0 && previous < before.Length &&
-                destinationById.TryGetValue(before[previous], out page)) return page;
+                destinationById.TryGetValue(before[previous], out page)) return (page, before[previous]);
         }
-        return Math.Clamp(_page, 0, pages.Count - 1);
+        return (Math.Clamp(_page, 0, pages.Count - 1), null);
     }
 
     private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale)
