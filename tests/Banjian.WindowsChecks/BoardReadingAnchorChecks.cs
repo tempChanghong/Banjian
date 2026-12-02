@@ -126,9 +126,9 @@ internal static partial class DesktopChecks
         return error is null ? 0 : 1;
     }
 
-    private sealed class ReadingAnchorFeed : HttpMessageHandler
+    private sealed class ReadingAnchorFeed(int cardCount = 18) : HttpMessageHandler
     {
-        private int[] _items = Enumerable.Range(1, 18).ToArray();
+        private int[] _items = Enumerable.Range(1, cardCount).ToArray();
 
         public void Remove(IEnumerable<string> ids)
         {
@@ -156,7 +156,7 @@ internal static partial class DesktopChecks
                 title = $"第 {number:00} 份作业 · {date}",
                 content = string.Join("\n\n", Enumerable.Repeat(
                     "写出解题过程并圈出关键条件。核对练习册本章例题，按顺序对照原题，完成后补上一句理由。", 3)),
-                publishAt = now.AddMinutes(-25 + number),
+                publishAt = now.AddMinutes(number - Math.Max(25, cardCount + 7)),
                 targets = new[] { new { workspaceId = "scope", workspace = new { type = "ADMIN_CLASS", name = "样例班" } } }
             });
             return Success(new { boardDate = date, generatedAt = now, workspaceIds = new[] { "scope" }, nextAfterId = (string?)null, items });

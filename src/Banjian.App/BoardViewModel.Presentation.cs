@@ -35,6 +35,7 @@ internal sealed partial class BoardViewModel
     public string BoardSecondaryTabText => OnePageLayoutReplay.HasValue ? "适应模式" : "远观";
     public bool BoardPrimaryTabActive => OnePageLayoutReplay ?? BoardOnePageActive;
     public bool BoardSecondaryTabActive => !BoardPrimaryTabActive;
+    internal event Action? BoardReadingModeChangedByUser;
     public ICommand BoardPrimaryTabCommand { get; private set; } = null!;
     public ICommand BoardSecondaryTabCommand { get; private set; } = null!;
     public ICommand PreviousBoardDateCommand { get; private set; } = null!;
@@ -128,8 +129,10 @@ internal sealed partial class BoardViewModel
 
     private void SelectBoardTab(bool primary)
     {
+        if (BoardPrimaryTabActive == primary) return;
         if (OnePageLayoutReplay.HasValue) SetLayoutModeReplay(primary);
         else SetBoardDistance(!primary);
+        BoardReadingModeChangedByUser?.Invoke();
     }
 }
 

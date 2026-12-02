@@ -56,7 +56,7 @@ internal sealed partial class MainWindow
         NoticePanel.IsEnabled = notice;
         NoticePanel.IsVisible = notice;
 
-        if (!OverlayAnimationPreference() || (!open && ReadingExit.Source is null))
+        if (!AnimationPreference() || (!open && ReadingExit.Source is null))
         {
             SettleReadingMotion(open);
         }
@@ -97,7 +97,7 @@ internal sealed partial class MainWindow
 
     private void CaptureReadingExit()
     {
-        if (!OverlayAnimationPreference() || _inputPane?.State == InputPaneState.Open ||
+        if (!AnimationPreference() || _inputPane?.State == InputPaneState.Open ||
             _boardOverlay is not (BoardOverlay.Detail or BoardOverlay.Notices) ||
             ReadingPanel(_boardOverlay) is not { IsEffectivelyVisible: true } panel ||
             panel.GetVisualParent() is not { } parent ||

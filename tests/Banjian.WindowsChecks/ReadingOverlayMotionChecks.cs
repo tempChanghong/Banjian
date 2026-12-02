@@ -49,7 +49,7 @@ internal static partial class DesktopChecks
                         card.IsFeatured ? card with { Body = longBody } : card).ToArray();
                     var (window, model) = await Open(Path.Combine(profile, size), width, height, BoardPresentation.Spread, trialCards: fixture);
                     current = window;
-                    window.OverlayAnimationPreference = () => true;
+                    window.AnimationPreference = () => true;
                     if (!CloakWindows)
                     {
                         window.Topmost = desktopCapture;
@@ -161,7 +161,7 @@ internal static partial class DesktopChecks
                     await Back();
                     await WaitForNotice(() => !window.IsReadingOverlayAnimating);
 
-                    window.OverlayAnimationPreference = () => false;
+                    window.AnimationPreference = () => false;
                     var reduced = await Record("reduced-motion", async () =>
                     {
                         await Trigger(card);
@@ -178,7 +178,7 @@ internal static partial class DesktopChecks
                             (CloakWindows || dock.IsFocused),
                         $"{size}: reduced motion leaves neither exit imagery nor stale focus", checks);
 
-                    window.OverlayAnimationPreference = () => true;
+                    window.AnimationPreference = () => true;
                     opener = card;
                     await Record("detail-scope-change", async () =>
                     {

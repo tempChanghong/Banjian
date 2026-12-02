@@ -51,6 +51,13 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         RowDefinitions = new("*,Auto");
         AutomationProperties.SetAutomationId(_surface, "HomeworkCanvas");
         AutomationProperties.SetAutomationId(_pageStatus, "BoardPageStatus");
+        _boardMotion = new MotionProgress(ApplyBoardMotion);
+        _motionPlane.RenderTransform = _motionOffset;
+        _motionPlane.Children.Add(_ink);
+        _motionPlane.Children.Add(_surface);
+        var viewport = new Grid { ClipToBounds = true, Children = { _motionPlane } };
+        AutomationProperties.SetAutomationId(_motionPlane, "HomeworkMotionPlane");
+        AutomationProperties.SetAutomationId(viewport, "HomeworkMotionViewport");
         var pageControls = new Grid { ColumnDefinitions = new("44,Auto,44"), VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_pageStatus, 1);
         SetColumn(_next, 2);
@@ -65,29 +72,53 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         };
         AutomationProperties.SetAutomationId(_pager, "HomeworkPager");
         SetRow(_pager, 1);
-        Children.Add(_ink);
-        Children.Add(_surface);
+        Children.Add(viewport);
         Children.Add(_pager);
-        _previous.Click += (_, _) => { _page--; Refresh(); };
-        _next.Click += (_, _) => { _page++; Refresh(); };
+        _previous.Click += (_, _) => MovePage(-1);
+        _next.Click += (_, _) => MovePage(1);
         SizeChanged += (_, _) => QueueRefresh();
+        PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled)
+                SettleBoardMotion();
+        };
         DataContextChanged += (_, _) => SetModel(DataContext as BoardViewModel);
-        AttachedToVisualTree += (_, _) => SetModel(DataContext as BoardViewModel);
-        DetachedFromVisualTree += (_, _) => SetModel(null);
+        AttachedToVisualTree += (_, _) =>
+        {
+            _motionWindow = TopLevel.GetTopLevel(this) as MainWindow;
+            if (_motionWindow is not null) _motionWindow.ScalingChanged += OnBoardScalingChanged;
+            SetModel(DataContext as BoardViewModel);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_motionWindow is not null) _motionWindow.ScalingChanged -= OnBoardScalingChanged;
+            _motionWindow = null;
+            SetModel(null);
+        };
     }
 
     private void SetModel(BoardViewModel? model)
     {
         if (ReferenceEquals(model, _model)) return;
-        if (_model is not null) _model.PropertyChanged -= OnModelChanged;
+        if (_model is not null)
+        {
+            _model.PropertyChanged -= OnModelChanged;
+            _model.BoardReadingModeChangedByUser -= QueueModeMotion;
+        }
         _model = model;
         _readingScope = null;
-        if (_model is not null) _model.PropertyChanged += OnModelChanged;
+        if (_model is not null)
+        {
+            _model.PropertyChanged += OnModelChanged;
+            _model.BoardReadingModeChangedByUser += QueueModeMotion;
+        }
         QueueRefresh();
     }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if ((_animateModeOnRefresh || IsBoardAnimating) && _readingScope != _model?.ReadingScope)
+            SettleBoardMotion();
         if (UseLeafFlow && args.PropertyName == nameof(BoardViewModel.BoardDateText))
             QueueRefresh();
         if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDistanceActive) or
@@ -101,23 +132,33 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private void QueueRefresh()
     {
+        SettleBoardMotion();
         if (_queued) return;
         _queued = true;
         Dispatcher.UIThread.Post(() =>
         {
             _queued = false;
-            Refresh();
+            Refresh(_animateModeOnRefresh ? BoardNavigation.Mode : BoardNavigation.None);
         }, DispatcherPriority.Background);
     }
 
-    private void Refresh()
+    private void Refresh(BoardNavigation navigation)
     {
+        SettleBoardMotion();
         double width = Bounds.Width, height = Bounds.Height;
         if (_model is null || width <= 0 || height <= 0) return;
         var cards = _model.AllCards;
         bool sameScope = _readingScope == _model.ReadingScope;
         var pages = ReplayOrStandardPages(cards, width, height, out string? anchorId);
         _page = Math.Clamp(_page, 0, Math.Max(0, pages.Count - 1));
+        bool animate = sameScope && (navigation switch
+        {
+            BoardNavigation.Previous or BoardNavigation.Next => _renderedPage != _page,
+            BoardNavigation.Mode => _renderedPrimaryMode != _model.BoardPrimaryTabActive,
+            _ => false
+        });
+        _renderedPage = _page;
+        _renderedPrimaryMode = _model.BoardPrimaryTabActive;
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button;
         var focusedCard = focused is not null && _surface.Children.Contains(focused)
             ? focused.CommandParameter as BoardCard : null;
@@ -153,6 +194,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         }
         else if (ReferenceEquals(focused, _next) && !_next.IsEnabled) _previous.Focus();
         else if (ReferenceEquals(focused, _previous) && !_previous.IsEnabled) _next.Focus();
+        if (animate) StartBoardMotion(navigation);
     }
 
     private List<Layout> StandardPages(IReadOnlyList<BoardCard> cards, double width, double height)

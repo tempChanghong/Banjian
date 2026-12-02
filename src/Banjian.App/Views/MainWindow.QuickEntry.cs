@@ -15,7 +15,7 @@ internal sealed partial class MainWindow
     private int _entryFocusVersion;
     private bool _entryMotionWaitingForLayout;
 
-    internal Func<bool> OverlayAnimationPreference { get; set; } = SystemAllowsClientAnimations;
+    internal Func<bool> AnimationPreference { get; set; } = SystemAllowsClientAnimations;
     internal bool IsQuickEntryAnimating => _entryMotionWaitingForLayout || _quickEntryMotion.IsRunning;
 
     private void OnEntryChanged(object? sender, PropertyChangedEventArgs args)
@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
             }, DispatcherPriority.Loaded);
         }
 
-        if (!OverlayAnimationPreference())
+        if (!AnimationPreference())
         {
             SettleQuickEntryMotion(open);
         }
@@ -95,7 +95,7 @@ internal sealed partial class MainWindow
     private void CaptureQuickEntryExit()
     {
         // Only an accepted manual close can retain a decorative frame of the editor.
-        if (!OverlayAnimationPreference() || !LiveComposer.IsEffectivelyVisible ||
+        if (!AnimationPreference() || !LiveComposer.IsEffectivelyVisible ||
             _inputPane?.State == InputPaneState.Open || LiveComposer.Margin.Bottom > 0 ||
             LiveComposer.Content is not Control content || PanelMotion.CaptureFrame(content) is not { } frame)
             return;
