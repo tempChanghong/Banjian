@@ -12,9 +12,14 @@ internal static class Program
         var presentation = layout >= 0 && layout + 1 < args.Length && args[layout + 1] == "ledger"
             ? BoardPresentation.Ledger : BoardPresentation.Spread;
 
+        bool entryPreview = args.Contains("--vs-entry-preview", StringComparer.Ordinal);
         string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian");
         int option = Array.IndexOf(args, "--profile");
-        if (option >= 0 && option + 1 < args.Length)
+        if (entryPreview)
+        {
+            profile = Path.Combine(AppContext.BaseDirectory, "vs-profile", "entry-preview");
+        }
+        else if (option >= 0 && option + 1 < args.Length)
         {
             profile = Path.GetFullPath(args[option + 1]);
         }
@@ -29,7 +34,7 @@ internal static class Program
         using var session = new Mutex(true, $"Local\\Banjian-{key}", out bool first);
         if (!first) return;
 
-        AppBuilder.Configure(() => new App { Profile = profile, Presentation = presentation })
+        AppBuilder.Configure(() => new App { Profile = profile, Presentation = presentation, EntryPreview = entryPreview })
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime([]);
     }

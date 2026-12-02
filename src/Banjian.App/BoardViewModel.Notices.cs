@@ -32,6 +32,7 @@ internal sealed partial class BoardViewModel
     private TimeSpan _noticeBackoff;
     private bool _noticeRateLimited;
     private bool _schoolNotices;
+    private readonly bool _entryPreview;
     private bool _noticeConnectionOpen;
     private string _noticeStatus = "";
     private string _noticeConnectionFeedback = "";
@@ -39,8 +40,8 @@ internal sealed partial class BoardViewModel
     public bool NoticeCenterOpen { get; private set; }
     public bool NoticeConnectionOpen => _noticeConnectionOpen;
     public bool NoticeListOpen => !_noticeConnectionOpen;
-    public bool NoticeConnectionActive => _noticeScreen is not null;
-    public bool ShowDemoEntry => !_schoolNotices;
+    public bool NoticeConnectionActive => !_entryPreview && _noticeScreen is not null;
+    public bool ShowDemoEntry => !ShowLiveEntry;
     public bool ShowSchoolNoticeBoard => _schoolNotices;
     public string NoticeServer { get; set; } = "";
     public string NoticeSchoolCode { get; set; } = "";
@@ -96,9 +97,9 @@ internal sealed partial class BoardViewModel
             SelectNotice((SchoolNotice)value!);
         }, value => value is SchoolNotice);
         CloseNoticesCommand = Command(_ => CloseNotices());
-        OpenNoticeConnectionCommand = Command(_ => SetNoticeConnection(true));
+        OpenNoticeConnectionCommand = Command(_ => SetNoticeConnection(true), _ => !_entryPreview);
         CloseNoticeConnectionCommand = Command(_ => CloseNoticeConnection());
-        ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(), _ => _noticeRequest is null);
+        ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(), _ => !_entryPreview && _noticeRequest is null);
         RefreshNoticesCommand = Command(_ => _ = ReadNoticesAsync(refreshEntryContext: true), _ => CanRefreshNotices());
         DisconnectNoticesCommand = Command(_ => DisconnectNotices(), _ => _schoolNotices);
         SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
@@ -109,6 +110,12 @@ internal sealed partial class BoardViewModel
             if (CanRefreshNotices() && DateTimeOffset.UtcNow >= _noticeNextRead) _ = ReadNoticesAsync();
             else if (_noticeRateLimited && DateTimeOffset.UtcNow >= _noticeNextRead) RaiseCommandStates();
         };
+        if (_entryPreview)
+        {
+            _noticeScreen = SchoolEntryPreview.Screen;
+            return;
+        }
+
         try
         {
             if (_noticeProfile.Load() is { } saved && SchoolNoticeClient.TryOrigin(saved.Origin, out _))
@@ -136,7 +143,7 @@ internal sealed partial class BoardViewModel
 
     internal void StartNotices()
     {
-        if (_noticeScreen is null) return;
+        if (_entryPreview || _noticeScreen is null) return;
         _noticeTimer.Start();
         RefreshSchoolDate();
         _ = RefreshLiveContextAsync();
@@ -150,7 +157,7 @@ internal sealed partial class BoardViewModel
         StopLiveRequests();
     }
 
-    private bool CanRefreshNotices() => _noticeScreen is not null && _noticeRequest is null && !_noticeConnectionOpen &&
+    private bool CanRefreshNotices() => !_entryPreview && _noticeScreen is not null && _noticeRequest is null && !_noticeConnectionOpen &&
         (!_noticeRateLimited || DateTimeOffset.UtcNow >= _noticeNextRead);
 
     private async Task ConnectNoticesAsync()

@@ -10,6 +10,16 @@
     ]
   },
   {
+    "Name": "班笺 · 学校联调",
+    "Projects": [
+      {
+        "Path": "src\\Banjian.App\\Banjian.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "学校联调"
+      }
+    ]
+  },
+  {
     "Name": "班笺 · Ledger 调试",
     "Projects": [
       {

@@ -29,12 +29,14 @@ internal static partial class DesktopChecks
             return CheckOverlayFocus(overlayOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
             return CheckSchoolNotices(noticeOutput, fixture);
+        if (OperatingSystem.IsWindows() && args is [var previewOutput, "--entry-preview"])
+            return CheckEntryPreview(previewOutput);
         if (OperatingSystem.IsWindows() && args is [var entryOutput, "--entry", var entryFixture])
             return CheckLiveEntry(entryOutput, entryFixture);
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

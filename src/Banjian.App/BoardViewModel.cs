@@ -106,7 +106,7 @@ internal sealed partial class BoardViewModel : ViewState
     public string ScopeLabel => $"{ClassName} · {BoardDateText}";
     public string TargetLabel => ShowLiveEntry ? LiveTargetLabel : _active.SubjectInfo.TargetId == "class-4" ? $"行政班 · {_active.Scope}" : $"走班 · {_active.Scope}";
     public string ActiveSubject => ShowLiveEntry ? _liveSelected?.Subject ?? "选择科目" : _active.Subject;
-    public string SyncLabel => _schoolNotices ? "学校作业板" : _workspace is null ? "本机记录暂不可读" : "本地演示";
+    public string SyncLabel => _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _workspace is null ? "本机记录暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
     public bool Editing => _section == Section.Editing;
@@ -202,9 +202,10 @@ internal sealed partial class BoardViewModel : ViewState
     }
 
     internal BoardViewModel(string profile, SchoolNoticeClient? noticeClient,
-        IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock)
+        IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false)
     {
         _schoolClock = schoolClock;
+        _entryPreview = entryPreview;
         _trialCards = trialCards ?? TrialBoard.Cards;
         _trialRows = TrialBoard.Subjects.Select(subject => new EntryRow(subject)).ToArray();
         _active = _trialRows[0];

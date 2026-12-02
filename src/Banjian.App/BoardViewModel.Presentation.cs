@@ -16,7 +16,7 @@ internal sealed partial class BoardViewModel
     public string BoardCorrectionText => TrialBoard.Correction;
     public int BoardNoticeColumn => ShowBoardCorrection ? 1 : 0;
     public int BoardNoticeColumnSpan => ShowBoardCorrection ? 1 : 2;
-    public bool ShowDemoBoardNotice => ShowDemoEntry && _boardDate == TrialBoard.Scope.Date;
+    public bool ShowDemoBoardNotice => !_schoolNotices && _boardDate == TrialBoard.Scope.Date;
     public string BoardDockDate => $"{_boardDate.Month}/{_boardDate.Day}";
     public bool BoardDateIsToday => _boardDate == (_schoolNotices ? SchoolToday : TrialBoard.Scope.Date);
     public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
@@ -89,7 +89,7 @@ internal sealed partial class BoardViewModel
     {
         if (_boardDate == date) return;
         _boardDate = date;
-        if (_schoolNotices)
+        if (ShowLiveEntry)
         {
             if (!ShowLiveComposer) SetFeedback("");
             SetLiveSaveNotice("");
