@@ -6,7 +6,10 @@ namespace Banjian;
 internal sealed partial class BoardViewModel
 {
     private static readonly DateTimeFormatInfo ChineseDate = CultureInfo.GetCultureInfo("zh-CN").DateTimeFormat;
+    private readonly TimeProvider _schoolClock;
     private DateOnly _boardDate = TrialBoard.Scope.Date;
+    private bool _followSchoolToday = true;
+    private DateOnly? _lastSchoolToday;
     private bool _boardDistance;
 
     public bool ShowBoardCorrection => ShowDemoBoardNotice && ReferenceEquals(_trialCards, TrialBoard.Cards);
@@ -17,7 +20,8 @@ internal sealed partial class BoardViewModel
     public string BoardDockDate => $"{_boardDate.Month}/{_boardDate.Day}";
     public bool BoardDateIsToday => _boardDate == (_schoolNotices ? SchoolToday : TrialBoard.Scope.Date);
     public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
-    private static DateOnly SchoolToday => DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).DateTime);
+    private DateOnly SchoolToday => DateOnly.FromDateTime(_schoolClock.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).DateTime);
+    private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
     public bool ShowBoardDateNavigation => !_schoolNotices || _noticeScreen is not null;
     public string BoardEmptyText => _schoolNotices && _noticeSnapshot?.Date != _boardDate
         ? (_noticeScreen is null ? "连接学校后查看作业" : "尚未取得这一天的作业")
@@ -40,11 +44,11 @@ internal sealed partial class BoardViewModel
 
     private void InitializeBoardPresentation()
     {
-        PreviousBoardDateCommand = Command(_ => ChangeBoardDate(_boardDate.AddDays(-1)),
+        PreviousBoardDateCommand = Command(_ => SelectBoardDate(_boardDate.AddDays(-1), followToday: false),
             _ => ShowBoardDateNavigation && !EntryOpen && !_noticeConnectionOpen && _boardDate > DateOnly.MinValue);
-        TodayBoardDateCommand = Command(_ => ChangeBoardDate(_schoolNotices ? SchoolToday : TrialBoard.Scope.Date),
+        TodayBoardDateCommand = Command(_ => SelectBoardDate(_schoolNotices ? SchoolToday : TrialBoard.Scope.Date, followToday: true),
             _ => ShowBoardDateNavigation && !EntryOpen && !_noticeConnectionOpen);
-        NextBoardDateCommand = Command(_ => ChangeBoardDate(_boardDate.AddDays(1)),
+        NextBoardDateCommand = Command(_ => SelectBoardDate(_boardDate.AddDays(1), followToday: false),
             _ => ShowBoardDateNavigation && !EntryOpen && !_noticeConnectionOpen && _boardDate < DateOnly.MaxValue);
         BoardOnePageCommand = Command(_ => SetBoardDistance(false));
         BoardDistanceCommand = Command(_ => SetBoardDistance(true));
@@ -57,13 +61,35 @@ internal sealed partial class BoardViewModel
         });
     }
 
+    private void SelectBoardDate(DateOnly date, bool followToday)
+    {
+        _followSchoolToday = followToday;
+        ChangeBoardDate(date);
+    }
+
+    internal void RefreshSchoolDate()
+    {
+        if (!_schoolNotices || _noticeScreen is null) return;
+        DateOnly today = SchoolToday;
+        if (today == _lastSchoolToday) return;
+        _lastSchoolToday = today;
+        if (_followSchoolToday && _boardDate != today)
+            ChangeBoardDate(today);
+        else
+        {
+            Changed(nameof(BoardDateIsToday));
+            Changed(nameof(BoardDockTodayLabel));
+            Changed(nameof(BoardEmptyText));
+        }
+    }
+
     private void ChangeBoardDate(DateOnly date)
     {
         if (_boardDate == date) return;
         _boardDate = date;
         if (_schoolNotices)
         {
-            SetFeedback("");
+            if (!ShowLiveComposer) SetFeedback("");
             SetLiveSaveNotice("");
             UpdateLiveDate();
         }

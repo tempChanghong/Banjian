@@ -80,15 +80,8 @@ internal static partial class DesktopChecks
             const int insertAt = 1;
             editor.CaretIndex = insertAt;
             var presenter = editor.GetVisualDescendants().OfType<TextPresenter>().First();
-            foreach (byte key in new byte[] { 0x4E, 0x49 })
-            {
-                if (GetForegroundWindow() != handle || !editor.IsFocused)
-                    throw new InvalidOperationException("The test editor lost foreground input.");
-                keybd_event(key, 0, 0, UIntPtr.Zero);
-                keybd_event(key, 0, 2, UIntPtr.Zero);
-                await Task.Delay(160);
-            }
-            await WaitForLayout();
+            var model = (BoardViewModel)window.DataContext!;
+            await StartPinyin();
             string? preedit = presenter.PreeditText;
             Require(!string.IsNullOrEmpty(preedit) && editor.Text == before,
                 "Microsoft Pinyin has real uncommitted preedit text inside the draft", checks);
@@ -97,10 +90,21 @@ internal static partial class DesktopChecks
             Require(editor.Text == before && editor.IsFocused && presenter.PreeditText == preedit &&
                     Named<TextBlock>(window, "LiveQuickInputHint").IsEffectivelyVisible,
                 "A quick word leaves the real Pinyin candidate and original draft untouched before confirmation", checks);
-            if (GetForegroundWindow() != handle || !editor.IsFocused)
-                throw new InvalidOperationException("Cannot confirm the Pinyin candidate without editor focus.");
-            keybd_event(0x20, 0, 0, UIntPtr.Zero);
-            keybd_event(0x20, 0, 2, UIntPtr.Zero);
+
+            SendKey(0x1B);
+            await WaitForNotice(() => string.IsNullOrEmpty(presenter.PreeditText));
+            Require(model.EntryOpen && !model.HasLiveJob && editor.IsFocused && editor.Text == before && editor.CaretIndex == insertAt,
+                "Hardware Escape cancels real Pinyin without closing the sheet or changing the draft", checks);
+            await StartPinyin();
+            SendKey(0x0D);
+            await WaitForNotice(() => string.IsNullOrEmpty(presenter.PreeditText));
+            Require(model.EntryOpen && !model.HasLiveJob && editor.IsFocused,
+                "Hardware Enter resolves real Pinyin without publishing the homework", checks);
+
+            editor.Text = before;
+            editor.CaretIndex = insertAt;
+            await StartPinyin();
+            SendKey(0x20);
             await WaitForNotice(() => string.IsNullOrEmpty(presenter.PreeditText) && editor.Text != before);
             string committed = editor.Text!;
             int candidateLength = committed.Length - before.Length;
@@ -118,9 +122,25 @@ internal static partial class DesktopChecks
             await Snapshot(window, output, "02b-native-keyboard-docked.png");
             editor.Text = savedDraft;
             await Invoke(publish);
-            var model = (BoardViewModel)window.DataContext!;
             await WaitForNotice(() => !model.HasLiveJob && model.LiveSaveNotice.Contains("已保存到", StringComparison.Ordinal));
             Require(!model.EntryOpen && model.ShowLiveSaveNotice, "While the native keyboard is up, save succeeds and returns to the homework board", checks);
+
+            async Task StartPinyin()
+            {
+                SendKey(0x4E);
+                await Task.Delay(160);
+                SendKey(0x49);
+                await WaitForLayout();
+                await WaitForNotice(() => !string.IsNullOrEmpty(presenter.PreeditText));
+            }
+
+            void SendKey(byte key)
+            {
+                if (GetForegroundWindow() != handle || !editor.IsFocused)
+                    throw new InvalidOperationException("The test editor lost foreground input.");
+                keybd_event(key, 0, 0, UIntPtr.Zero);
+                keybd_event(key, 0, 2, UIntPtr.Zero);
+            }
         }
         finally
         {

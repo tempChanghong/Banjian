@@ -300,8 +300,15 @@
                 <ContentControl x:Name="BoardSurface"
                                 AutomationProperties.AutomationId="BoardSurface"
                                 HorizontalContentAlignment="Stretch"
-                                VerticalContentAlignment="Stretch"
-                                IsEnabled="{Binding !EntryOpen}" />
+                                VerticalContentAlignment="Stretch">
+                    <ContentControl.IsEnabled>
+                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="!EntryOpen" />
+                            <Binding Path="!HasDetail" />
+                            <Binding Path="!NoticeCenterOpen" />
+                        </MultiBinding>
+                    </ContentControl.IsEnabled>
+                </ContentControl>
                 <Border IsVisible="{Binding ShowLiveSaveNotice}" IsHitTestVisible="False"
                         AutomationProperties.AutomationId="LiveSavedNotice"
                         HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,92"
@@ -636,8 +643,8 @@
                 </Border>
 
                 <!-- IN-WINDOW DETAIL OVERLAY (Strictly within Row 1 so Top Title Bar & 3 Buttons are NEVER obscured) -->
-                <Grid Grid.Column="0"
-
+                <Grid x:Name="DetailOverlay" Grid.Column="0"
+                      KeyboardNavigation.TabNavigation="Cycle"
                       IsVisible="{Binding HasDetail}"
                       Background="#CC0F1110">
                     <Border MaxWidth="860"
@@ -675,10 +682,16 @@
                             </Border>
 
                             <!-- Scrollable Full Assignment Detail -->
-                            <ScrollViewer Grid.Row="1"
+                            <ScrollViewer x:Name="DetailReader" Grid.Row="1" Focusable="True"
+                                          AutomationProperties.Name="作业全文" AutomationProperties.AutomationId="DetailReader"
                                           VerticalScrollBarVisibility="Auto"
                                           HorizontalScrollBarVisibility="Disabled"
                                           Padding="28,22,28,28">
+                                <ScrollViewer.FocusAdorner>
+                                    <Template>
+                                        <Border BorderBrush="#CBB17E" BorderThickness="1" IsHitTestVisible="False" />
+                                    </Template>
+                                </ScrollViewer.FocusAdorner>
                                 <StackPanel Spacing="11">
                                     <TextBlock Text="{Binding Detail.Title}" FontSize="26" FontWeight="Bold"
                                                IsVisible="{Binding Detail.Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -717,7 +730,8 @@
                     </Border>
                 </Grid>
 
-                <views:NoticeWorkspace IsVisible="{Binding NoticeCenterOpen}" />
+                <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="{Binding NoticeCenterOpen}"
+                                       KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>
         </Grid>
     </Border>

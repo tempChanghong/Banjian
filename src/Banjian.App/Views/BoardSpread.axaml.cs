@@ -31,6 +31,14 @@ internal sealed partial class BoardSpread : UserControl
         if (BoardClock.Text != time) BoardClock.Text = time;
     }
 
+    private void OpenSchoolConnectionFromTools(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not BoardViewModel model || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        window.RememberBoardOverlayOpener(ToolsDockButton);
+        ToolsDockButton.Flyout?.Hide();
+        model.OpenBoardSchoolConnectionCommand.Execute(null);
+    }
+
     private void CloseDockFlyouts(object? sender, RoutedEventArgs args) => Dispatcher.UIThread.Post(() =>
     {
         (ToolsDockButton.Flyout as PopupFlyoutBase)?.Hide();

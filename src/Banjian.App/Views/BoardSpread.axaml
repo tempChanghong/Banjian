@@ -314,7 +314,7 @@
         <Button.Flyout>
           <Flyout Placement="Top">
             <StackPanel Spacing="6" MinWidth="180">
-              <Button Content="学校接入" Command="{Binding OpenBoardSchoolConnectionCommand}" Click="CloseDockFlyouts" HorizontalAlignment="Stretch" MinHeight="44" />
+              <Button Content="学校接入" Click="OpenSchoolConnectionFromTools" HorizontalAlignment="Stretch" MinHeight="44" />
               <Button Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}" Command="{Binding RefreshNoticesCommand}" Click="CloseDockFlyouts" HorizontalAlignment="Stretch" MinHeight="44" />
             </StackPanel>
           </Flyout>

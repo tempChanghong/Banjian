@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using Banjian;
 using Banjian.Core;
 using Banjian.Views;
+using CultureInfo = System.Globalization.CultureInfo;
 
 internal static partial class DesktopChecks
 {
@@ -57,6 +58,17 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.ShowEntryAction && model.LiveChoices.Count == 7);
                 await Invoke(Named<Button>(window, "CloseNotices"));
                 await Invoke(Named<Button>(window, "OpenEntry"));
+                var composer = window.GetVisualDescendants().OfType<LiveHomeworkComposer>().Single();
+                Require(composer.IsKeyboardFocusWithin && window.FocusManager?.GetFocusedElement() is not TextBox &&
+                    window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                    "The quick-entry keyboard starts inside the sheet without opening the software keyboard", checks);
+                window.Activate();
+                await WaitForNotice(() => GetForegroundWindow() == window.TryGetPlatformHandle()?.Handle);
+                HardwareKey(0x09);
+                await WaitForNotice(() => window.FocusManager?.GetFocusedElement() is Button first &&
+                    AutomationProperties.GetAutomationId(first) == "LiveSubject");
+                Require(window.InputPane?.State != Avalonia.Controls.Platform.InputPaneState.Open,
+                    "The first hardware Tab reaches a subject and keeps the software keyboard closed", checks);
                 await Invoke(SubjectButton(window, "物理"));
                 Require(model.LiveTargets.Select(row => row.Scope).ToHashSet().SetEquals(["走班 · 物理走班 A 组", "走班 · 物理走班 C 组"]) &&
                     !model.CanEditLiveDraft && !model.CanPublishLive && model.LiveTargets.All(row => !row.IsSelected),
@@ -89,6 +101,14 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "LivePhraseComplete"));
                 Require(body.Text == "甲完成丁" && body.CaretIndex == 3 && body.SelectionStart == body.SelectionEnd,
                     "A quick word replaces precisely the reverse selection and collapses the caret at its end", checks);
+                body.Text = "练习册";
+                body.CaretIndex = 0;
+                var keyboardWord = Named<Button>(window, "LivePhraseComplete");
+                HardwareKey(0x09);
+                await WaitForNotice(() => keyboardWord.IsFocused);
+                HardwareKey(0x0D);
+                await WaitForNotice(() => body.IsFocused && body.Text == "完成练习册");
+                Require(body.CaretIndex == 2, "Tab and Enter insert a quick word at the original caret", checks);
                 body.Text = mathDraft;
                 var optional = Named<TextBox>(window, "LiveOptional");
                 optional.Text = "第九题选做。";
@@ -96,8 +116,10 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 Require(!model.CanPublishLive && model.LiveValidationText.Contains("携带日期", StringComparison.Ordinal),
                     "A bring item is kept as a draft and blocks publication until its date is set", checks);
-                var date = Named<CalendarDatePicker>(window, "LiveBringDate");
-                date.SelectedDate = fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue);
+                var date = Named<TextBox>(window, "LiveBringDate");
+                var validCarryDate = fixture.Today.AddDays(2);
+                string validCarryText = validCarryDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                date.Text = validCarryText;
                 await WaitForLayout();
                 var sheet = Named<Border>(window, "LiveEntrySurface");
                 var footer = Named<Border>(window, "LiveFooter");
@@ -231,7 +253,7 @@ internal static partial class DesktopChecks
 
                 form.Offset = new Vector(0, Math.Max(0, form.Offset.Y + body.TranslatePoint(default, form)!.Value.Y - 16));
                 await Snapshot(window, output, "02c-narrow-body.png");
-                date.SelectedDate = null;
+                date.Text = "";
                 form.ScrollToHome();
                 await WaitForLayout();
                 var jumpToDate = Named<Button>(window, "LiveGoToBringDate");
@@ -249,7 +271,10 @@ internal static partial class DesktopChecks
                     Named<TextBlock>(window, "LiveBringDateHint").IsEffectivelyVisible,
                     "The date link uses the existing scroll surface and exposes the inline hint without moving the footer", checks);
                 await Snapshot(window, output, "03-narrow-preparation.png");
-                date.SelectedDate = fixture.Today.AddDays(2).ToDateTime(TimeOnly.MinValue);
+                var calendarButton = Named<Button>(window, "LiveBringCalendar");
+                await Invoke(calendarButton);
+                var calendar = ((Flyout)calendarButton.Flyout!).Content as Calendar ?? throw new InvalidOperationException("Missing carry-date calendar.");
+                calendar.SelectedDate = validCarryDate.ToDateTime(TimeOnly.MinValue);
                 await WaitForLayout();
                 Require(model.CanPublishLive && !jumpToDate.IsEffectivelyVisible && !model.LiveNeedsBringDate,
                     "Choosing a valid carry date clears the link and hint and re-enables saving", checks);
@@ -286,6 +311,12 @@ internal static partial class DesktopChecks
                     "Reopening the same administrative draft reveals its beginning without taking focus or opening the keyboard", checks);
                 await Snapshot(window, output, "04a-administrative-draft-reopened.png");
 
+                const string invalidCarryText = "2026-02-30";
+                date.Text = invalidCarryText;
+                await WaitForLayout();
+                Require(date.Text == invalidCarryText && model.BringDateValue is null && model.LiveNeedsBringDate &&
+                    !model.CanPublishLive && !Named<Button>(window, "LivePublish").IsEffectivelyEnabled,
+                    "A mistyped carry date takes effect before leaving the field and cannot fall back to the previous date", checks);
                 await Control("offline");
                 window.Close();
                 live = await Open(profile, 840, 600, BoardPresentation.Spread, client);
@@ -296,9 +327,13 @@ internal static partial class DesktopChecks
                 Require(Named<ScrollViewer>(window, "LiveFormScroll").Offset.Y <= 1 && !model.CanEditLiveDraft,
                     "A restarted window starts with subject selection instead of guessing a previous destination", checks);
                 await Invoke(SubjectButton(window, "数学"));
+                date = Named<TextBox>(window, "LiveBringDate");
                 Require(model.EditorText == mathDraft && model.OptionalText == "第九题选做。" &&
-                    model.BringText == "实验记录本" && model.BringDateValue is not null,
-                    "Reopening offline restores original Chinese text, optional work and carry date", checks);
+                    model.BringText == "实验记录本" && date.Text == invalidCarryText &&
+                    model.BringDateValue is null && !model.CanPublishLive,
+                    "Reopening offline restores the raw invalid carry date and keeps publication blocked", checks);
+                date.Text = validCarryText;
+                await WaitForLayout();
                 await Invoke(Named<Button>(window, "LivePublish"));
                 await WaitForNotice(() => model.Feedback.Contains("暂时无法发布", StringComparison.Ordinal) && !model.HasLiveJob);
                 Require((await Control("stats")).GetProperty("entryPosts").GetInt32() == 0 && model.Editing && !model.HasLiveRecovery,
@@ -349,6 +384,26 @@ internal static partial class DesktopChecks
                     "Reopening offline shows the original pending request inside the editor", checks);
                 var recovery = Named<Border>(window, "LiveRecovery");
                 var recoveryBounds = recovery.Bounds;
+                await Invoke(SubjectButton(window, "语文"));
+                var compactBody = Named<TextBox>(window, "LiveAssignmentEditor");
+                var compactForm = Named<ScrollViewer>(window, "LiveFormScroll");
+                var compactClose = Named<Button>(window, "LiveCloseEditor");
+                var compactVerify = Named<Button>(window, "LiveVerifyReceipt");
+                compactBody.Focus();
+                model.Resize(840, 600, true, 400);
+                await WaitForLayout();
+                compactBody.BringIntoView();
+                await WaitForLayout();
+                var editorTextTop = compactBody.TranslatePoint(new(0, compactBody.Padding.Top), compactForm);
+                Require(model.LiveComposerCompact && compactBody.IsFocused && editorTextTop is { Y: >= 0 } &&
+                    editorTextTop.Value.Y + compactBody.LineHeight <= compactForm.Viewport.Height + 1 &&
+                    compactVerify.Bounds.Height >= 44 && compactClose.Bounds.Height >= 44 &&
+                    compactVerify.TranslatePoint(new(0, compactVerify.Bounds.Height), window) is { Y: <= 200 } &&
+                    compactClose.TranslatePoint(new(0, compactClose.Bounds.Height), window) is { Y: <= 200 },
+                    "With 400 DIP occlusion and a pending receipt, an editable body line, receipt lookup and close all fit above the keyboard", checks);
+                await Snapshot(window, output, "06d-receipt-keyboard-400.png");
+                model.Resize(840, 600, false, 0);
+                await WaitForLayout();
                 await Invoke(Named<Button>(window, "LiveVerifyReceipt"));
                 await WaitForNotice(() => !model.HasLiveJob && model.LiveRecoveryDetail.Contains("请重试", StringComparison.Ordinal));
                 Require(model.ShowLiveRecovery && !model.ShowLiveFooterStatus && recovery.Bounds == recoveryBounds,
@@ -418,6 +473,14 @@ internal static partial class DesktopChecks
             Named<TextBox>(current, "NoticeLoginCode").Text = code;
             Named<TextBox>(current, "NoticePin").Text = fixture.Pin;
             await Invoke(Named<Button>(current, "ConnectNotices"));
+        }
+
+        void HardwareKey(byte key)
+        {
+            if (GetForegroundWindow() != window?.TryGetPlatformHandle()?.Handle)
+                throw new InvalidOperationException("The quick-entry test window does not own the keyboard.");
+            keybd_event(key, 0, 0, UIntPtr.Zero);
+            keybd_event(key, 0, 2, UIntPtr.Zero);
         }
 
         async Task<JsonElement> Control(string operation)

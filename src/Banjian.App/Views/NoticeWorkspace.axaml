@@ -32,7 +32,7 @@
             <TextBlock Text="通知中心" FontSize="24" FontWeight="SemiBold" Foreground="#ECF3FB" />
             <TextBlock Text="{Binding NoticeHeading}" Foreground="#A9CAE8" FontSize="14" />
           </StackPanel>
-          <Button Grid.Column="1" Content="返回板面" Classes="notice-button" VerticalAlignment="Center"
+          <Button x:Name="ReturnToBoard" Grid.Column="1" Content="返回板面" Classes="notice-button" VerticalAlignment="Center" TabIndex="10"
                   AutomationProperties.AutomationId="CloseNotices" Command="{Binding CloseNoticesCommand}" />
         </Grid>
 
@@ -79,7 +79,9 @@
         <ScrollViewer Grid.Row="1" IsVisible="{Binding NoticeConnectionOpen}" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel MaxWidth="530" HorizontalAlignment="Stretch" Spacing="8">
-            <TextBlock Text="连接学校通知" Foreground="#E6F1FD" FontSize="21" FontWeight="SemiBold" />
+            <TextBlock x:Name="ConnectionHeading" Text="连接学校通知" Foreground="#E6F1FD" FontSize="21" FontWeight="SemiBold"
+                       Focusable="True" IsTabStop="False" AutomationProperties.Name="连接学校通知"
+                       AutomationProperties.AutomationId="NoticeConnectionHeading" />
             <TextBlock Text="请使用分配给班笺的独立大屏账号。已有网页大屏可继续使用原账号。"
                        Foreground="#A9CAE8" TextWrapping="Wrap" />
             <TextBlock Text="HTTPS 后端地址" Foreground="#DBE8F4" />
@@ -102,7 +104,7 @@
         <StackPanel Grid.Row="2" Spacing="7" Margin="0,10,0,0">
           <TextBlock Text="{Binding NoticeConnectionFeedback}" TextWrapping="Wrap" Foreground="#BED4EB" />
           <WrapPanel IsVisible="{Binding NoticeListOpen}" Orientation="Horizontal" ItemSpacing="8" LineSpacing="5">
-            <Button Content="连接学校" Classes="notice-button" AutomationProperties.AutomationId="OpenNoticeConnection"
+            <Button x:Name="OpenConnection" Content="连接学校" Classes="notice-button" AutomationProperties.AutomationId="OpenNoticeConnection"
                     Command="{Binding OpenNoticeConnectionCommand}" />
             <Button Content="刷新通知" Classes="notice-button" AutomationProperties.AutomationId="RefreshNotices"
                     IsVisible="{Binding NoticeConnectionActive}" Command="{Binding RefreshNoticesCommand}" />
@@ -110,7 +112,8 @@
                     Command="{Binding DisconnectNoticesCommand}" />
           </WrapPanel>
           <StackPanel IsVisible="{Binding NoticeConnectionOpen}" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-            <Button Content="取消" Classes="notice-button" Command="{Binding CloseNoticeConnectionCommand}" />
+            <Button Content="取消" Classes="notice-button" AutomationProperties.AutomationId="CloseNoticeConnection"
+                    Command="{Binding CloseNoticeConnectionCommand}" />
             <Button Content="连接" Classes="notice-button" Command="{Binding ConnectNoticesCommand}"
                     AutomationProperties.AutomationId="ConnectNotices" />
           </StackPanel>

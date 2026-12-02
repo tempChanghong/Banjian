@@ -18,6 +18,7 @@ internal sealed partial class BoardViewModel
 
     private static readonly SchoolNotice DemoNotice = new("demo", 1, "明日第一节课前交齐周练",
         "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本地演示", "高二 4 班", default, null);
+    private const string ExpiredBoardStatus = "上次同步已超过 5 分钟 · 正在重试";
 
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private SchoolNoticeProfile _noticeProfile = null!;
@@ -26,6 +27,7 @@ internal sealed partial class BoardViewModel
     private CancellationTokenSource? _noticeRequest;
     private SchoolBoardSnapshot? _noticeSnapshot;
     private long _noticeReceivedAt;
+    private bool _noticeSnapshotExpired;
     private DateTimeOffset _noticeNextRead;
     private TimeSpan _noticeBackoff;
     private bool _noticeRateLimited;
@@ -95,17 +97,14 @@ internal sealed partial class BoardViewModel
         }, value => value is SchoolNotice);
         CloseNoticesCommand = Command(_ => CloseNotices());
         OpenNoticeConnectionCommand = Command(_ => SetNoticeConnection(true));
-        CloseNoticeConnectionCommand = Command(_ =>
-        {
-            CancelNoticeRequest();
-            SetNoticeConnection(false);
-        });
+        CloseNoticeConnectionCommand = Command(_ => CloseNoticeConnection());
         ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(), _ => _noticeRequest is null);
-        RefreshNoticesCommand = Command(_ => _ = ReadNoticesAsync(), _ => CanRefreshNotices());
+        RefreshNoticesCommand = Command(_ => _ = ReadNoticesAsync(refreshEntryContext: true), _ => CanRefreshNotices());
         DisconnectNoticesCommand = Command(_ => DisconnectNotices(), _ => _schoolNotices);
         SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
         _noticeTimer.Tick += (_, _) =>
         {
+            RefreshSchoolDate();
             UpdateNoticeList();
             if (CanRefreshNotices() && DateTimeOffset.UtcNow >= _noticeNextRead) _ = ReadNoticesAsync();
             else if (_noticeRateLimited && DateTimeOffset.UtcNow >= _noticeNextRead) RaiseCommandStates();
@@ -139,6 +138,7 @@ internal sealed partial class BoardViewModel
     {
         if (_noticeScreen is null) return;
         _noticeTimer.Start();
+        RefreshSchoolDate();
         _ = RefreshLiveContextAsync();
         if (CanRefreshNotices()) _ = ReadNoticesAsync();
     }
@@ -186,10 +186,13 @@ internal sealed partial class BoardViewModel
             }
             _noticeScreen = saved;
             _noticeSnapshot = null;
+            _noticeSnapshotExpired = false;
             _noticeBackoff = default;
             _noticeRateLimited = false;
             _schoolNotices = true;
             _boardDate = SchoolToday;
+            _followSchoolToday = true;
+            _lastSchoolToday = _boardDate;
             SelectNotice(null);
             if (EntryOpen) ChangeSection(Section.Board);
             SetNoticeConnection(false);
@@ -217,7 +220,7 @@ internal sealed partial class BoardViewModel
         if (connected) StartNotices();
     }
 
-    private async Task ReadNoticesAsync()
+    private async Task ReadNoticesAsync(bool refreshEntryContext = false)
     {
         if (!CanRefreshNotices() || _noticeScreen is not { Session: { } session } saved) return;
         using var request = BeginNoticeRequest();
@@ -226,19 +229,25 @@ internal sealed partial class BoardViewModel
             DateOnly date = _boardDate;
             SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(new Uri(saved.Origin), session, date, request.Token);
             if (_noticeRequest != request || _boardDate != date) return;
+            long receivedAt = Stopwatch.GetTimestamp();
+            if (_noticeSnapshot is { } previous)
+            {
+                DateTimeOffset previousNow = previous.ObservedAt + Stopwatch.GetElapsedTime(_noticeReceivedAt, receivedAt);
+                if (previousNow > snapshot.ObservedAt) snapshot = snapshot with { ObservedAt = previousNow };
+            }
             _noticeSnapshot = snapshot;
-            if (!_liveCapabilityKnown) _ = RefreshLiveContextAsync();
-            _noticeReceivedAt = Stopwatch.GetTimestamp();
+            _noticeSnapshotExpired = false;
+            _ = RefreshLiveContextAsync(force: refreshEntryContext);
+            _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
             _noticeRateLimited = false;
             TimeSpan delay = TimeSpan.FromSeconds(15);
-            if (snapshot.NextTransitionAt is { } transition && transition - snapshot.GeneratedAt < delay)
-                delay = TimeSpan.FromSeconds(Math.Max(2, (transition - snapshot.GeneratedAt).TotalSeconds));
+            if (snapshot.NextTransitionAt is { } transition && transition - snapshot.ObservedAt < delay)
+                delay = TimeSpan.FromSeconds(Math.Max(2, (transition - snapshot.ObservedAt).TotalSeconds));
             _noticeNextRead = DateTimeOffset.UtcNow + delay;
             SetNoticeStatus("");
         }
-        catch (SchoolNoticeException error) when (_noticeRequest == request &&
-            (error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden || error.Code == "SCREEN_BINDING_INACTIVE"))
+        catch (SchoolNoticeException error) when (_noticeRequest == request && error.IsBindingRevoked)
         {
             InvalidateNoticeScreen(saved);
             _noticeTimer.Stop();
@@ -250,11 +259,16 @@ internal sealed partial class BoardViewModel
             if (_noticeRequest != request) return;
             var failure = error as SchoolNoticeException;
             if (failure?.Code is "BOARD_SCOPE_CHANGED" or "TERM_NOT_ACTIVE" or "WORKSPACE_NOT_FOUND" or "CROSS_TERM_TARGETS" ||
-                failure is { Status: HttpStatusCode.Conflict }) _noticeSnapshot = null;
+                failure is { Status: HttpStatusCode.Conflict })
+            {
+                _noticeSnapshot = null;
+                _noticeSnapshotExpired = false;
+            }
             _noticeBackoff = TimeSpan.FromSeconds(Math.Clamp(_noticeBackoff.TotalSeconds * 2, 10, 60));
             _noticeRateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
             _noticeNextRead = DateTimeOffset.UtcNow + (failure?.RetryAfter is { } retry && retry > _noticeBackoff ? retry : _noticeBackoff);
-            SetNoticeStatus(_noticeSnapshot is null ? "暂时无法同步学校作业板" :
+            SetNoticeStatus(_noticeSnapshotExpired ? ExpiredBoardStatus :
+                _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
                 _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步");
         }
         finally
@@ -278,11 +292,12 @@ internal sealed partial class BoardViewModel
             if (elapsed >= TimeSpan.FromMinutes(5))
             {
                 _noticeSnapshot = null;
+                _noticeSnapshotExpired = true;
                 UpdateBoard();
-                SetNoticeStatus("上次同步已超过 5 分钟，正在等待学校作业板");
+                SetNoticeStatus(ExpiredBoardStatus);
                 visible = [];
             }
-            else visible = snapshot.Notices.Where(notice => notice.ExpiresAt is null || notice.ExpiresAt > snapshot.GeneratedAt + elapsed).ToArray();
+            else visible = snapshot.Notices.Where(notice => notice.ExpiresAt is null || notice.ExpiresAt > snapshot.ObservedAt + elapsed).ToArray();
         }
         else visible = [];
         if (Notices.SequenceEqual(visible)) return;
@@ -313,14 +328,16 @@ internal sealed partial class BoardViewModel
 
     private void CloseNotices()
     {
-        if (_noticeConnectionOpen)
-        {
-            CancelNoticeRequest();
-            SetNoticeConnection(false);
-        }
+        if (_noticeConnectionOpen) CloseNoticeConnection();
         NoticeCenterOpen = false;
         Changed(nameof(NoticeCenterOpen));
         RaiseCommandStates();
+    }
+
+    private void CloseNoticeConnection()
+    {
+        CancelNoticeRequest();
+        SetNoticeConnection(false);
     }
 
     private void SetNoticeConnection(bool visible, bool clearFeedback = true)
@@ -345,6 +362,7 @@ internal sealed partial class BoardViewModel
         StopNotices();
         _noticeScreen = null;
         _noticeSnapshot = null;
+        _noticeSnapshotExpired = false;
         _schoolNotices = false;
         _boardDate = TrialBoard.Scope.Date;
         SetNoticeStatus("");
@@ -357,6 +375,7 @@ internal sealed partial class BoardViewModel
     {
         _noticeScreen = null;
         _noticeSnapshot = null;
+        _noticeSnapshotExpired = false;
         try { _noticeProfile.Save(previous with { Session = null }); }
         catch (Exception error) when (IsNoticeStorageError(error))
         {

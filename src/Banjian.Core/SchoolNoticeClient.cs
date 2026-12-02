@@ -29,21 +29,27 @@ public sealed record SchoolAssignment(string Id, string SubjectId, string Subjec
     DateTimeOffset PublishAt);
 
 public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
-    DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt);
+    DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt)
+{
+    public DateTimeOffset ObservedAt { get; init; } = GeneratedAt;
+}
 
 public sealed class SchoolNoticeException(HttpStatusCode status, string code, TimeSpan? retryAfter = null) : Exception(code)
 {
     public HttpStatusCode Status { get; } = status;
     public string Code { get; } = code;
     public TimeSpan? RetryAfter { get; } = retryAfter;
+    public bool IsBindingRevoked { get; internal init; }
 }
 
 /// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>
-public sealed partial class SchoolNoticeClient(HttpClient http)
+public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? timeProvider = null)
 {
     private const string ScreenRoot = "api/v2/classroom-screens/";
     private const int PageSize = 100;
     private const int MaxPages = 20;
+    private static readonly TimeSpan MaxClockDifference = TimeSpan.FromMinutes(1);
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public static bool TryOrigin(string? input, out Uri origin)
     {
@@ -80,6 +86,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
         var cursors = new HashSet<string>(StringComparer.Ordinal);
         HashSet<string>? scope = null;
         DateTimeOffset generatedAt = default;
+        DateTimeOffset? observedAt = null;
+        long observedTimestamp = 0;
         DateTimeOffset? transition = null;
         string cursor = "";
         for (int page = 0; page < MaxPages; page++)
@@ -97,6 +105,18 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
                 throw new SchoolNoticeException(HttpStatusCode.Conflict, "BOARD_SCOPE_CHANGED");
             scope = pageScope;
             generatedAt = result.GetProperty("generatedAt").GetDateTimeOffset();
+            long timestamp = _time.GetTimestamp();
+            var receivedAt = _time.GetUtcNow();
+            var apparentAge = receivedAt - generatedAt;
+            // A nearby local clock accounts for transfer time. A large discrepancy might be clock skew.
+            var estimate = apparentAge > TimeSpan.Zero && apparentAge <= MaxClockDifference ? receivedAt : generatedAt;
+            if (observedAt is { } previous)
+            {
+                var previousNow = previous + _time.GetElapsedTime(observedTimestamp, timestamp);
+                if (previousNow > estimate) estimate = previousNow;
+            }
+            observedAt = estimate;
+            observedTimestamp = timestamp;
             DateTimeOffset? next = OptionalTime(result, "nextTransitionAt");
             if (next.HasValue && (!transition.HasValue || next.Value < transition.Value)) transition = next;
             string? lastId = null;
@@ -124,10 +144,10 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
                         .ThenBy(item => item.DueAt ?? DateTimeOffset.MaxValue)
                         .ThenBy(item => item.PublishAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
                     notices.Where(item => item.PublishAt <= generatedAt &&
-                        (item.ExpiresAt is null || item.ExpiresAt > generatedAt))
+                        (item.ExpiresAt is null || item.ExpiresAt > estimate))
                     .OrderByDescending(item => PriorityWeight(item.Priority))
                     .ThenByDescending(item => item.PublishAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
-                    generatedAt, transition);
+                    generatedAt, transition) { ObservedAt = estimate };
             }
             if (rows != PageSize || nextCursor != lastId || !cursors.Add(nextCursor))
                 throw new InvalidDataException("作业板分页位置不正确。");
@@ -137,29 +157,41 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
     }
 
     private async Task<JsonDocument> Send(Uri origin, HttpMethod method, string path, string? token, HttpContent? body,
-        CancellationToken cancellation, string root = ScreenRoot, JsonValueKind dataKind = JsonValueKind.Object)
+        CancellationToken cancellation, string root = ScreenRoot, JsonValueKind dataKind = JsonValueKind.Object,
+        bool terminalRejection = false)
     {
         if (!TryOrigin(origin.AbsoluteUri, out _)) throw new ArgumentException("服务器地址须为 HTTPS 站点根地址。");
         using var request = new HttpRequestMessage(method, new Uri(origin, root + path)) { Content = body };
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
         if (token is not null) request.Headers.Add("X-Classworks-Screen-Token", token);
+        if (terminalRejection) request.Headers.Add("X-Classworks-Publication-Terminality", "1");
         using HttpResponseMessage response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             string code = "NOTICE_HTTP_FAILED";
+            bool kvFailure = false;
             try
             {
                 using JsonDocument error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
                     cancellationToken: cancellation).ConfigureAwait(false);
                 if (error.RootElement.ValueKind == JsonValueKind.Object &&
                     error.RootElement.TryGetProperty("code", out var remoteCode) && remoteCode.ValueKind == JsonValueKind.String)
+                {
                     code = remoteCode.GetString() ?? code;
+                    kvFailure = string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) &&
+                        error.RootElement.TryGetProperty("success", out var successFlag) && successFlag.ValueKind == JsonValueKind.False;
+                }
             }
             catch (JsonException) { }
             RetryConditionHeaderValue? retryAfter = response.Headers.RetryAfter;
             throw new SchoolNoticeException(response.StatusCode, code,
-                retryAfter?.Delta ?? (retryAfter?.Date - DateTimeOffset.UtcNow));
+                retryAfter?.Delta ?? (retryAfter?.Date - _time.GetUtcNow()))
+            {
+                IsBindingRevoked = kvFailure && token is not null && root == ScreenRoot &&
+                    (response.StatusCode, code) is (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID") or
+                        (HttpStatusCode.Conflict, "SCREEN_BINDING_INACTIVE")
+            };
         }
         JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
             cancellationToken: cancellation).ConfigureAwait(false);
@@ -187,7 +219,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
         string? bringDate = OptionalString(preparation, "date");
         return new(id, RequiredString(subject, "id"), RequiredString(subject, "name"), OptionalString(item, "title") ?? "",
             text, groups, OptionalTime(item, "dueAt"), OptionalString(metadata, "optionalContent") ?? "",
-            OptionalString(preparation, "text") ?? "", bringDate is null ? null : ReadDate(bringDate),
+            OptionalString(preparation, "text") ?? "", TryReadDate(bringDate, out var date) ? date : null,
             OptionalString(metadata, "submission") ?? "", item.GetProperty("publishAt").GetDateTimeOffset());
     }
 
@@ -197,12 +229,17 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
 
     private static DateOnly ReadDate(string value)
     {
-        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-            return date;
-        if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant) &&
-            instant.UtcDateTime.TimeOfDay == TimeSpan.Zero)
-            return DateOnly.FromDateTime(instant.UtcDateTime);
+        if (TryReadDate(value, out var date)) return date;
         throw new InvalidDataException("作业板日期格式不正确。");
+    }
+
+    private static bool TryReadDate(string? value, out DateOnly date)
+    {
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)) return true;
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var instant) ||
+            instant.UtcDateTime.TimeOfDay != TimeSpan.Zero) return false;
+        date = DateOnly.FromDateTime(instant.UtcDateTime);
+        return true;
     }
 
     private static SchoolNotice? ReadNotice(JsonElement item, string id, HashSet<string> scope)
@@ -226,7 +263,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http)
         ? value : throw new InvalidDataException("缺少通知必要字段。");
 
     private static string? OptionalString(JsonElement item, string name) =>
-        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) ? value.GetString() : null;
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static DateTimeOffset? OptionalTime(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.GetDateTimeOffset() : null;

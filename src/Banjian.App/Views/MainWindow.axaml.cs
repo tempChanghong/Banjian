@@ -1,13 +1,16 @@
 using System.ComponentModel;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Banjian.Core;
 using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Banjian.Views;
@@ -16,17 +19,25 @@ internal enum BoardPresentation { Spread, Ledger }
 
 internal sealed partial class MainWindow : Window
 {
+    private enum BoardOverlay { None, Detail, Notices, Connection }
+    private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
+
     private IInputPane? _inputPane;
     private BoardViewModel Model => (BoardViewModel)DataContext!;
     private WindowState _beforeFullScreen;
+    private BoardOverlay _boardOverlay;
+    private OverlayOpener? _boardOverlayOpener;
+    private int _overlayFocusVersion;
 
     public MainWindow() : this(BoardPresentation.Spread) { }
 
     internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
-        this.FindControl<ContentControl>("BoardSurface")!.Content =
+        BoardSurface.Content =
             presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
+        BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
+        AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
         Opened += (_, _) =>
         {
             _inputPane = InputPane;
@@ -34,8 +45,10 @@ internal sealed partial class MainWindow : Window
             Model.EditFocusRequested += FocusEditor;
             Model.LiveSelectionChangedByUser += LiveComposer.QueueBodyReveal;
             Model.PropertyChanged += RestoreEntryFocus;
+            Model.PropertyChanged += OnBoardOverlayChanged;
             Model.FullScreenRequested += ToggleFullScreen;
             ResizeContent();
+            UpdateBoardOverlayFocus();
             Model.StartNotices();
         };
         SizeChanged += (_, _) => ResizeContent();
@@ -56,6 +69,7 @@ internal sealed partial class MainWindow : Window
                 model.EditFocusRequested -= FocusEditor;
                 model.LiveSelectionChangedByUser -= LiveComposer.QueueBodyReveal;
                 model.PropertyChanged -= RestoreEntryFocus;
+                model.PropertyChanged -= OnBoardOverlayChanged;
                 model.FullScreenRequested -= ToggleFullScreen;
                 model.StopNotices();
             }
@@ -101,6 +115,102 @@ internal sealed partial class MainWindow : Window
                     button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
         }, DispatcherPriority.Loaded);
     }
+
+    private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
+    {
+        if (args.Source is not Button { Command: { } command } button || DataContext is not BoardViewModel model) return;
+        if (command == model.OpenNoticesCommand || command == model.OpenNoticeFromBoardCommand ||
+            command == model.OpenDetailCommand)
+            RememberBoardOverlayOpener(button);
+    }
+
+    internal void RememberBoardOverlayOpener(Button button)
+    {
+        if (_boardOverlay == BoardOverlay.None)
+            _boardOverlayOpener = new(button, button.Command, button.CommandParameter);
+    }
+
+    private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
+            nameof(BoardViewModel.NoticeConnectionOpen))
+            UpdateBoardOverlayFocus();
+    }
+
+    private void UpdateBoardOverlayFocus()
+    {
+        BoardOverlay next = Model.NoticeCenterOpen
+            ? Model.NoticeConnectionOpen ? BoardOverlay.Connection : BoardOverlay.Notices
+            : Model.HasDetail ? BoardOverlay.Detail : BoardOverlay.None;
+        BoardOverlay previous = _boardOverlay;
+        if (previous == next) return;
+        _boardOverlay = next;
+        OverlayOpener? opener = _boardOverlayOpener;
+        if (next == BoardOverlay.None) _boardOverlayOpener = null;
+        int version = ++_overlayFocusVersion;
+        // A refresh can rebuild the original board button after closing its detail.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _overlayFocusVersion || !IsVisible) return;
+            if (next == BoardOverlay.None) RestoreBoardFocus(opener, previous);
+            else FocusBoardOverlay(previous == BoardOverlay.Connection);
+        }, next == BoardOverlay.None ? DispatcherPriority.ContextIdle : DispatcherPriority.Loaded);
+    }
+
+    private void FocusBoardOverlay(bool returningFromConnection = false)
+    {
+        switch (_boardOverlay)
+        {
+            case BoardOverlay.Detail: DetailReader.Focus(); break;
+            case BoardOverlay.Connection: NoticePanel.FocusConnection(); break;
+            case BoardOverlay.Notices: NoticePanel.FocusNotices(returningFromConnection); break;
+        }
+    }
+
+    private void RestoreBoardFocus(OverlayOpener? opener, BoardOverlay previous)
+    {
+        bool Available(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
+            button.Focusable && TopLevel.GetTopLevel(button) == this;
+        if (opener is { } source && Available(source.Button) && source.Button.Command == source.Command &&
+            SameBoardItem(source.Item, source.Button.CommandParameter) && source.Button.Focus()) return;
+
+        Button[] buttons = BoardSurface.GetVisualDescendants().OfType<Button>().Where(Available).ToArray();
+        if (opener is { Item: not null } candidate &&
+            buttons.FirstOrDefault(button => button.Command == candidate.Command &&
+                SameBoardItem(candidate.Item, button.CommandParameter))?.Focus() == true) return;
+
+        Button? fallback = previous == BoardOverlay.Detail
+            ? buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand)
+            : buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
+              buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand);
+        (fallback ?? buttons.FirstOrDefault())?.Focus();
+    }
+
+    private static bool SameBoardItem(object? first, object? second) => (first, second) switch
+    {
+        (BoardCard left, BoardCard right) => left.SubjectId == right.SubjectId,
+        (SchoolNotice left, SchoolNotice right) => left.Id == right.Id,
+        _ => Equals(first, second)
+    };
+
+    private void HandleBoardOverlayKey(object? sender, KeyEventArgs args)
+    {
+        if (_boardOverlay == BoardOverlay.None) return;
+        var focused = FocusManager?.GetFocusedElement() as Control;
+        if (args.Key == Key.Escape && _boardOverlay == BoardOverlay.Connection && focused is TextBox editor &&
+            editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 }))
+        {
+            args.Handled = true;
+            return;
+        }
+
+        if (args.Key != Key.Tab) return;
+        Control surface = _boardOverlay == BoardOverlay.Detail ? DetailOverlay : NoticePanel;
+        if (focused is not null && focused.GetSelfAndVisualAncestors().Contains(surface)) return;
+        FocusBoardOverlay();
+        args.Handled = true;
+    }
+
     private void FocusEditor() => Dispatcher.UIThread.Post(() =>
     {
         if (Model.Editing && Model.ShowDemoEntry) AssignmentEditor.Focus();

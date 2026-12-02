@@ -100,7 +100,7 @@ internal sealed partial class BoardViewModel : ViewState
     public event Action? FullScreenRequested;
 
     public string ClassName => _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
-    public string BoardDateText => $"{_boardDate.Month} 月 {_boardDate.Day} 日  {ChineseDate.GetDayName(_boardDate.DayOfWeek)}";
+    public string BoardDateText => FormatBoardDate(_boardDate);
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
     public string ScopeLabel => $"{ClassName} · {BoardDateText}";
@@ -125,6 +125,7 @@ internal sealed partial class BoardViewModel : ViewState
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     public double LiveComposerMaxHeight => Math.Max(1,
         _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset) * (LiveComposerInset > 0 ? 1 : .88);
+    public bool LiveComposerCompact => LiveComposerInset > 0 && LiveComposerMaxHeight <= 340;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
     public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
@@ -196,7 +197,14 @@ internal sealed partial class BoardViewModel : ViewState
 
     public BoardViewModel(string profile, SchoolNoticeClient? noticeClient = null,
         IReadOnlyList<BoardCard>? trialCards = null)
+        : this(profile, noticeClient, trialCards, TimeProvider.System)
     {
+    }
+
+    internal BoardViewModel(string profile, SchoolNoticeClient? noticeClient,
+        IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock)
+    {
+        _schoolClock = schoolClock;
         _trialCards = trialCards ?? TrialBoard.Cards;
         _trialRows = TrialBoard.Subjects.Select(subject => new EntryRow(subject)).ToArray();
         _active = _trialRows[0];
@@ -258,7 +266,7 @@ internal sealed partial class BoardViewModel : ViewState
     public bool FlushDrafts()
     {
         _draftTimer.Stop();
-        if (ShowLiveEntry || _liveWorkspace is not null) return _liveWorkspace is null || RunLocal(_liveWorkspace.Flush, clearFeedback: false);
+        if (ShowLiveEntry || _liveWorkspace is not null) return FlushLiveDrafts();
         return _workspace is null || RunLocal(() => _workspace.FlushDrafts(), clearFeedback: false);
     }
 
@@ -268,12 +276,14 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(FullScreenLabel));
         Changed(nameof(ShowWindowChrome));
         Changed(nameof(LiveComposerMaxHeight));
+        Changed(nameof(LiveComposerCompact));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
     }
 
     public bool Back()
     {
+        if (NoticeCenterOpen && NoticeConnectionOpen) { CloseNoticeConnection(); return true; }
         if (NoticeCenterOpen) { CloseNotices(); return true; }
         if (HasDetail) { ClearDetail(); return true; }
         if (!EntryOpen) return false;
@@ -300,6 +310,7 @@ internal sealed partial class BoardViewModel : ViewState
             _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
         ChangeSection(Section.Board);
+        if (ShowLiveEntry) UpdateLiveDate();
     }
 
     private void ClearDetail()
@@ -408,7 +419,7 @@ internal sealed partial class BoardViewModel : ViewState
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(EntryMargin), nameof(KeyboardPadding), nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
             Changed(property);
         RaiseCommandStates();

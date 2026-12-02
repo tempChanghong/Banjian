@@ -10,6 +10,8 @@ public sealed record SchoolEntryChoice(string SubjectId, string Subject, string 
 public sealed record SchoolEntryContext(string SchoolId, string TermId, string BindingId, string ClassId, long CredentialVersion,
     SchoolEntryChoice[] Choices)
 {
+    public bool SupportsTerminalRejection { get; init; }
+
     public SchoolEntryScope Scope(Uri origin, DateOnly date) =>
         new(origin.AbsoluteUri, SchoolId, TermId, BindingId, ClassId, date);
 }
@@ -24,12 +26,17 @@ public sealed record SchoolEntryDraft(string SubjectId, string TargetId, string 
                 && date.Year >= 2000;
 }
 
-public sealed record SchoolEntryReceipt(string ClientRequestId, string PublicationId, string BindingId, string SchoolId,
+public sealed record SchoolEntryReceipt(string ClientRequestId, string? PublicationId, string BindingId, string SchoolId,
     string TermId, string AdministrativeClassId, string BoardDate, string SubjectId, string TargetWorkspaceId, int AcceptedRevision)
 {
+    public string? RejectionCode { get; init; }
+    public bool IsRejected => RejectionCode == "DUPLICATE_ASSIGNMENT_SUSPECTED" &&
+        PublicationId is null && AcceptedRevision == 0;
+
     public bool Matches(SchoolEntryScope scope, SchoolEntryOperation operation) =>
-        ClientRequestId == operation.RequestId.ToString("N") && AcceptedRevision > 0 &&
-        !string.IsNullOrWhiteSpace(PublicationId) && SchoolId == scope.SchoolId && TermId == scope.TermId &&
+        ClientRequestId == operation.RequestId.ToString("N") &&
+        (IsRejected || RejectionCode is null && AcceptedRevision > 0 && !string.IsNullOrWhiteSpace(PublicationId)) &&
+        SchoolId == scope.SchoolId && TermId == scope.TermId &&
         BindingId == scope.BindingId && AdministrativeClassId == scope.ClassId &&
         BoardDate == scope.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) &&
         SubjectId == operation.Draft.SubjectId && TargetWorkspaceId == operation.Draft.TargetId;
@@ -79,11 +86,15 @@ public sealed partial class SchoolNoticeClient
                     break;
             }
         }
-        return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray());
+        return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray())
+        {
+            SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
+                terminal.ValueKind == JsonValueKind.True
+        };
     }
 
     public async Task SubmitEntryAsync(Uri origin, SchoolScreenSession session, SchoolEntryScope scope,
-        SchoolEntryOperation operation, CancellationToken cancellation)
+        SchoolEntryOperation operation, CancellationToken cancellation, bool terminalRejection = false)
     {
         SchoolEntryDraft draft = operation.Draft;
         var metadata = new Dictionary<string, object>();
@@ -98,7 +109,7 @@ public sealed partial class SchoolNoticeClient
                 boardDate = scope.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 content = draft.Body,
                 contentJson = metadata
-            }), cancellation).ConfigureAwait(false);
+            }), cancellation, terminalRejection: terminalRejection).ConfigureAwait(false);
         JsonElement publication = result.RootElement.GetProperty("data");
         if (RequiredString(publication, "creationRequestId") != operation.RequestId.ToString("N") ||
             RequiredString(publication, "creationScreenBindingId") != scope.BindingId)

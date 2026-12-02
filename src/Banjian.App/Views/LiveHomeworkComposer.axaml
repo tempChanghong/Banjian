@@ -46,7 +46,7 @@
             <Setter Property="MinWidth" Value="180"/>
             <Setter Property="FontSize" Value="20"/>
         </Style>
-        <Style Selector="Button.form-action.date-link">
+        <Style Selector="Button.form-action.warning">
             <Setter Property="Foreground" Value="#F2B56B"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="MinHeight" Value="44"/>
@@ -123,20 +123,62 @@
             <Setter Property="VerticalAlignment" Value="Top"/>
             <Setter Property="IsHitTestVisible" Value="False"/>
         </Style>
-        <Style Selector="CalendarDatePicker.form-date">
-            <Setter Property="Background" Value="#202320"/>
-            <Setter Property="Foreground" Value="#EEF0EC"/>
-            <Setter Property="BorderBrush" Value="#747672"/>
-        </Style>
-        <Style Selector="CalendarDatePicker.form-date.missing">
+        <Style Selector="TextBox.form-date.missing /template/ Border#PART_BorderElement">
             <Setter Property="BorderBrush" Value="#F2B56B"/>
+        </Style>
+        <Style Selector="StackPanel#ComposerHeading">
+            <Setter Property="MinHeight" Value="64"/>
+        </Style>
+        <Style Selector="Grid.composer-compact StackPanel#ComposerHeading">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="StackPanel#ComposerFields">
+            <Setter Property="Margin" Value="20"/>
+        </Style>
+        <Style Selector="Grid.composer-compact StackPanel#ComposerFields">
+            <Setter Property="Margin" Value="16,8"/>
+        </Style>
+        <Style Selector="Border#RecoveryStrip">
+            <Setter Property="Padding" Value="20,6"/>
+        </Style>
+        <Style Selector="Border#ComposerFooter">
+            <Setter Property="MinHeight" Value="64"/>
+            <Setter Property="Padding" Value="20,6"/>
+        </Style>
+        <Style Selector="Grid.composer-compact Border#RecoveryStrip, Grid.composer-compact Border#ComposerFooter">
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="MinHeight" Value="44"/>
+        </Style>
+        <Style Selector="Grid.composer-compact TextBlock.expanded-line">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="TextBlock.footer-status">
+            <Setter Property="MaxLines" Value="2"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="Grid.composer-compact TextBlock.footer-status">
+            <Setter Property="MaxLines" Value="1"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+        </Style>
+        <Style Selector="TextBlock.compact-line">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Grid.composer-compact TextBlock.compact-line">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
+        <Style Selector="Grid.composer-compact Button.form-action">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="MinWidth" Value="48"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="FontSize" Value="15"/>
         </Style>
     </UserControl.Styles>
 
     <Border Background="#202320" CornerRadius="24,24,0,0" ClipToBounds="True"
             AutomationProperties.AutomationId="LiveEntrySurface">
-        <Grid RowDefinitions="64,*,Auto,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="12" Margin="20,0" VerticalAlignment="Center"
+        <Grid RowDefinitions="Auto,*,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
+            <StackPanel x:Name="ComposerHeading" Orientation="Horizontal" Spacing="12" Margin="20,0"
+                        Focusable="True" IsTabStop="False" AutomationProperties.Name="快速录入作业"
                         AutomationProperties.AutomationId="LiveHeader">
                 <Viewbox Width="26" Height="26">
                     <Canvas Width="26" Height="26">
@@ -149,8 +191,9 @@
             </StackPanel>
 
             <ScrollViewer x:Name="FormScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="True" IsTabStop="False"
                           AutomationProperties.AutomationId="LiveFormScroll">
-                <StackPanel Margin="20,20,20,20">
+                <StackPanel x:Name="ComposerFields">
                     <StackPanel Margin="0,0,0,20">
                         <TextBlock Classes="form-section" Text="选择科目"/>
                         <ItemsControl ItemsSource="{Binding LiveSubjects}" Margin="-5,0,-5,-10">
@@ -247,7 +290,7 @@
                                                     <DataTemplate>
                                                         <Button Classes="form-word" Content="{Binding Label}" Tag="{Binding Text}"
                                                                 AutomationProperties.AutomationId="{Binding AutomationId}"
-                                                                Focusable="False" Click="InsertWord"/>
+                                                                Click="InsertWord"/>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
@@ -279,27 +322,45 @@
                         </Grid>
                         <StackPanel x:Name="CarryDateSection" Spacing="7">
                             <TextBlock Text="携带日期" FontSize="14" Foreground="#C3C6C1"/>
-                            <CalendarDatePicker Classes="form-date" Classes.missing="{Binding LiveNeedsBringDate}"
-                                                AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
-                                                MinHeight="48" HorizontalAlignment="Stretch" IsEnabled="{Binding CanChooseLiveBringDate}"
-                                                SelectedDate="{Binding BringDateValue, Mode=TwoWay}" PlaceholderText="选择日期"/>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsEnabled="{Binding CanChooseLiveBringDate}">
+                                <TextBox Classes="form-field form-date" Classes.missing="{Binding LiveNeedsBringDate}"
+                                         AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
+                                         Text="{Binding BringDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         MinHeight="48" Padding="14,6" PlaceholderText="YYYY-MM-DD" TextWrapping="NoWrap"/>
+                                <Button x:Name="BringCalendarButton" Grid.Column="1" Content="选日期" Classes="form-choice" MinHeight="48"
+                                        AutomationProperties.AutomationId="LiveBringCalendar" AutomationProperties.Name="从日历选择携带日期">
+                                    <Button.Flyout>
+                                        <Flyout Placement="TopEdgeAlignedRight" Opening="OnCalendarOpening">
+                                            <Calendar x:Name="BringCalendar" AutomationProperties.AutomationId="LiveBringCalendarPicker"
+                                                      SelectionMode="SingleDate" SelectedDatesChanged="OnCalendarDateSelected"/>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </Grid>
                             <TextBlock AutomationProperties.AutomationId="LiveBringDateHint"
-                                       IsVisible="{Binding LiveNeedsBringDate}" Text="已填写需带物品，请选择携带日期。"
+                                       IsVisible="{Binding LiveNeedsBringDate}" Text="请从日历选择，或输入 YYYY-MM-DD 格式的有效日期。"
                                        FontSize="13" TextWrapping="Wrap" Foreground="#F2B56B"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2" IsVisible="{Binding ShowLiveRecovery}" Background="#332A1E" Padding="20,6"
+            <Border x:Name="RecoveryStrip" Grid.Row="2" IsVisible="{Binding ShowLiveRecovery}" Background="#332A1E"
+                    ToolTip.Tip="{Binding LiveRecoveryDetail}"
                     AutomationProperties.AutomationId="LiveRecovery">
-                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,18" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
                     <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock Foreground="#F2B56B" TextWrapping="Wrap">
+                        <TextBlock Classes="expanded-line" Foreground="#F2B56B" TextWrapping="Wrap">
                             <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
                             <Run Text="  "/><Run Text="{Binding LiveRecovery.Name}"/>
                         </TextBlock>
-                        <TextBlock Text="{Binding LiveRecovery.RequestDisplay}" Foreground="#D6C8B4" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock Classes="expanded-line" Text="{Binding LiveRecovery.RequestDisplay}" Foreground="#D6C8B4"
+                                   FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock Classes="compact-line" Foreground="#F2B56B" FontSize="13" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding LiveRecovery.RequestDisplay}">
+                            <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
+                            <Run Text="  "/><Run Text="{Binding LiveRecovery.RequestDisplay}"/>
+                        </TextBlock>
                     </StackPanel>
                     <Button Grid.Column="1" Classes="form-action receipt" FontSize="15" IsVisible="{Binding LiveRecovery.HasPending}"
                             Command="{Binding VerifyLiveCommand}" CommandParameter="{Binding LiveRecovery}" Content="查原回执"
@@ -307,25 +368,32 @@
                     <Button Grid.Column="2" Classes="form-action receipt" FontSize="15" IsVisible="{Binding LiveRecovery.MayRetry}"
                             Command="{Binding RetryLiveCommand}" CommandParameter="{Binding LiveRecovery}"
                             Content="{Binding LiveRecovery.RetryLabel}" AutomationProperties.AutomationId="LiveRetryOperation"/>
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
-                               FontSize="12" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LiveRecoveryDetail}"
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="expanded-line" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
+                               FontSize="12" MinHeight="18" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LiveRecoveryDetail}"
                                AutomationProperties.AutomationId="LiveRecoveryDetail" AutomationProperties.LiveSetting="Polite"/>
                 </Grid>
             </Border>
 
-            <Border Grid.Row="3" Background="#202320" BorderBrush="#3E413D" BorderThickness="0,1,0,0"
-                    MinHeight="64" Padding="20,6" AutomationProperties.AutomationId="LiveFooter">
+            <Border x:Name="ComposerFooter" Grid.Row="3" Background="#202320" BorderBrush="#3E413D" BorderThickness="0,1,0,0"
+                    AutomationProperties.AutomationId="LiveFooter">
                 <Grid ColumnDefinitions="*,Auto,Auto">
                     <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,8,0">
                         <TextBlock Text="{Binding LiveFooterDestination}" Foreground="#EEF0EC" FontSize="13" FontWeight="Medium"
                                    MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
                                    ToolTip.Tip="{Binding LiveFooterDestination}" AutomationProperties.AutomationId="LiveDestination"/>
-                        <TextBlock Text="{Binding LiveFooterStatus}" IsVisible="{Binding ShowLiveFooterStatus}" Foreground="#C3C6C1" FontSize="13"
-                                   MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
+                        <TextBlock Classes="footer-status" Text="{Binding LiveFooterStatus}" IsVisible="{Binding ShowLiveFooterStatus}"
+                                   Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus"/>
-                        <Button Classes="form-action date-link" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
-                                Content="去选携带日期 ›" AutomationProperties.AutomationId="LiveGoToBringDate"
-                                Click="GoToCarryDate"/>
+                        <WrapPanel>
+                            <Button Classes="form-action warning" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
+                                    Content="去选携带日期 ›" AutomationProperties.AutomationId="LiveGoToBringDate"
+                                    Click="GoToCarryDate"/>
+                            <Button Classes="form-action warning" HorizontalAlignment="Left" Margin="0,0,8,0"
+                                    IsVisible="{Binding HasLiveDraftStorageError}" Command="{Binding RetryLiveDraftSaveCommand}"
+                                    Content="草稿未保存 · 重试" ToolTip.Tip="{Binding LiveDraftStorageError}"
+                                    AutomationProperties.Name="{Binding LiveDraftStorageError}"
+                                    AutomationProperties.AutomationId="LiveRetryDraftWrite"/>
+                        </WrapPanel>
                     </StackPanel>
                     <Button Grid.Column="1" Classes="form-action" VerticalAlignment="Center" Margin="0,0,8,0"
                             Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>

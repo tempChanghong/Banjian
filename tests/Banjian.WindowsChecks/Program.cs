@@ -21,6 +21,8 @@ internal static partial class DesktopChecks
             return RunLeafReplay(replayOutput);
         if (OperatingSystem.IsWindows() && args is [var modeOutput, "--leaf-modes"])
             return RunLeafReplay(modeOutput, compareModes: true);
+        if (OperatingSystem.IsWindows() && args is [var overlayOutput, "--overlay-focus"])
+            return CheckOverlayFocus(overlayOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
             return CheckSchoolNotices(noticeOutput, fixture);
         if (OperatingSystem.IsWindows() && args is [var entryOutput, "--entry", var entryFixture])
@@ -28,7 +30,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--overlay-focus]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

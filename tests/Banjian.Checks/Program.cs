@@ -102,7 +102,9 @@ try
     Require(BoardLayout.Calculate(1800, 880, true, 240, true) is { Split: false, KeyboardInset: 240 },
         "the keyboard inset stays active when the editor switches to full width");
 
-    Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption and layout.");
+    await SchoolReadChecks.RunAsync();
+
+    Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout and school board reads.");
 }
 finally
 {
