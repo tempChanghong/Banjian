@@ -47,6 +47,8 @@ internal static partial class DesktopChecks
             return CheckSchoolNotices(noticeOutput, fixture);
         if (OperatingSystem.IsWindows() && args is [var destinationOutput, "--entry-destination-refresh"])
             return CheckEntryDestinationRefresh(destinationOutput);
+        if (OperatingSystem.IsWindows() && args is [var processOutput, "--receipt-process", var processFixture, var phase] && phase is ("seed" or "recover"))
+            return CheckReceiptProcess(processOutput, processFixture, phase == "seed");
         if (OperatingSystem.IsWindows() && args is [var receiptOutput, "--entry-receipt-scope"])
             return CheckEntryReceiptScope(receiptOutput);
         if (OperatingSystem.IsWindows() && args is [var previewOutput, "--entry-preview"])
@@ -60,7 +62,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

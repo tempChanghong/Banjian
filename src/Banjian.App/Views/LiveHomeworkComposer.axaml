@@ -77,6 +77,21 @@
             <Setter Property="MaxLines" Value="1"/>
             <Setter Property="TextWrapping" Value="NoWrap"/>
         </Style>
+        <Style Selector="TextBlock#FooterDestination">
+            <Setter Property="MaxLines" Value="2"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="Grid.composer-compact TextBlock#FooterDestination">
+            <Setter Property="MaxLines" Value="1"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+        </Style>
+        <Style Selector="WrapPanel#FooterWarnings">
+            <Setter Property="DockPanel.Dock" Value="Bottom"/>
+        </Style>
+        <Style Selector="Grid.composer-compact WrapPanel#FooterWarnings">
+            <Setter Property="DockPanel.Dock" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <Style Selector="TextBlock.compact-line">
             <Setter Property="IsVisible" Value="False"/>
         </Style>
@@ -370,14 +385,8 @@
                     BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="0,1,0,0"
                     AutomationProperties.AutomationId="LiveFooter">
                 <Grid ColumnDefinitions="*,Auto,Auto">
-                    <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock Text="{Binding LiveFooterDestination}" Foreground="#EEF0EC" FontSize="13" FontWeight="Medium"
-                                   MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
-                                   ToolTip.Tip="{Binding LiveFooterDestination}" AutomationProperties.AutomationId="LiveDestination"/>
-                        <TextBlock Classes="footer-status" Text="{Binding LiveFooterStatus}" IsVisible="{Binding ShowLiveFooterStatus}"
-                                   Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
-                                   ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus"/>
-                        <WrapPanel>
+                    <DockPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                        <WrapPanel x:Name="FooterWarnings">
                             <Button Classes="classroom-action warning" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
                                     Content="去选携带日期 ›" AutomationProperties.AutomationId="LiveGoToBringDate"
                                     Click="GoToCarryDate"/>
@@ -387,7 +396,15 @@
                                     AutomationProperties.Name="{Binding LiveDraftStorageError}"
                                     AutomationProperties.AutomationId="LiveRetryDraftWrite"/>
                         </WrapPanel>
-                    </StackPanel>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="FooterDestination" Text="{Binding LiveFooterDestination}" Foreground="#EEF0EC"
+                                       FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding LiveFooterDestination}" AutomationProperties.AutomationId="LiveDestination"/>
+                            <TextBlock Classes="footer-status" Text="{Binding LiveFooterStatus}" IsVisible="{Binding ShowLiveFooterStatus}"
+                                       Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus"/>
+                        </StackPanel>
+                    </DockPanel>
                     <Button Grid.Column="1" Classes="classroom-action quiet" VerticalAlignment="Center" Margin="0,0,8,0"
                             Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>
                     <Button Grid.Column="2" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"

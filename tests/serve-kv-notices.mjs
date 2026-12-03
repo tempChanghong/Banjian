@@ -10,6 +10,10 @@ const kv=resolve(process.argv[2]), output=resolve(process.argv[3]);
 const address=process.env.BANJIAN_FIXTURE_ADDRESS || '127.0.0.1';
 if(isIP(address)!==4 || !/^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(address))
  throw Error('Bind the fixture to loopback or an isolated private IPv4 interface.');
+const entryCheck=process.argv.includes('--entry');
+const expandedBoard=process.argv.includes('--expanded-board');
+if(expandedBoard && (!entryCheck || address!=='127.0.0.1'))
+ throw Error('The expanded receipt fixture requires --entry and a loopback HTTPS listener.');
 const chinaToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
 const previousDate=new Date(Date.parse(chinaToday+'T00:00:00Z')-86_400_000).toISOString().slice(0,10);
 const db=new URL(process.env.DATABASE_URL||'');
@@ -52,19 +56,32 @@ const created=await prisma.classroomScreenBinding.create({data:{schoolId:working
 await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administrativeClassId:room.id,name:'现有网页屏',loginCode:'WEB-04',pinHash:await bcrypt.hash(pin,10),tokenHash:hash(browserToken),deviceFingerprint:'existing-web-browser',createdByAccountId:admin.id}});
 
 const secondLogin='BANJIAN-05';
-if(process.argv.includes('--entry')){
+let secondCourseTarget;
+if(entryCheck){
  for(const [code,name] of [['CHINESE','语文'],['ENGLISH','英语'],['CHEMISTRY','化学'],['HISTORY','历史']]){
   const subject=await prisma.subject.create({data:{schoolId:working.id,code,name}});
   await prisma.administrativeClassSubject.create({data:{administrativeClassId:room.id,subjectId:subject.id,deliveryMode:'ADMIN_CLASS'}});
  }
- const secondCourseTarget=await prisma.workspace.create({data:{termId:term.id,gradeId:grade.id,
+ secondCourseTarget=await prisma.workspace.create({data:{termId:term.id,gradeId:grade.id,
   subjectId:physics.id,code:'PH-C',name:'物理走班 C 组',type:'COURSE_GROUP'}});
  await prisma.workspaceSourceClass.create({data:{workspaceId:secondCourseTarget.id,administrativeClassId:room.id}});
  await prisma.administrativeClassSubject.create({data:{administrativeClassId:other.id,subjectId:physics.id,deliveryMode:'COURSE_GROUP'}});
  await prisma.classroomScreenBinding.create({data:{schoolId:working.id,administrativeClassId:other.id,
   name:'换绑验收屏',loginCode:secondLogin,pinHash:await bcrypt.hash(pin,10),tokenHash:hash(randomBytes(32)),createdByAccountId:admin.id}});
 }
-const entryCheck=process.argv.includes('--entry');
+const extraGroups=[];
+if(expandedBoard){
+ for(let number=1;number<=20;number++){
+  const code=String(number).padStart(2,'0');
+  extraGroups.push(await prisma.workspace.create({data:{termId:term.id,gradeId:grade.id,subjectId:physics.id,
+   code:'PH-X'+code,name:'物理走班扩展 '+code,type:'COURSE_GROUP'}}));
+ }
+ await prisma.workspaceSourceClass.createMany({data:extraGroups.map(workspace=>({
+  workspaceId:workspace.id,administrativeClassId:room.id
+ }))});
+}
+const expandedUrgentTitle='末个走班的紧急通知';
+const expandedAssignmentTitle=index=>'扩展走班作业 '+String(index+1).padStart(2,'0');
 const control=randomBytes(24).toString('hex');
 let offline=false, feedGets=0, delayedPrevious=0, delayPrevious=false, actualNew, loseSubject=false, entryPosts=0, receiptReads=0;
 let receiptBarrier=null, releaseReceipt=null;
@@ -146,13 +163,21 @@ app.post('/__fixture/:op',async(req,res,next)=>{
      break;
     }
     case 'revoke':await prisma.classroomScreenBinding.update({where:{id:created.id},data:{isActive:false}});break;
+   case 'remove-original-target':{
+    if(!expandedBoard)return res.sendStatus(404);
+    const removed=await prisma.workspaceSourceClass.deleteMany({where:{workspaceId:group.id,administrativeClassId:room.id}});
+    if(removed.count!==1)throw Error('The isolated original course target was not linked exactly once.');
+    break;
+   }
    case 'stats':break;
    default:return res.sendStatus(404);
   }
   const browser = await prisma.classroomScreenBinding.findUnique({where:{tokenHash:hash(browserToken)}});
   const writes=entryCheck ? await prisma.publication.findMany({where:{creationScreenBindingId:created.id},
    select:{creationRequestId:true,content:true,contentJson:true,boardDate:true,isCertified:true,targets:{select:{workspaceId:true}}}}) : [];
-  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
+  const originalTargetLinked=expandedBoard
+   ? await prisma.workspaceSourceClass.count({where:{workspaceId:group.id,administrativeClassId:room.id}})===1 : undefined;
+  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,originalTargetLinked,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
  }catch(error){next(error)}
 });
 app.use(errorHandler);
@@ -193,11 +218,21 @@ try{
   optionalContent:'选做第 9 题。',preparation:{text:'直尺',date:chinaToday},submission:'交到讲台。'
  },new Date(Date.now()+86_400_000).toISOString());
  await assignment(physics,[group.id],chinaToday,'走班物理长作业',longHomework);
+ if(expandedBoard){
+  for(const [index,workspace] of extraGroups.entries())
+   await assignment(physics,[workspace.id],chinaToday,expandedAssignmentTitle(index),'该走班作业来自真实 PostgreSQL。');
+  await publish(expandedUrgentTitle,'请最后一个走班查收本组紧急通知。','URGENT',[extraGroups.at(-1).id]);
+ }
  await assignment(math,[room.id],previousDate,'前一日数学','前一天的练习，不能串到今天。');
  await assignment(math,[other.id],chinaToday,'隔壁班数学','其他班的作业。');
  await assignment(physics,[otherGroup.id],chinaToday,'走班 B 组物理','其他走班的作业。');
  await prisma.publication.update({where:{id:adminNotice.id},data:{content:'明天第一节课前交齐周练。\n\n课代表请按科目交到年级办公室。\n\n'+longNotice}});
- await fs.writeFile(join(output,'fixture.json'),JSON.stringify({origin,cert:'cert.pem',schoolCode:working.code,loginCode,pin,control,
+ const expanded=expandedBoard ? {
+  expectedWorkspaceIds:[room.id,group.id,secondCourseTarget.id,...extraGroups.map(workspace=>workspace.id)],
+  expectedAssignmentTitles:['行政班数学','走班物理长作业',...extraGroups.map((_,index)=>expandedAssignmentTitle(index))],
+  expectedUrgentTitle:expandedUrgentTitle
+ } : {};
+ await fs.writeFile(join(output,'fixture.json'),JSON.stringify({...expanded,origin,cert:'cert.pem',schoolCode:working.code,loginCode,pin,control,
   browserLoginCode:'WEB-04',today:chinaToday,secondLogin,roomId:room.id,courseId:group.id},null,2),{mode:0o600,flag:'wx'});
   console.log('READY: isolated real KV screen and publisher routes.');
 }catch(error){server.close();await prisma.$disconnect();throw error;}

@@ -130,7 +130,7 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 Rect wideCaret = Caret();
                 Point wideForm = form.TranslatePoint(default, window)!.Value;
-                var widePane = new Rect(wideCaret.X - 6, wideForm.Y, 240, wideCaret.Bottom - wideForm.Y + 20);
+                var widePane = AlignToScreenPixels(new Rect(wideCaret.X - 6, wideForm.Y, 240, wideCaret.Bottom - wideForm.Y + 20));
                 await InputPane(widePane);
                 Require(Caret().Top >= widePane.Bottom && CaretInsideForm() && editor.IsFocused && model.LiveComposerMargin.Bottom == 0,
                     "The wide form clears the active line below a floating keyboard when the upper side has no room", checks);
@@ -140,7 +140,7 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 var originalExtent = form.Extent;
                 wideCaret = Caret();
-                widePane = new Rect(wideCaret.X - 6, wideForm.Y, 240, wideCaret.Bottom - wideForm.Y + 20);
+                widePane = AlignToScreenPixels(new Rect(wideCaret.X - 6, wideForm.Y, 240, wideCaret.Bottom - wideForm.Y + 20));
                 Require(form.Offset.Y == 0 && widePane.Intersects(wideCaret),
                     "The floating fixture at the top of the form has no reverse scroll travel", checks);
                 await InputPane(widePane);
@@ -198,6 +198,62 @@ internal static partial class DesktopChecks
                         !tallDocked.Intersects(Caret()) && CaretInsideForm() && editor.IsFocused,
                     "A tall docked keyboard leaves the full save and close controls plus one visible line above it", checks);
 
+                const string materials = "实验记录本";
+                const string carryDate = "2026-12-04";
+                Require(model.FlushDrafts(), "The math draft is written before the native sharing lock", checks);
+                string draftFile = Directory.GetFiles(Path.Combine(profile, "school-homework"), "*.json")
+                    .Single(file => !Path.GetFileName(file).StartsWith("targets-", StringComparison.Ordinal));
+                string originalDraft = File.ReadAllText(draftFile);
+                int originalCaret = editor.CaretIndex;
+                using (File.Open(draftFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    model.BringText = materials;
+                    Require(!model.FlushDrafts() && File.ReadAllText(draftFile) == originalDraft,
+                        "The write really fails under the sharing lock and the last committed draft remains on disk", checks);
+                    await WaitForLayout();
+                    Require(model.HasLiveDraftStorageError && model.LiveNeedsBringDate && model.EntryOpen,
+                        "The blocked write and missing carry date are both active in one draft", checks);
+                    Console.WriteLine($"Combined warnings at {window.ClientSize}, scale {window.RenderScaling:0.##}: " +
+                        $"keyboardTop={tallDocked.Top}, caret={Caret()}, form={FormViewport()}");
+                    Require(Caret().Height >= editor.LineHeight - 1 && CaretInsideForm() &&
+                            !tallDocked.Intersects(Caret()) && editor.IsFocused && editor.CaretIndex == originalCaret && editor.Text == draft,
+                        "Both warnings leave the full active body line visible, without replacing the input or insertion point", checks);
+                    var dateHelp = Named<Button>(window, "LiveGoToBringDate");
+                    var retryDraft = Named<Button>(window, "LiveRetryDraftWrite");
+                    Require(new[] { dateHelp, retryDraft, normalClose }.All(control =>
+                            control.IsEffectivelyVisible && control.IsEffectivelyEnabled &&
+                            control.Bounds.Height >= 44 - .001 && Bottom(control) <= tallDocked.Top + 1),
+                        "The two issue actions and close are individually reachable above the tall docked pane", checks);
+                    await Snapshot(window, output, "keyboard-two-warnings-simulated-occlusion.png");
+                    await Invoke(retryDraft);
+                    Require(model.HasLiveDraftStorageError && model.LiveNeedsBringDate && model.EntryOpen &&
+                            model.EditorText == draft && File.ReadAllText(draftFile) == originalDraft,
+                        "Retry while the file remains locked neither clears warning nor loses the current body", checks);
+
+                    await Invoke(dateHelp);
+                    var dateEditor = Named<TextBox>(window, "LiveBringDate");
+                    Require(dateEditor.TransformToVisual(window) is { } datePosition && FormViewport().Intersects(
+                            new Rect(dateEditor.Bounds.Size).TransformToAABB(datePosition)) && dateEditor.Focus(),
+                        "The carry-date action takes the user to the actual editable date field", checks);
+                    dateEditor.Text = carryDate;
+                    await WaitForLayout();
+                    Require(!model.LiveNeedsBringDate && model.HasLiveDraftStorageError && model.BringDateText == carryDate && !model.FlushDrafts(),
+                        "Entering a valid date clears only its issue while the genuine storage conflict remains", checks);
+                }
+                await Invoke(Named<Button>(window, "LiveRetryDraftWrite"));
+                using var savedDraft = JsonDocument.Parse(File.ReadAllText(draftFile));
+                Require(!model.HasLiveDraftStorageError && !model.LiveNeedsBringDate && model.EntryOpen && model.EditorText == draft &&
+                        model.BringText == materials && model.BringDateText == carryDate &&
+                        savedDraft.RootElement.GetProperty("drafts").EnumerateArray().Any(value =>
+                            value.GetProperty("subjectId").GetString() == "math" && value.GetProperty("body").GetString() == draft &&
+                            value.GetProperty("bring").GetString() == materials && value.GetProperty("bringDate").GetString() == carryDate),
+                    "Retry after unlocking persists the completed draft without closing the editor", checks);
+                Require(editor.Focus(), "Focus can return to the body after resolving both issues", checks);
+                await WaitForLayout();
+                Require(CaretInsideForm() && !tallDocked.Intersects(Caret()) && Bottom(normalClose) <= tallDocked.Top + 1 &&
+                        Bottom(normalPublish) <= tallDocked.Top + 1,
+                    "Once both issues clear, the ordinary docked save and close controls and full body line still fit", checks);
+
                 Rect almostCovered = new(0, 50, window.ClientSize.Width, window.ClientSize.Height - 50);
                 await InputPane(almostCovered);
                 var emergencyClose = Named<Button>(window, "KeyboardCloseEntry");
@@ -218,8 +274,25 @@ internal static partial class DesktopChecks
                 Require(!model.EntryOpen && !emergencyClose.IsEffectivelyVisible, "The emergency close uses the normal protected draft-close action", checks);
                 await InputPane(null);
                 await Invoke(Named<Button>(window, "OpenEntry"));
-                Require(editor.Text == draft && !editor.IsFocused && GetForegroundWindow() == foreground,
-                    "Reopening retains the original draft without focusing the editor or changing the foreground", checks);
+                Require(editor.Text == draft && model.BringText == materials && model.BringDateText == carryDate &&
+                        !editor.IsFocused && GetForegroundWindow() == foreground,
+                    "Reopening retains the body, carry items and date without opening input or changing the foreground", checks);
+
+                window.Close();
+                var reopenedModel = SchoolEntryPreview.CreateBoard(profile);
+                window = new MainWindow(BoardPresentation.Spread)
+                {
+                    DataContext = reopenedModel, Width = 840, Height = 600, AnimationPreference = () => false
+                };
+                CloakBeforeShow(window);
+                window.Show();
+                await WaitForLayout();
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                await Invoke(SubjectButton(window, "数学"));
+                Require(Named<TextBox>(window, "LiveAssignmentEditor").Text == draft && reopenedModel.BringText == materials &&
+                        reopenedModel.BringDateText == carryDate && !reopenedModel.HasLiveDraftStorageError && !reopenedModel.LiveNeedsBringDate &&
+                        GetForegroundWindow() == foreground,
+                    "A newly constructed window and workspace load the repaired draft from disk with both issues resolved", checks);
 
                 failure = null;
 
@@ -231,6 +304,10 @@ internal static partial class DesktopChecks
                         throw new InvalidOperationException("The live caret could not be transformed into window coordinates.");
                     return text.CursorRectangle.WithWidth(2).TransformToAABB(transform);
                 }
+
+                // InputPane reports a screen-pixel rectangle. Align synthetic edges before comparing them with a rendered caret.
+                Rect AlignToScreenPixels(Rect area) => new(window.PointToClient(window.PointToScreen(area.TopLeft)),
+                    window.PointToClient(window.PointToScreen(area.BottomRight)));
 
                 Rect FormViewport() => new(form.TranslatePoint(default, window)!.Value, form.Viewport);
                 bool CaretInsideForm() => FormViewport().Inflate(1).Contains(Caret());
