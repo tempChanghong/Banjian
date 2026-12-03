@@ -138,7 +138,22 @@
                         </ItemsControl>
                     </StackPanel>
 
-                    <Border IsVisible="{Binding HasSingleLiveTarget}" Margin="0,0,0,16"
+                    <Border IsVisible="{Binding LiveDestinationNeedsConfirmation}" Margin="0,0,0,12"
+                            Background="{DynamicResource ClassroomFieldSurface}" BorderBrush="#E0AA63" BorderThickness="1"
+                            Padding="12,10" CornerRadius="8" AutomationProperties.AutomationId="LiveDestinationReview"
+                            AutomationProperties.LiveSetting="Polite">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="发布去向已变更 · 原稿已保留" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="#F2B56B" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding LiveDestinationReview}" FontSize="14" LineHeight="20"
+                                       Foreground="#F7F5F0" TextWrapping="Wrap"/>
+                            <TextBlock IsVisible="{Binding ShowLiveDestinationReviewHint}" Text="{Binding LiveDestinationReviewHint}"
+                                       FontSize="13" LineHeight="19"
+                                       Foreground="#BCBFBA" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border IsVisible="{Binding ShowSingleLiveTarget}" Margin="0,0,0,16"
                             Background="{DynamicResource ClassroomFieldSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1"
                             Padding="12,5" MinHeight="32" CornerRadius="8"
                             AutomationProperties.AutomationId="LiveSingleTarget">
@@ -150,8 +165,8 @@
                         </TextBlock>
                     </Border>
 
-                    <StackPanel IsVisible="{Binding HasMultipleLiveTargets}" Margin="0,0,0,20">
-                        <TextBlock Classes="form-section" Text="发布到"/>
+                    <StackPanel IsVisible="{Binding ShowLiveTargetPicker}" Margin="0,0,0,20">
+                        <TextBlock Classes="form-section" Text="{Binding LiveDestinationPickerLabel}"/>
                         <ItemsControl ItemsSource="{Binding LiveTargets}" Margin="-5,0,-5,-10">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -160,14 +175,15 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="classroom-action choice" Classes.selected="{Binding IsSelected}" MinHeight="72" Margin="5,0,5,10"
+                                    <Button Classes="classroom-action choice" Classes.selected="{Binding IsSelected}"
+                                            MinHeight="{Binding $parent[Window].DataContext.LiveTargetMinHeight}" Margin="5,0,5,10"
                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                             AutomationProperties.AutomationId="LiveTarget" AutomationProperties.Name="{Binding Scope}"
                                             Command="{Binding $parent[Window].DataContext.SelectLiveChoiceCommand}" CommandParameter="{Binding}">
                                         <Grid ColumnDefinitions="*,16" ColumnSpacing="8">
                                             <StackPanel Spacing="4">
                                                 <TextBlock Text="{Binding LiveChoice.Target}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <TextBlock Text="走班教学班" FontSize="12" Opacity=".8"/>
+                                                <TextBlock Text="{Binding LiveTargetKind}" FontSize="12" Opacity=".8"/>
                                             </StackPanel>
                                             <TextBlock Grid.Column="1" Text="✓" Foreground="{DynamicResource ClassroomPrimaryFill}"
                                                        FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding IsSelected}"/>
@@ -179,14 +195,15 @@
                     </StackPanel>
 
                     <StackPanel Margin="0,0,0,20">
-                        <TextBlock x:Name="BodyHeading" Classes="form-section" Text="输入作业"
+                        <TextBlock x:Name="BodyHeading" Classes="form-section" Text="{Binding LiveBodyHeading}"
                                    AutomationProperties.AutomationId="LiveBodyHeading"/>
                         <Grid>
                             <TextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
                                      AutomationProperties.AutomationId="LiveAssignmentEditor" AutomationProperties.Name="作业内容"
                                      Text="{Binding EditorText, Mode=TwoWay}" PlaceholderText="作业内容"
                                      MinHeight="{Binding LiveEditorMinHeight}" MaxHeight="{Binding LiveEditorMaxHeight}"
-                                     AcceptsReturn="True" IsEnabled="{Binding CanEditLiveDraft}" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                                     AcceptsReturn="True" IsEnabled="{Binding CanReadLiveBody}"
+                                     IsReadOnly="{Binding LiveDestinationNeedsConfirmation}" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                             <Border Classes="field-caption" IsVisible="{Binding HasLiveEditorText}">
                                 <TextBlock Text="{Binding LiveBodyCaption}" Foreground="#BCBFBA" FontSize="12"/>
                             </Border>

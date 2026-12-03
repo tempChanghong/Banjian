@@ -37,6 +37,7 @@ internal sealed partial class BoardViewModel
     private CancellationTokenSource? _liveJob;
     private SchoolEntryWorkspace? _liveJobWorkspace;
     private EntryRow? _liveSelected;
+    private SchoolEntryChoice? _liveDestinationToReview;
     private string? _liveSubjectId;
     private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _lastClosedLiveDraft;
     private bool _liveReachable;
@@ -54,7 +55,7 @@ internal sealed partial class BoardViewModel
     private SavedNoticeScreen? EntryScreen => _schoolNotices ? _noticeScreen :
         _entryPreview ? SchoolEntryPreview.Screen : SchoolEntryPreview.LocalScreen;
     public bool ShowEntryAction => _liveWorkspace is not null && _liveScreen is not null && _liveScreen == EntryScreen &&
-        (_liveContext is { Choices.Length: > 0 } || _liveWorkspace.HasUnresolved);
+        (_liveContext is { Choices.Length: > 0 } || LiveDestinationNeedsConfirmation || _liveWorkspace.HasUnresolved);
     public int LiveSubjectColumns => LiveGridColumns(LiveSubjects.Count, 120);
     public int LiveTargetColumns => LiveGridColumns(LiveTargets.Count, 190);
     public string LiveSaveNotice => _liveSaveNotice;
@@ -90,9 +91,22 @@ internal sealed partial class BoardViewModel
     public IReadOnlyList<EntryRow> LiveTargets { get; private set; } = [];
     public bool HasSingleLiveTarget => LiveTargets.Count == 1;
     public bool HasMultipleLiveTargets => LiveTargets.Count > 1;
+    public bool LiveDestinationNeedsConfirmation => _liveDestinationToReview is not null;
+    public bool CanReadLiveBody => CanEditLiveDraft || LiveDestinationNeedsConfirmation;
+    public bool ShowSingleLiveTarget => HasSingleLiveTarget && !LiveDestinationNeedsConfirmation;
+    public bool ShowLiveTargetPicker => HasMultipleLiveTargets || HasSingleLiveTarget && LiveDestinationNeedsConfirmation;
+    public int LiveTargetMinHeight => LiveDestinationNeedsConfirmation ? 48 : 72;
+    public string LiveDestinationPickerLabel => LiveDestinationNeedsConfirmation ? "重新选择发布到" : "发布到";
+    public string LiveBodyHeading => LiveDestinationNeedsConfirmation ? "原作业草稿" : "输入作业";
+    public string LiveDestinationReview => _liveDestinationToReview is { } previous
+        ? $"原去向 · {previous.Subject} · {previous.Target}" : "";
+    public bool ShowLiveDestinationReviewHint => LiveTargets.Count == 0;
+    public string LiveDestinationReviewHint => LiveSubjects.Count > 0 ? "请先选择科目，再选择去向。"
+        : "当前没有可选去向。";
+    private SchoolEntryDraft? ReviewedLiveDraft =>
+        _liveDestinationToReview is { } previous ? DraftFor(previous) : null;
     public string SingleLiveTargetLabel => HasSingleLiveTarget ? LiveTargets[0].LiveChoice!.Target : "";
-    public string SingleLiveTargetDescription => HasSingleLiveTarget && LiveTargets[0].LiveChoice!.IsCourseGroup
-        ? "走班" : "行政班";
+    public string SingleLiveTargetDescription => HasSingleLiveTarget ? LiveTargets[0].LiveTargetKind : "";
     public ICommand SelectLiveSubjectCommand { get; private set; } = null!;
     public ICommand PublishLiveCommand { get; private set; } = null!;
     public string LivePublishLabel => HasLiveJob && !ShowLiveRecovery ? "处理中…" : "保存作业";
@@ -127,12 +141,12 @@ internal sealed partial class BoardViewModel
 
     public string OptionalText
     {
-        get => _liveSelected?.Optional ?? "";
+        get => _liveSelected?.Optional ?? ReviewedLiveDraft?.Optional ?? "";
         set { if (ReadSelectedLive() is { } draft) StageLive(draft with { Optional = value ?? "" }); }
     }
     public string BringText
     {
-        get => _liveSelected?.Bring ?? "";
+        get => _liveSelected?.Bring ?? ReviewedLiveDraft?.Bring ?? "";
         set
         {
             if (ReadSelectedLive() is { } draft)
@@ -141,7 +155,7 @@ internal sealed partial class BoardViewModel
     }
     public string BringDateText
     {
-        get => _liveSelected?.BringDate ?? "";
+        get => _liveSelected?.BringDate ?? ReviewedLiveDraft?.BringDate ?? "";
         set { if (ReadSelectedLive() is { } draft) StageLive(draft with { BringDate = value ?? "" }); }
     }
     public DateTime? BringDateValue
@@ -176,6 +190,7 @@ internal sealed partial class BoardViewModel
             var row = (EntryRow)value!;
             bool changed = _liveSelected != row;
             SetFeedback("");
+            _liveDestinationToReview = null;
             _liveSelected = row;
             UpdateLiveEntry();
             if (changed) LiveSelectionChangedByUser?.Invoke();
@@ -217,6 +232,7 @@ internal sealed partial class BoardViewModel
         if (_liveWorkspace is not null && !FlushDrafts()) return;
         StopLiveRequests();
         _lastClosedLiveDraft = null;
+        _liveDestinationToReview = null;
         SetLiveSaveNotice("");
         if (EntryOpen) ChangeSection(Section.Board);
         _liveScreen = screen;
@@ -306,6 +322,8 @@ internal sealed partial class BoardViewModel
         if (_liveContext is null || _liveScreen is null)
         {
             _liveWorkspace = null;
+            _liveSelected = null;
+            _liveDestinationToReview = null;
             RebuildLiveChoices();
         }
         else
@@ -316,7 +334,9 @@ internal sealed partial class BoardViewModel
             var scope = _liveContext.Scope(origin, date);
             if (_liveWorkspace?.Scope != scope)
             {
+                bool closeOldEditor = Editing && _liveWorkspace is not null;
                 _liveSelected = null;
+                _liveDestinationToReview = null;
                 _liveWorkspace = null;
                 var initialDrafts = _liveScreen == SchoolEntryPreview.LocalScreen && date == TrialBoard.Scope.Date
                     ? _legacyDemo.Drafts : null;
@@ -326,6 +346,7 @@ internal sealed partial class BoardViewModel
                 _confirmRetry = null;
                 _liveRecoveryDetail = null;
                 RebuildLiveChoices();
+                if (closeOldEditor) ChangeSection(Section.Board);
             }
         }
         UpdateLiveEntry();
@@ -337,8 +358,13 @@ internal sealed partial class BoardViewModel
         LiveChoices = (_liveContext?.Choices ?? []).Select(NewLiveRow).ToArray();
         LiveSubjects = LiveChoices.GroupBy(row => row.SubjectInfo.Id, StringComparer.Ordinal)
             .Select(group => new LiveEntrySubject(group.Key, group.First().Subject)).ToArray();
-        string? subjectId = LiveSubjects.Any(subject => subject.Id == _liveSubjectId) ? _liveSubjectId :
-            LiveSubjects.Count == 1 ? LiveSubjects[0].Id : null;
+        if (_liveWorkspace is { } workspace && selected is not null &&
+            (Editing || _lastClosedLiveDraft == (workspace.Scope, selected.SubjectId, selected.TargetId)) &&
+            !LiveChoices.Any(row => SameLiveDestination(row.LiveChoice!, selected)))
+            _liveDestinationToReview = selected;
+
+        string? subjectId = LiveDestinationNeedsConfirmation || LiveSubjects.Any(subject => subject.Id == _liveSubjectId)
+            ? _liveSubjectId : LiveSubjects.Count == 1 ? LiveSubjects[0].Id : null;
         SetLiveSubject(subjectId, selected);
         Changed(nameof(LiveChoices));
         Changed(nameof(LiveSubjects));
@@ -349,12 +375,16 @@ internal sealed partial class BoardViewModel
     {
         _liveSubjectId = subjectId;
         LiveTargets = LiveChoices.Where(row => row.SubjectInfo.Id == subjectId).ToArray();
-        _liveSelected = LiveTargets.FirstOrDefault(row => row.LiveChoice == selected) ??
-            (LiveTargets.Count == 1 ? LiveTargets[0] : null);
+        _liveSelected = LiveDestinationNeedsConfirmation ? null
+            : LiveTargets.FirstOrDefault(row => selected is not null && SameLiveDestination(row.LiveChoice!, selected)) ??
+                (LiveTargets.Count == 1 ? LiveTargets[0] : null);
         foreach (string property in new[] { nameof(LiveTargets), nameof(HasSingleLiveTarget),
             nameof(HasMultipleLiveTargets), nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription), nameof(LiveTargetColumns) })
             Changed(property);
     }
+
+    private static bool SameLiveDestination(SchoolEntryChoice left, SchoolEntryChoice right) =>
+        left.SubjectId == right.SubjectId && left.TargetId == right.TargetId;
 
     private static EntryRow NewLiveRow(SchoolEntryChoice choice) => new(new Subject(choice.SubjectId, choice.Subject,
         choice.TargetId, (choice.IsCourseGroup ? "走班 · " : "行政班 · ") + choice.Target)) { LiveChoice = choice };
@@ -421,10 +451,14 @@ internal sealed partial class BoardViewModel
         foreach (var subject in LiveSubjects)
             subject.Update(subject.Id == _liveSubjectId, LiveChoices.Any(row =>
                 row.SubjectInfo.Id == subject.Id && DraftFor(row.LiveChoice!) is not null));
-        _editorText = _liveSelected?.Body ?? "";
+        _editorText = _liveSelected?.Body ?? ReviewedLiveDraft?.Body ?? "";
         LiveRecovery = FindLiveRecovery();
         foreach (string property in new[] { nameof(EditorText), nameof(OptionalText), nameof(BringText),
             nameof(HasBringText), nameof(BringDateText), nameof(BringDateValue), nameof(CanEditLiveDraft), nameof(CanPublishLive),
+            nameof(CanReadLiveBody), nameof(LiveDestinationNeedsConfirmation), nameof(LiveDestinationReview),
+            nameof(ShowSingleLiveTarget), nameof(ShowLiveTargetPicker), nameof(LiveTargetMinHeight),
+            nameof(LiveDestinationPickerLabel), nameof(LiveBodyHeading), nameof(ShowLiveDestinationReviewHint),
+            nameof(LiveDestinationReviewHint),
             nameof(LiveEntryDateText), nameof(LiveSaveDestination), nameof(LiveFooterDestination), nameof(CanChooseLiveBringDate),
             nameof(LiveNeedsBringDate), nameof(ShowLiveBringDateLink),
             nameof(HasLiveEditorText), nameof(HasLiveOptionalText), nameof(LiveBodyCaption), nameof(LivePublishLabel),
@@ -439,6 +473,7 @@ internal sealed partial class BoardViewModel
     {
         get
         {
+            if (LiveDestinationNeedsConfirmation) return "待重新选择去向";
             if (HasMultipleLiveTargets && _liveSelected is null) return "请选择发布到哪个教学班。";
             return LiveNeedsBringDate ? "有需带物品时，请填写有效携带日期（YYYY-MM-DD）。" : "";
         }
@@ -476,7 +511,8 @@ internal sealed partial class BoardViewModel
                 ApplyLiveContext(saved, fresh);
                 return;
             }
-            if (!fresh.Choices.Contains(choice))
+            var currentChoice = fresh.Choices.FirstOrDefault(candidate => SameLiveDestination(candidate, choice));
+            if (currentChoice is null)
             {
                 const string message = "学校已调整发布班级，草稿已保留。";
                 if (retry is { } stale && workspace.Results.Any(item => item.RequestId == stale && item.State == SchoolEntryState.Unsent))
@@ -493,7 +529,7 @@ internal sealed partial class BoardViewModel
             _liveReachable = true;
             var item = retry is { } existing
                 ? workspace.Results.Single(result => result.RequestId == existing && result.Choice == choice)
-                : workspace.Queue(choice);
+                : workspace.Queue(currentChoice);
             var sending = workspace.Begin(item.RequestId);
             postedId = item.RequestId;
             UpdateLiveEntry();
@@ -504,7 +540,7 @@ internal sealed partial class BoardViewModel
                 if (!IsCurrent()) return;
                 workspace.Accept(item.RequestId);
                 sent = true;
-                if (IsVisible()) CompleteLiveSave($"{choice.Subject}已保存到{choice.Target}");
+                if (IsVisible()) CompleteLiveSave($"{currentChoice.Subject}已保存到{currentChoice.Target}");
             }
             catch (SchoolNoticeException error) when (fresh.SupportsTerminalRejection &&
                 error.Status == HttpStatusCode.Conflict && error.Code == "SCREEN_PUBLICATION_DUPLICATE_FINAL")

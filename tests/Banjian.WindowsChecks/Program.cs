@@ -41,6 +41,8 @@ internal static partial class DesktopChecks
             return CheckEntryRevealMotion(revealMotionOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
             return CheckSchoolNotices(noticeOutput, fixture);
+        if (OperatingSystem.IsWindows() && args is [var destinationOutput, "--entry-destination-refresh"])
+            return CheckEntryDestinationRefresh(destinationOutput);
         if (OperatingSystem.IsWindows() && args is [var previewOutput, "--entry-preview"])
             return CheckEntryPreview(previewOutput, preview: true);
         if (OperatingSystem.IsWindows() && args is [var localOutput, "--entry-local"])
@@ -52,7 +54,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--entry-motion|--entry-reveal-motion|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--entry-destination-refresh|--entry-motion|--entry-reveal-motion|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

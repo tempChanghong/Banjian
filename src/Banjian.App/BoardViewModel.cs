@@ -23,6 +23,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
     public string Subject => SubjectInfo.Name;
     public string Name => $"{Subject} · {Scope}";
     public SchoolEntryChoice? LiveChoice { get; init; }
+    public string LiveTargetKind => LiveChoice?.IsCourseGroup == true ? "走班" : "行政班";
     public SchoolEntryOperation? LiveOperation { get; private set; }
     public string Optional { get; private set; } = "";
     public string Bring { get; private set; } = "";
