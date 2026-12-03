@@ -280,6 +280,9 @@ internal static partial class DesktopChecks
                 await Invoke(Target(window, "走班 · 物理走班 A 组"));
                 Require(model.BoardDateIsToday && model.EditorText == physicsDraft,
                     "Explicitly choosing the original course group on the original date restores its own draft", checks);
+                var liveComposer = Named<LiveHomeworkComposer>(window, "LiveComposer");
+                await WaitForNotice(() => !liveComposer.IsBodyRevealAnimating && form.Offset.Y > 0 &&
+                    BodyPreviewVisible(form, bodyHeading, body));
                 double targetOffset = form.Offset.Y;
                 var otherTarget = Target(window, "走班 · 物理走班 C 组");
                 otherTarget.Focus();

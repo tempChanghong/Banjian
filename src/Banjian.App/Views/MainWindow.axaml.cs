@@ -117,6 +117,7 @@ internal sealed partial class MainWindow : Window
 
     private void FinishMotionBeforeLayout()
     {
+        LiveComposer.CancelBodyReveal();
         if (IsQuickEntryAnimating && DataContext is BoardViewModel model)
             SettleQuickEntryMotion(model.ShowLiveComposer);
         if (IsReadingOverlayAnimating)
