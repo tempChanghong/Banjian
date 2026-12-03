@@ -1,0 +1,34 @@
+name: Banjian checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-regression:
+    name: Windows regression
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and run core and native window checks
+        shell: pwsh
+        run: ./tests/Invoke-BanjianChecks.ps1 -EvidenceDirectory (Join-Path $env:RUNNER_TEMP 'banjian-checks')
+      - name: Save check statuses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: banjian-check-statuses
+          path: ${{ runner.temp }}/banjian-checks/check-results.json
+          if-no-files-found: ignore

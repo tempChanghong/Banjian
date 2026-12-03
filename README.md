@@ -60,6 +60,26 @@ dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/window
 dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/windows-checks-local --entry-local
 ```
 
+### 自动回归与 KV 联验
+
+`Banjian checks` 在发往 `main` 的 PR 和 `main` 推送上运行。Windows 作业构建 Release，并检查核心逻辑、草稿与去向、原回执、通知阅读和键盘避让。需要交互式 Windows 会话，缺少桌面或任一检查失败时，作业失败。相同命令可以用 PowerShell 7.2 或更新版本在本机运行。
+
+```powershell
+./tests/Invoke-BanjianChecks.ps1 -EvidenceDirectory .artifacts/windows-ci
+```
+
+`Banjian KV receipt integration` 进入默认分支后，可在 Actions 中手动运行。它从 `tests/kv-receipt-baseline.txt` 读取已联验的 KV 完整提交号，并使用该版本的迁移与锁定依赖。提交尚未发布到 KV 远端时，检出会明确失败。要在发布前本地验证，准备同一提交的干净 KV 工作树，用 Node.js 22 和 pnpm 10.33.0 安装锁定依赖，并提供 PostgreSQL 17 的 `bin` 路径。运行时会创建独立的环回 PostgreSQL 和 HTTPS 服务。
+
+```powershell
+$kv = 'D:/CodeProjects/NPEP/NPClassworksKV'
+$commit = (Get-Content tests/kv-receipt-baseline.txt -Raw).Trim()
+pnpm --dir $kv install --frozen-lockfile
+./tests/Invoke-KvReceiptChecks.ps1 -KvPath $kv -KvCommit $commit `
+  -PostgresBin 'C:/Program Files/PostgreSQL/17/bin' -EvidenceDirectory .artifacts/kv-ci
+```
+
+每次使用新的证据目录。原编号联验先读全 21 个以上教学空间，再分别启动两个客户端进程。第一进程发布作业并丢失回包，第二进程离线重开后只查一次原编号，确认无再次提交、数据库仅保留原记录。实体触屏、原生中文键盘和讲述人仍需现场验收，动效帧率也保留实机测量。
+
 ### 百叶流离线回放
 
 在交互式 Windows 上对比当前班笺与百叶流试验版。回放使用独立的本地样本，分别生成两种窗口尺寸的原生截图与 `replay.json`。
