@@ -30,6 +30,7 @@ internal static partial class DesktopChecks
                 await RunScenario("BKV-06", CheckReadingPosition);
                 await RunScenario("BKV-07", CheckKeyboardReading);
                 await RunScenario("BKV-09", CheckRefreshFocus);
+                await RunScenario("reader-expiry", CheckReaderExpiry);
             }
             finally
             {
@@ -203,6 +204,66 @@ internal static partial class DesktopChecks
                     ReferenceEquals(retainedSelection, model.SelectedNotice) && FocusedNoticeId(window) == "b",
                 "An unchanged follow-up feed leaves the focused row and selected notice in place", checks);
             await Snapshot(window, output, "03-notice-focus-neighbor.png");
+        }
+
+        async Task CheckReaderExpiry(MainWindow window, BoardViewModel model, NoticeReadingFeed feed)
+        {
+            await OpenFromDock(window);
+            var (body, reader) = GetReader(window);
+            Require(reader.Focus(NavigationMethod.Tab), "The body has keyboard focus while waiting for notice expiry", checks);
+            reader.Offset = new Vector(0, 430);
+            var a = feed.Rows[0] with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(3) };
+            var b = feed.Rows[1];
+            feed.Rows = [a, b];
+            await Poll(model, () => model.SelectedNotice?.ExpiresAt == a.ExpiresAt);
+            int reads = feed.Reads;
+            await WaitForNotice(() => model.SelectedNotice?.Id == "b");
+            Require(feed.Reads == reads && ReaderFocused(window, reader) && body.Text == b.Body && reader.Offset.Y < 1,
+                "When a notice expires with a survivor, focus stays in the body and the new article starts at the top", checks);
+
+            b = b with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(3) };
+            feed.Rows = [b];
+            await Poll(model, () => model.SelectedNotice?.ExpiresAt == b.ExpiresAt);
+            reads = feed.Reads;
+            await WaitForNotice(() => model.Notices.Count == 0);
+            Require(model.NoticeCenterOpen && feed.Reads == reads && !reader.IsEffectivelyVisible &&
+                    ReferenceEquals(window.FocusManager?.GetFocusedElement(), Named<Button>(window, "CloseNotices")),
+                "When the last notice expires, focus immediately moves from the disappearing body to Return to board", checks);
+            await Snapshot(window, output, "04-notice-empty-focus.png");
+            Press((InputElement)window.FocusManager!.GetFocusedElement()!, Key.Escape);
+            await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+            Require(!model.NoticeCenterOpen && ReferenceEquals(window.FocusManager.GetFocusedElement(), Named<Button>(window, "DockNotices")),
+                "Escape from the empty notice center still returns to its original opener", checks);
+
+            await RefreshWhileLeaving(() => model.CloseNoticesCommand.Execute(null),
+                () => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating,
+                () => Named<Button>(window, "DockNotices"), "Closing the panel during refresh preserves the board opener's focus");
+            await RefreshWhileLeaving(() => model.OpenNoticeConnectionCommand.Execute(null),
+                () => model.NoticeConnectionOpen && !window.IsReadingOverlayAnimating,
+                () => Named<TextBlock>(window, "NoticeConnectionHeading"), "Opening the connection form during refresh keeps its focus");
+
+            async Task RefreshWhileLeaving(Action leave, Func<bool> left, Func<Control> target, string description)
+            {
+                feed.Rows = [a with { ExpiresAt = null }];
+                await Poll(model, () => model.Notices.Count == 1);
+                await OpenFromDock(window);
+                Require(reader.Focus(NavigationMethod.Tab), "The reader is focused before leaving the notice list", checks);
+                // Change sections after the reader's current focus is captured but before restoration runs.
+                model.NoticeListChanging += Leave;
+                try
+                {
+                    feed.Rows = [];
+                    await Poll(model, () => model.Notices.Count == 0 && left());
+                }
+                finally { model.NoticeListChanging -= Leave; }
+                Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), target()), description, checks);
+
+                void Leave()
+                {
+                    model.NoticeListChanging -= Leave;
+                    leave();
+                }
+            }
         }
 
         static async Task OpenFromDock(Window window)

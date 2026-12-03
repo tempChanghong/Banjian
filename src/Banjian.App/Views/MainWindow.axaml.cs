@@ -23,6 +23,8 @@ internal sealed partial class MainWindow : Window
     private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
 
     private IInputPane? _inputPane;
+    private PixelRect? _inputPaneScreenArea;
+    private InputPaneState _inputPaneState;
     private BoardViewModel Model => (BoardViewModel)DataContext!;
     private WindowState _beforeFullScreen;
     private BoardOverlay _boardOverlay;
@@ -47,7 +49,11 @@ internal sealed partial class MainWindow : Window
         Opened += (_, _) =>
         {
             _inputPane = InputPane;
-            if (_inputPane is not null) _inputPane.StateChanged += InputPaneChanged;
+            if (_inputPane is not null)
+            {
+                ReadInputPane(_inputPane.State, _inputPane.OccludedRect);
+                _inputPane.StateChanged += InputPaneChanged;
+            }
             Model.LiveSelectionChangedByUser += LiveComposer.QueueBodyReveal;
             Model.PropertyChanged += OnEntryChanged;
             Model.LiveEntryClosingByUser += CaptureQuickEntryExit;
@@ -61,6 +67,10 @@ internal sealed partial class MainWindow : Window
         };
         SizeChanged += (_, _) => ResizeContent();
         ScalingChanged += (_, _) => ResizeContent();
+        PositionChanged += (_, _) =>
+        {
+            if (_inputPaneScreenArea is not null) ResizeContent();
+        };
         PropertyChanged += (_, args) =>
         {
             if (args.Property == WindowStateProperty) RefreshWindowButtons();
@@ -91,17 +101,33 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private void InputPaneChanged(object? sender, InputPaneStateEventArgs args) => ResizeContent(args);
+    private void InputPaneChanged(object? sender, InputPaneStateEventArgs args)
+    {
+        if (ReadInputPane(args.NewState, args.EndRect)) ResizeContent();
+    }
 
-    private void ResizeContent(InputPaneStateEventArgs? change = null)
+    private bool ReadInputPane(InputPaneState state, Rect area)
+    {
+        // The input pane reports client DIPs. Keep the screen position when this window moves or changes DPI.
+        PixelRect? screen = state == InputPaneState.Open && area.Width > 0 && area.Height > 0
+            ? new PixelRect(this.PointToScreen(area.TopLeft), this.PointToScreen(area.BottomRight))
+            : null;
+        if (_inputPaneState == state && _inputPaneScreenArea == screen) return false;
+        _inputPaneState = state;
+        _inputPaneScreenArea = screen;
+        return true;
+    }
+
+    private void ResizeContent()
     {
         if (DataContext is not BoardViewModel model) return;
         FinishMotionBeforeLayout();
-        bool open = (change?.NewState ?? _inputPane?.State) == InputPaneState.Open;
-        Rect area = change?.EndRect ?? _inputPane?.OccludedRect ?? default;
+        Rect area = _inputPaneScreenArea is { } screen
+            ? new Rect(this.PointToClient(screen.TopLeft), this.PointToClient(screen.BottomRight))
+            : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
         double composerLeft = (ClientSize.Width - BoardViewModel.GetLiveComposerWidth(ClientSize.Width)) / 2;
-        bool docked = open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
+        bool docked = _inputPaneState == InputPaneState.Open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
             overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
         model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
         LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
@@ -215,10 +241,20 @@ internal sealed partial class MainWindow : Window
 
     private void HandleBoardOverlayKey(object? sender, KeyEventArgs args)
     {
-        if (_boardOverlay == BoardOverlay.None) return;
         var focused = FocusManager?.GetFocusedElement() as Control;
+        bool IsComposing(TextBox editor) =>
+            editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 });
+
+        if (args.Key == Key.Tab && !ReferenceEquals(focused, KeyboardCloseEntry) &&
+            DataContext is BoardViewModel { ShowLiveKeyboardClose: true } &&
+            (focused is not TextBox entryEditor || !IsComposing(entryEditor)))
+        {
+            args.Handled = KeyboardCloseEntry.Focus();
+            return;
+        }
+        if (_boardOverlay == BoardOverlay.None) return;
         if (args.Key == Key.Escape && _boardOverlay == BoardOverlay.Connection && focused is TextBox editor &&
-            editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 }))
+            IsComposing(editor))
         {
             args.Handled = true;
             return;

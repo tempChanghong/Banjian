@@ -31,8 +31,11 @@ internal static partial class DesktopChecks
                 await CheckRemovedDestination();
                 await CheckRejectedAfterRebinding();
                 await CheckCapabilityLoss();
+                await CheckLockedCapabilityCache();
+                await CheckCapabilityDuringReceiptRead();
                 await CheckPublishPreflightLoss();
                 await CheckFeedScopeRevalidation();
+                await CheckDeniedPost();
             }
             catch (Exception failure) { error = failure.ToString(); }
             finally
@@ -229,6 +232,87 @@ internal static partial class DesktopChecks
             board.Close();
         }
 
+        async Task CheckLockedCapabilityCache()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            var saved = new SchoolNoticeProfile(profile).Load()!;
+            SchoolEntryContext? Cached() => SchoolEntryContextCache.Load(profile, saved.Origin, saved.Session!);
+            string targets = Directory.GetFiles(Path.Combine(profile, "school-homework"), "targets-*.json").Single();
+
+            using (File.Open(targets, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                feed.Capability = EntryCapabilityReply.Disabled;
+                await RefreshTargets(model, () => model.LiveSubjects.Count == 0);
+                Require(Cached() is { SupportsPublication: false } && model.EntryActionLabel == "查原回执",
+                    "A locked targets file does not prevent persisting the withdrawal beside it", checks);
+
+                feed.Capability = EntryCapabilityReply.Enabled;
+                feed.MathName = "重新授权的数学";
+                await RefreshTargets(model, () => model.LiveChoices.Any(row => row.SubjectInfo.Name == feed.MathName));
+                Require(Cached() is { SupportsPublication: false },
+                    "A grant that cannot be persisted cannot remove the existing withdrawal marker", checks);
+
+                board.Close();
+                feed.Capability = EntryCapabilityReply.Offline;
+                (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
+                window = board;
+                Require(model.LiveSubjects.Count == 0 && model.ShowEntryAction && model.EntryActionLabel == "查原回执" &&
+                        model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId,
+                    "Offline restart still restores only the original receipt after a locked withdrawal and grant", checks);
+            }
+
+            feed.Capability = EntryCapabilityReply.Enabled;
+            await RefreshTargets(model, () => model.LiveChoices.Any(row => row.SubjectInfo.Name == feed.MathName));
+            Require(Cached() is { SupportsPublication: true } restored &&
+                    restored.Choices.Any(choice => choice.Subject == feed.MathName) &&
+                    ReadWorkspace(profile, original.Scope).Drafts.Single().Body == "服务端回包丢失的数学作业" &&
+                    ReadWorkspace(profile, original.Scope).Results.Single().RequestId == original.RequestId && feed.Attempts.Length == 1,
+                "Unlocking the cache allows a verified grant to replace the old targets while preserving pending data", checks);
+            board.Close();
+        }
+
+        async Task CheckCapabilityDuringReceiptRead()
+        {
+            foreach (bool lookupFirst in new[] { false, true })
+            {
+                using var feed = new EntryReceiptFeed();
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, profile) = await OpenScenario(http);
+                var original = await PublishWithoutReply(board, model, feed);
+                var saved = new SchoolNoticeProfile(profile).Load()!;
+                var releaseSession = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releaseReceipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                feed.ReleaseSession = releaseSession;
+                feed.ReleaseReceipt = releaseReceipt;
+                feed.Capability = EntryCapabilityReply.Disabled;
+
+                int before = feed.SessionReads;
+                var verify = Named<Button>(board, "LiveVerifyReceipt");
+                if (lookupFirst) await Invoke(verify);
+                await RefreshTargets(model, () => feed.SessionReads > before);
+                if (!lookupFirst) await Invoke(verify);
+                await WaitForNotice(() => feed.ReceiptRequests.SequenceEqual([original.RequestId]));
+                try
+                {
+                    releaseSession.SetResult();
+                    await WaitForNotice(() => model.LiveSubjects.Count == 0);
+                    Require(model.HasLiveJob && model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                            SchoolEntryContextCache.Load(profile, saved.Origin, saved.Session!) is { SupportsPublication: false },
+                        "The same-scope withdrawal persists while the original read-only receipt request is still in flight", checks);
+                }
+                finally { releaseReceipt.TrySetResult(); }
+
+                await WaitForNotice(() => !model.HasLiveJob);
+                Require(model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                        !model.RetryLiveCommand.CanExecute(model.LiveRecovery) && feed.Attempts.Length == 1,
+                    "A missing receipt after the simultaneous withdrawal never reopens retry or sends a POST", checks);
+                board.Close();
+            }
+        }
+
         async Task CheckPublishPreflightLoss()
         {
             foreach (bool removeCapability in new[] { true, false })
@@ -292,6 +376,52 @@ internal static partial class DesktopChecks
                     model.LiveSubjects.Count == 0,
                 "A feed rate limit keeps the previous verified context and its own backoff", checks);
             board.Close();
+        }
+
+        async Task CheckDeniedPost()
+        {
+            foreach (var (status, code, canonical) in new[]
+            {
+                (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true),
+                (HttpStatusCode.Conflict, "SCREEN_BINDING_INACTIVE", true),
+                (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", false),
+            })
+            {
+                using var feed = new EntryReceiptFeed { PostDenial = (status, code, canonical) };
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, profile) = await OpenScenario(http);
+                await Invoke(Named<Button>(board, "OpenEntry"));
+                await Invoke(SubjectButton(board, "数学"));
+                const string draft = "班级授权校验期间的数学原稿";
+                Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
+                var scope = model.EditableLiveSelection!.Value.Scope;
+                await Invoke(Named<Button>(board, "LivePublish"));
+                await WaitForNotice(() => !model.HasLiveJob);
+                var stored = ReadWorkspace(profile, scope);
+                var result = stored.Results.Single();
+                Require(result.RequestId == feed.Attempts.Single().RequestId && stored.Drafts.Single().Body == draft &&
+                        result.State == (canonical ? SchoolEntryState.Rejected : SchoolEntryState.Pending) &&
+                        model.HasLiveRecovery == !canonical && feed.ReceiptRequests.Length == 0,
+                    $"A first {code} response settles only with a canonical binding denial and keeps its draft ({canonical})", checks);
+                board.Close();
+            }
+
+            using var retryFeed = new EntryReceiptFeed();
+            using var retryHttp = new HttpClient(retryFeed, disposeHandler: false);
+            var (retryBoard, retryModel, retryProfile) = await OpenScenario(retryHttp);
+            var original = await PublishWithoutReply(retryBoard, retryModel, retryFeed);
+            await Invoke(Named<Button>(retryBoard, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !retryModel.HasLiveJob && retryModel.LiveRecovery is { MayRetry: true });
+            retryFeed.PostDenial = (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true);
+            await Invoke(Named<Button>(retryBoard, "LiveRetryOperation"));
+            await Invoke(Named<Button>(retryBoard, "LiveRetryOperation"));
+            await WaitForNotice(() => !retryModel.HasLiveJob);
+            var pending = ReadWorkspace(retryProfile, original.Scope).Results.Single();
+            Require(pending.State == SchoolEntryState.Pending && pending.RequestId == original.RequestId &&
+                    retryFeed.Attempts.Select(post => post.RequestId).SequenceEqual([original.RequestId, original.RequestId]) &&
+                    retryModel.LiveRecovery?.LiveOperation?.RequestId == original.RequestId && !retryModel.CanPublishLive,
+                "A canonical binding denial on a retry cannot settle an earlier POST whose result was unknown", checks);
+            retryBoard.Close();
         }
 
         async Task<(MainWindow Window, BoardViewModel Model, string Profile)> OpenScenario(HttpClient http)
@@ -381,6 +511,8 @@ internal static partial class DesktopChecks
         private readonly ConcurrentQueue<Guid> _receiptRequests = new();
         private int _sessionReads;
         internal int SessionReads => Volatile.Read(ref _sessionReads);
+        internal TaskCompletionSource? ReleaseSession { get; set; }
+        internal TaskCompletionSource? ReleaseReceipt { get; set; }
         internal EntryCapabilityReply Capability { get; set; }
         internal HttpStatusCode FeedStatus { get; set; } = HttpStatusCode.OK;
         internal EntryReceiptPost[] Attempts => _attempts.ToArray();
@@ -389,6 +521,7 @@ internal static partial class DesktopChecks
         internal string RoomName { get; set; } = "试验班";
         internal bool MathRemoved { get; set; }
         internal bool LosePostResponse { get; set; } = true;
+        internal (HttpStatusCode Status, string Code, bool Canonical)? PostDenial { get; set; }
         internal EntryReceiptOutcome Receipt { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -421,6 +554,10 @@ internal static partial class DesktopChecks
                 _attempts.Enqueue(new(id, binding, post.GetProperty("boardDate").GetString()!,
                     post.GetProperty("subjectId").GetString()!, post.GetProperty("targetWorkspaceIds")[0].GetString()!,
                     post.GetProperty("content").GetString()!));
+                if (PostDenial is { } denial)
+                    return new(denial.Status) { Content = denial.Canonical
+                        ? JsonContent.Create(new { success = false, code = denial.Code })
+                        : JsonContent.Create(new { code = denial.Code }) };
                 if (LosePostResponse) throw new HttpRequestException("The synthetic POST response was lost.");
                 return Success(new { creationRequestId = id.ToString("N"), creationScreenBindingId = binding });
             }
@@ -429,6 +566,8 @@ internal static partial class DesktopChecks
             {
                 var id = Guid.ParseExact(path[(screen + "publication-requests/").Length..], "N");
                 _receiptRequests.Enqueue(id);
+                if (ReleaseReceipt is { } heldReceipt)
+                    await heldReceipt.Task.WaitAsync(cancellationToken);
                 var original = Attempts.SingleOrDefault(post => post.RequestId == id && post.Binding == binding);
                 if (original is null || Receipt == EntryReceiptOutcome.Missing)
                     return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { success = false,
@@ -449,6 +588,8 @@ internal static partial class DesktopChecks
             if (path == screen + "session")
             {
                 Interlocked.Increment(ref _sessionReads);
+                if (ReleaseSession is { } heldSession)
+                    await heldSession.Task.WaitAsync(cancellationToken);
                 if (Capability == EntryCapabilityReply.Offline) throw new HttpRequestException("Synthetic session interruption.");
             }
 

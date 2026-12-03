@@ -67,6 +67,7 @@ internal sealed partial class BoardViewModel
         Math.Clamp((int)((LiveComposerWidth - 40 + 10) / (minWidth + 10)), 1, Math.Max(1, count));
 
     public bool HasLiveJob => _liveJob is not null;
+    private bool IsPublishingLive => _liveJob is not null && _liveLookup is null;
     private bool LiveEditLocked => HasLiveJob && _liveWorkspace == _liveJobWorkspace && _liveLookup is null;
     public bool CanEditLiveDraft => Editing && !LiveEditLocked && _liveContext is { SupportsPublication: true } &&
         _liveSelected?.LiveChoice is { } choice &&
@@ -289,14 +290,17 @@ internal sealed partial class BoardViewModel
     {
         if (!_schoolNotices) return;
         SyncLiveBinding();
-        if (_liveRead is not null || _liveJob is not null || _liveScreen is not { Session: { } session } saved ||
+        if (_liveRead is not null || IsPublishingLive || _liveScreen is not { Session: { } session } saved ||
             saved != _noticeScreen || (DateTimeOffset.UtcNow < _liveNextContextRead && (!force || _liveContextRateLimited))) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(18));
         _liveRead = request;
         try
         {
-            var context = await _noticeClient.ReadEntryContextAsync(new Uri(saved.Origin), session, request.Token);
-            if (_liveRead != request || saved != _noticeScreen || _liveJob is not null) return;
+            var origin = new Uri(saved.Origin);
+            var context = await _noticeClient.ReadEntryContextAsync(origin, session, request.Token);
+            if (_liveRead != request || saved != _noticeScreen || IsPublishingLive ||
+                _liveLookup is not null && _liveJobWorkspace is { } lookup &&
+                context.Scope(origin, lookup.Scope.Date) != lookup.Scope) return;
             _liveReachable = true;
             _liveNextContextRead = DateTimeOffset.UtcNow.AddMinutes(1);
             _liveContextRateLimited = false;
@@ -595,7 +599,9 @@ internal sealed partial class BoardViewModel
                 }
                 else
                 {
-                    string message = DescribeRejection(error.Code);
+                    string message = error.IsBindingRevoked
+                        ? "大屏绑定当前不可用，学校未保存这条作业。原草稿已保留。"
+                        : DescribeRejection(error.Code);
                     workspace.Reject(item.RequestId, message);
                     if (IsVisible()) SetFeedback(message);
                 }
@@ -730,6 +736,7 @@ internal sealed partial class BoardViewModel
     }
 
     private static bool IsDefinitiveRejection(SchoolNoticeException error) =>
+        error.IsBindingRevoked ||
         error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or
             HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity &&
         error.Code.StartsWith("PUBLICATION_", StringComparison.Ordinal) ||

@@ -46,14 +46,14 @@ internal sealed partial class NoticeWorkspace : UserControl
         if (_noticeModel is not null)
         {
             _noticeModel.PropertyChanged -= NoticeChanged;
-            _noticeModel.NoticeListChanging -= PreserveRowFocus;
+            _noticeModel.NoticeListChanging -= PreserveNoticeFocus;
         }
         _noticeModel = model;
         _readingNoticeId = null;
         NoticeBodyScroll.ScrollToHome();
         if (model is null) return;
         model.PropertyChanged += NoticeChanged;
-        model.NoticeListChanging += PreserveRowFocus;
+        model.NoticeListChanging += PreserveNoticeFocus;
         _readingNoticeId = model.SelectedNotice?.Id;
     }
 
@@ -66,21 +66,35 @@ internal sealed partial class NoticeWorkspace : UserControl
         NoticeBodyScroll.ScrollToHome();
     }
 
-    private void PreserveRowFocus()
+    private void PreserveNoticeFocus()
     {
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
-        if (_noticeModel is not { NoticeListOpen: true } model || !IsEffectivelyVisible ||
-            focus?.GetFocusedElement() is not Button { CommandParameter: SchoolNotice notice } row ||
-            !row.GetVisualAncestors().Contains(NoticeRows)) return;
+        if (_noticeModel is not { NoticeCenterOpen: true, NoticeListOpen: true } model || !IsEffectivelyVisible ||
+            focus?.GetFocusedElement() is not Control source) return;
+
+        bool inBody = source.GetSelfAndVisualAncestors().Contains(NoticeBodyScroll);
+        string? rowId = source is Button { CommandParameter: SchoolNotice notice } && source.GetVisualAncestors().Contains(NoticeRows)
+            ? notice.Id : null;
+        if (!inBody && rowId is null) return;
+
         var previous = model.Notices;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_noticeModel != model || !model.NoticeListOpen || !IsEffectivelyVisible ||
-                focus.GetFocusedElement() is { } current && current != row) return;
-            var next = BoardViewModel.FindNearbyNotice(model.Notices, previous, notice.Id);
-            var button = NoticeRows.GetVisualDescendants().OfType<Button>()
-                .FirstOrDefault(candidate => candidate.CommandParameter is SchoolNotice item && item.Id == next?.Id);
-            if (button?.Focus(NavigationMethod.Tab) != true) ReturnToBoard.Focus(NavigationMethod.Tab);
+            var current = focus.GetFocusedElement();
+            if (_noticeModel != model || !model.NoticeCenterOpen || !model.NoticeListOpen || !IsEffectivelyVisible ||
+                current is not null && current != source) return;
+            if (inBody)
+            {
+                if (model.HasSelectedNotice) return;
+            }
+            else
+            {
+                var next = BoardViewModel.FindNearbyNotice(model.Notices, previous, rowId);
+                var button = NoticeRows.GetVisualDescendants().OfType<Button>()
+                    .FirstOrDefault(candidate => candidate.CommandParameter is SchoolNotice item && item.Id == next?.Id);
+                if (button is not null && (current == button || button.Focus(NavigationMethod.Tab))) return;
+            }
+            ReturnToBoard.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
     }
 

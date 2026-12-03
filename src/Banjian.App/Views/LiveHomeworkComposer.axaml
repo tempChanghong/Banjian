@@ -89,9 +89,14 @@
             <Setter Property="Padding" Value="8,0"/>
             <Setter Property="FontSize" Value="15"/>
         </Style>
+        <Style Selector="Border.keyboard-close-only">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
     </UserControl.Styles>
 
     <Border Background="{DynamicResource ClassroomControlSurface}" CornerRadius="14,14,0,0" ClipToBounds="True"
+            Classes.keyboard-close-only="{Binding ShowLiveKeyboardClose}"
             AutomationProperties.AutomationId="LiveEntrySurface">
         <Grid RowDefinitions="Auto,*,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
             <StackPanel x:Name="ComposerHeading" Orientation="Horizontal" Spacing="12" Margin="20,0"
@@ -361,6 +366,7 @@
             </Border>
 
             <Border x:Name="ComposerFooter" Grid.Row="3" Background="{DynamicResource ClassroomControlSurface}"
+                    IsVisible="{Binding !ShowLiveKeyboardClose}"
                     BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="0,1,0,0"
                     AutomationProperties.AutomationId="LiveFooter">
                 <Grid ColumnDefinitions="*,Auto,Auto">

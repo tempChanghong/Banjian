@@ -12,16 +12,21 @@ internal sealed partial class LiveHomeworkComposer
     private Size _keyboardWindowSize;
     private bool _keyboardDocked;
     private bool _keyboardRevealQueued;
+    private Control? _keyboardFocus;
     private TextPresenter? _keyboardCaret;
 
     internal void AvoidKeyboard(Rect overlap, bool docked, Size windowSize)
     {
         if (_keyboardOverlap != overlap || _keyboardDocked != docked || _keyboardWindowSize != windowSize)
-            ResetFloatingKeyboardSpace();
+            ResetFloatingKeyboardSpace(preservePosition: true);
         _keyboardOverlap = overlap;
         _keyboardWindowSize = windowSize;
         _keyboardDocked = docked;
-        if (docked || !HasKeyboardOverlap) ObserveKeyboardCaret(null);
+        if (docked || !HasKeyboardOverlap)
+        {
+            _keyboardFocus = null;
+            ObserveKeyboardCaret(null);
+        }
         QueueKeyboardReveal();
     }
 
@@ -44,7 +49,9 @@ internal sealed partial class LiveHomeworkComposer
             window.FocusManager?.GetFocusedElement() is not Control focused ||
             !focused.GetVisualAncestors().Contains(FormScroll))
         {
+            _keyboardFocus = null;
             ObserveKeyboardCaret(null);
+            ResetFloatingKeyboardSpace(preservePosition: true);
             return;
         }
 
@@ -55,13 +62,28 @@ internal sealed partial class LiveHomeworkComposer
         }
 
         var presenter = (focused as TextBox)?.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault();
+        if (!ReferenceEquals(_keyboardFocus, focused))
+        {
+            _keyboardFocus = focused;
+            if (ResetFloatingKeyboardSpace(preservePosition: true))
+            {
+                ObserveKeyboardCaret(presenter);
+                Dispatcher.UIThread.Post(QueueKeyboardReveal, DispatcherPriority.Loaded);
+                return;
+            }
+        }
         ObserveKeyboardCaret(presenter);
         if (presenter?.TransformToVisual(window) is not { } transform ||
             FormScroll.TranslatePoint(default, window) is not { } viewportOrigin) return;
 
         Rect line = ActiveTextLine(presenter).TransformToAABB(transform);
         Rect viewport = new(viewportOrigin, FormScroll.Viewport);
-        if (!line.Intersect(viewport).Intersects(_keyboardOverlap)) return;
+        if (!line.Intersect(viewport).Intersects(_keyboardOverlap))
+        {
+            if (HasFloatingKeyboardSpace && LineStaysVisibleWithoutPadding(line, viewport))
+                ResetFloatingKeyboardSpace(preservePosition: true);
+            return;
+        }
 
         // Try the nearest visible side of the floating pane using only available form scroll.
         double offset = FormScroll.Offset.Y;
@@ -104,11 +126,26 @@ internal sealed partial class LiveHomeworkComposer
         Dispatcher.UIThread.Post(QueueKeyboardReveal, DispatcherPriority.Loaded);
     }
 
-    private void ResetFloatingKeyboardSpace()
+    private bool HasFloatingKeyboardSpace => KeyboardSpaceBefore.Height > 0 || KeyboardSpaceAfter.Height > 0;
+
+    private bool LineStaysVisibleWithoutPadding(Rect line, Rect viewport)
     {
-        if (KeyboardSpaceBefore.Height == 0 && KeyboardSpaceAfter.Height == 0) return;
+        double offset = FormScroll.Offset.Y;
+        double leading = KeyboardSpaceBefore.Height;
+        double maxOffset = Math.Max(0, FormScroll.Extent.Height - leading - KeyboardSpaceAfter.Height - FormScroll.Viewport.Height);
+        double restoredOffset = Math.Clamp(offset - leading, 0, maxOffset);
+        var restored = line.Translate(new Vector(0, offset - leading - restoredOffset));
+        return viewport.Contains(restored) && !restored.Intersects(_keyboardOverlap);
+    }
+
+    private bool ResetFloatingKeyboardSpace(bool preservePosition = false)
+    {
+        if (!HasFloatingKeyboardSpace) return false;
+        double offsetWithoutSpacer = Math.Max(0, FormScroll.Offset.Y - KeyboardSpaceBefore.Height);
         KeyboardSpaceBefore.Height = KeyboardSpaceAfter.Height = 0;
         FormScroll.ClearValue(MaxHeightProperty);
+        if (preservePosition) WriteBodyOffset(offsetWithoutSpacer);
+        return true;
     }
 
     private static Rect ActiveTextLine(TextPresenter presenter)

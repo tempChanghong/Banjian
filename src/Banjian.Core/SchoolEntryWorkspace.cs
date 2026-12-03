@@ -113,20 +113,46 @@ public sealed class SchoolEntryWorkspace
 
 public static class SchoolEntryContextCache
 {
-    private static LocalJsonFile<SchoolEntryContext> FileFor(string profile, string origin, SchoolScreenSession session)
+    private static (string Targets, string Disabled) CachePaths(string profile, string origin, SchoolScreenSession session)
     {
         string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new[] { origin, session.SchoolId, session.BindingId, session.Token })));
-        return new(Path.Combine(profile, "school-homework", "targets-" + key + ".json"));
+        string directory = Path.Combine(profile, "school-homework");
+        return (Path.Combine(directory, "targets-" + key + ".json"),
+            Path.Combine(directory, "entry-disabled-" + key + ".json"));
     }
 
     public static SchoolEntryContext? Load(string profile, string origin, SchoolScreenSession session)
     {
-        var context = FileFor(profile, origin, session).Read(() => new("", "", "", "", 0, []));
-        return context.SchoolId == session.SchoolId && context.BindingId == session.BindingId &&
-            context.CredentialVersion > 0 && context.Choices is not null ? context : null;
+        var paths = CachePaths(profile, origin, session);
+        var disabled = new LocalJsonFile<SchoolEntryContext>(paths.Disabled).ReadExisting();
+        if (disabled is not null)
+        {
+            if (disabled is not { SupportsPublication: false, Choices.Length: 0 } || !MatchesSession(disabled, session))
+                throw new InvalidDataException("本机作业录入停用记录不完整。");
+            return disabled;
+        }
+
+        var context = new LocalJsonFile<SchoolEntryContext>(paths.Targets).ReadExisting();
+        return context is not null && MatchesSession(context, session) ? context : null;
     }
 
-    public static void Save(string profile, string origin, SchoolScreenSession session, SchoolEntryContext context) =>
-        FileFor(profile, origin, session).Write(context);
+    public static void Save(string profile, string origin, SchoolScreenSession session, SchoolEntryContext context)
+    {
+        var paths = CachePaths(profile, origin, session);
+        if (!context.SupportsPublication)
+        {
+            // A reader can block replacing the old targets file. Store the verified denial separately.
+            new LocalJsonFile<SchoolEntryContext>(paths.Disabled).Write(context);
+            return;
+        }
+
+        // An interrupted restoration must leave the earlier denial in control.
+        new LocalJsonFile<SchoolEntryContext>(paths.Targets).Write(context);
+        File.Delete(paths.Disabled);
+    }
+
+    private static bool MatchesSession(SchoolEntryContext context, SchoolScreenSession session) =>
+        context.SchoolId == session.SchoolId && context.BindingId == session.BindingId &&
+        context.CredentialVersion > 0 && context.Choices is not null;
 }

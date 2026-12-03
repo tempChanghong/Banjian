@@ -277,6 +277,10 @@
                 <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="False" IsEnabled="False"
                                        KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>
+            <Button x:Name="KeyboardCloseEntry" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Top"
+                    Classes="classroom-action choice" MinHeight="44" MinWidth="112"
+                    IsVisible="{Binding ShowLiveKeyboardClose}" Command="{Binding CloseEntryCommand}"
+                    Content="收起录入" AutomationProperties.AutomationId="KeyboardCloseEntry"/>
         </Grid>
     </Border>
 </Window>

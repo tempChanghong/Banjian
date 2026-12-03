@@ -7,7 +7,7 @@ public readonly record struct BoardLayout(int Columns, double EntryWidth, double
     public static BoardLayout Calculate(double width, double height, bool editing, double keyboardInset, bool keyboardOpen)
     {
         const double pane = 430;
-        keyboardInset = Math.Clamp(keyboardInset, 0, Math.Max(0, height - 200));
+        keyboardInset = Math.Clamp(keyboardInset, 0, Math.Max(0, height));
         bool split = editing && !keyboardOpen && width >= 1440 && height >= 680;
         double usableBoardWidth = Math.Max(0, width - (split ? pane + 16 : 0) - 56);
         // Port the existing screen's minimum readable card width approach to DIPs.

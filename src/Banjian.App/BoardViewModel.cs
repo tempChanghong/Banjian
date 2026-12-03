@@ -105,9 +105,10 @@ internal sealed partial class BoardViewModel : ViewState
     public double LiveComposerWidth => GetLiveComposerWidth(_width);
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
-    public double LiveComposerMaxHeight => Math.Max(1,
-        _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset) * (LiveComposerInset > 0 ? 1 : .88);
+    private double LiveComposerAvailableHeight => _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset;
+    public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) * (LiveComposerInset > 0 ? 1 : .88);
     public bool LiveComposerCompact => LiveComposerInset > 0 && LiveComposerMaxHeight <= 340;
+    public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
     public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
@@ -182,6 +183,7 @@ internal sealed partial class BoardViewModel : ViewState
     public void Resize(double width, double height, bool keyboardOpen, double keyboardInset)
     {
         if (width <= 0 || height <= 0) return;
+        if (_width == width && _height == height && _keyboardOpen == keyboardOpen && _keyboardInset == keyboardInset) return;
         _width = width;
         _height = height;
         _keyboardOpen = keyboardOpen;
@@ -202,6 +204,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowWindowChrome));
         Changed(nameof(LiveComposerMaxHeight));
         Changed(nameof(LiveComposerCompact));
+        Changed(nameof(ShowLiveKeyboardClose));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
     }
@@ -301,7 +304,8 @@ internal sealed partial class BoardViewModel : ViewState
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(ShowLiveKeyboardClose),
+            nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
             Changed(property);
         RaiseCommandStates();
