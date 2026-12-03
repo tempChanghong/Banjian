@@ -56,10 +56,12 @@ internal sealed partial class BoardViewModel
     public string NoticeTitle => Notices.FirstOrDefault() is { } notice
         ? (notice.Priority == "URGENT" ? "紧急 · " : "") + notice.DisplayTitle : "";
     public string NoticeStatus => _noticeStatus;
+    internal event Action? NoticeListChanging;
 
     internal void SetLayoutReplayNotices(IReadOnlyList<SchoolNotice> notices)
     {
         if (!ShowLocalBoard) throw new InvalidOperationException("A layout replay requires the offline sample board.");
+        NoticeListChanging?.Invoke();
         Notices = notices;
         foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights), nameof(HasNotice) })
             Changed(property);
@@ -266,8 +268,10 @@ internal sealed partial class BoardViewModel
         {
             if (_noticeRequest != request) return;
             var failure = error as SchoolNoticeException;
-            if (failure?.Code is "BOARD_SCOPE_CHANGED" or "TERM_NOT_ACTIVE" or "WORKSPACE_NOT_FOUND" or "CROSS_TERM_TARGETS" ||
-                failure is { Status: HttpStatusCode.Conflict })
+            bool scopeChanged = failure is { Status: HttpStatusCode.Conflict, Code: "BOARD_SCOPE_CHANGED" }
+                or { Status: HttpStatusCode.NotFound, Code: "WORKSPACE_NOT_FOUND" }
+                or { Status: HttpStatusCode.UnprocessableEntity, Code: "TERM_NOT_ACTIVE" or "CROSS_TERM_TARGETS" };
+            if (scopeChanged || failure is { Status: HttpStatusCode.Conflict })
             {
                 _noticeSnapshot = null;
                 _noticeSnapshotExpired = false;
@@ -278,6 +282,7 @@ internal sealed partial class BoardViewModel
             SetNoticeStatus(_noticeSnapshotExpired ? ExpiredBoardStatus :
                 _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
                 _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步");
+            if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally
         {
@@ -309,10 +314,28 @@ internal sealed partial class BoardViewModel
         }
         else visible = [];
         if (Notices.SequenceEqual(visible)) return;
+        NoticeListChanging?.Invoke();
         string? selection = SelectedNotice?.Id;
+        var previous = Notices;
         Notices = visible;
-        SelectNotice(visible.FirstOrDefault(notice => notice.Id == selection) ?? (NoticeCenterOpen ? visible.FirstOrDefault() : null));
+        SelectNotice(NoticeCenterOpen ? FindNearbyNotice(visible, previous, selection) :
+            visible.FirstOrDefault(notice => notice.Id == selection));
         foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading), nameof(NoticeTitle), nameof(HasNotice), nameof(ShowNoticeEmpty) }) Changed(property);
+    }
+
+    internal static SchoolNotice? FindNearbyNotice(IReadOnlyList<SchoolNotice> current,
+        IReadOnlyList<SchoolNotice> previous, string? id)
+    {
+        if (current.Count == 0) return null;
+        if (id is null) return current[0];
+        var byId = current.ToDictionary(notice => notice.Id, StringComparer.Ordinal);
+        if (byId.TryGetValue(id, out var same)) return same;
+        int position = 0;
+        while (position < previous.Count && previous[position].Id != id) position++;
+        if (position == previous.Count) return current[0];
+        foreach (var neighbor in previous.Skip(position + 1).Concat(previous.Take(position).Reverse()))
+            if (byId.TryGetValue(neighbor.Id, out var remaining)) return remaining;
+        return current[0];
     }
 
     private void SelectNotice(SchoolNotice? notice)

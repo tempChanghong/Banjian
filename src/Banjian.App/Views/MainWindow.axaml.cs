@@ -60,7 +60,7 @@ internal sealed partial class MainWindow : Window
             Model.StartNotices();
         };
         SizeChanged += (_, _) => ResizeContent();
-        ScalingChanged += (_, _) => FinishMotionBeforeLayout();
+        ScalingChanged += (_, _) => ResizeContent();
         PropertyChanged += (_, args) =>
         {
             if (args.Property == WindowStateProperty) RefreshWindowButtons();
@@ -91,18 +91,7 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private void InputPaneChanged(object? sender, InputPaneStateEventArgs args)
-    {
-        if (args.NewState == InputPaneState.Open && Model.ShowLiveComposer &&
-            FocusManager?.GetFocusedElement() is Control focused)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (Model.ShowLiveComposer && focused.IsEffectivelyVisible) focused.BringIntoView();
-            }, DispatcherPriority.Loaded);
-        }
-        ResizeContent(args);
-    }
+    private void InputPaneChanged(object? sender, InputPaneStateEventArgs args) => ResizeContent(args);
 
     private void ResizeContent(InputPaneStateEventArgs? change = null)
     {
@@ -111,8 +100,11 @@ internal sealed partial class MainWindow : Window
         bool open = (change?.NewState ?? _inputPane?.State) == InputPaneState.Open;
         Rect area = change?.EndRect ?? _inputPane?.OccludedRect ?? default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
-        double coveredHeight = open && overlap.Bottom >= ClientSize.Height - 1 ? overlap.Height : 0;
-        model.Resize(ClientSize.Width, ClientSize.Height, open, coveredHeight);
+        double composerLeft = (ClientSize.Width - BoardViewModel.GetLiveComposerWidth(ClientSize.Width)) / 2;
+        bool docked = open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
+            overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
+        model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
+        LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
     }
 
     private void FinishMotionBeforeLayout()

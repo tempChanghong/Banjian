@@ -111,6 +111,7 @@
                           Focusable="True" IsTabStop="False"
                           AutomationProperties.AutomationId="LiveFormScroll">
                 <StackPanel x:Name="ComposerFields">
+                    <Border x:Name="KeyboardSpaceBefore" Height="0" IsHitTestVisible="False"/>
                     <StackPanel Margin="0,0,0,20">
                         <TextBlock Classes="form-section" Text="选择科目"/>
                         <ItemsControl ItemsSource="{Binding LiveSubjects}" Margin="-5,0,-5,-10">
@@ -324,6 +325,7 @@
                                        FontSize="13" TextWrapping="Wrap" Foreground="#F2B56B"/>
                         </StackPanel>
                     </StackPanel>
+                    <Border x:Name="KeyboardSpaceAfter" Height="0" IsHitTestVisible="False"/>
                 </StackPanel>
             </ScrollViewer>
 

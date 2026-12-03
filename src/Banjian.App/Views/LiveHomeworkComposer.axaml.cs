@@ -24,6 +24,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         AddHandler(PointerPressedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, GuardComposingEditor, RoutingStrategies.Tunnel);
+        AddHandler(GotFocusEvent, (_, _) => QueueKeyboardReveal(), RoutingStrategies.Bubble);
         AddHandler(LostFocusEvent, (_, _) => ClearQuickInputHint(), RoutingStrategies.Bubble);
         QuickInputGroups.ItemsSource = new QuickGroup[]
         {
@@ -53,6 +54,8 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     {
         _openFocusVersion++;
         CancelBodyReveal();
+        ObserveKeyboardCaret(null);
+        ResetFloatingKeyboardSpace();
         BringCalendarButton.Flyout?.Hide();
     }
 

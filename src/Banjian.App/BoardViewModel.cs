@@ -102,7 +102,8 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsThreeColumn => BoardColumns == 3;
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
-    public double LiveComposerWidth => Math.Min(1120, _width * .70);
+    public double LiveComposerWidth => GetLiveComposerWidth(_width);
+    internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     public double LiveComposerMaxHeight => Math.Max(1,
         _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset) * (LiveComposerInset > 0 ? 1 : .88);
@@ -118,7 +119,7 @@ internal sealed partial class BoardViewModel : ViewState
     public IEnumerable<BoardCard> LeftHalf => CardsInColumn(LedgerColumns, 0);
     public IEnumerable<BoardCard> RightHalf => CardsInColumn(LedgerColumns, 1);
     public BoardCard? Detail { get; private set; }
-    public string EntryActionLabel => "录入作业";
+    public string EntryActionLabel => _liveContext is { SupportsPublication: false } ? "查原回执" : "录入作业";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
 
     public string Feedback => _feedback;

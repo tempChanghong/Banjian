@@ -15,6 +15,11 @@
       <Setter Property="Padding" Value="10,6"/>
       <Setter Property="Background" Value="{DynamicResource ClassroomFieldSurface}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+      <Setter Property="FocusAdorner">
+        <Template>
+          <Border BorderBrush="{DynamicResource NoticeInk}" BorderThickness="2" CornerRadius="8" IsHitTestVisible="False"/>
+        </Template>
+      </Setter>
     </Style>
     <Style Selector="Button.classroom-action.notice-row.current-notice">
       <Setter Property="Background" Value="#302D28"/>
@@ -31,6 +36,12 @@
     </Style>
     <Style Selector="Button.classroom-action.notice-disconnect">
       <Setter Property="Foreground" Value="#E7AA94"/>
+    </Style>
+    <Style Selector="Border#NoticeArticle">
+      <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+    </Style>
+    <Style Selector="Border#NoticeArticle:focus-within">
+      <Setter Property="BorderBrush" Value="{DynamicResource NoticeInk}"/>
     </Style>
   </UserControl.Styles>
 
@@ -55,7 +66,7 @@
               <StackPanel Spacing="5">
                 <TextBlock Text="{Binding NoticeEmptyText}" IsVisible="{Binding ShowNoticeEmpty}" TextWrapping="Wrap"
                            Foreground="{DynamicResource ClassroomControlMuted}" />
-                <ItemsControl ItemsSource="{Binding Notices}" AutomationProperties.AutomationId="NoticeList">
+                <ItemsControl x:Name="NoticeRows" ItemsSource="{Binding Notices}" AutomationProperties.AutomationId="NoticeList">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate><StackPanel Spacing="3" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
@@ -86,10 +97,12 @@
               </StackPanel>
             </ScrollViewer>
           </Grid>
-          <Border Grid.Column="1" Padding="14,10" BorderBrush="{DynamicResource ClassroomControlOutline}"
+          <Border x:Name="NoticeArticle" Grid.Column="1"
                   Background="{DynamicResource ClassroomFieldSurface}" BorderThickness="1" CornerRadius="8"
                   IsVisible="{Binding HasSelectedNotice}">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="NoticeBodyScroll" Padding="14,10" Focusable="True" IsTabStop="True" FocusAdorner="{x:Null}"
+                          AutomationProperties.Name="通知正文" AutomationProperties.AutomationId="NoticeBodyScroll"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="11">
                 <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
                 <TextBlock Text="{Binding SelectedNotice.Metadata}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />

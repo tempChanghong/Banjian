@@ -54,8 +54,10 @@ internal sealed partial class BoardViewModel
 
     private SavedNoticeScreen? EntryScreen => _schoolNotices ? _noticeScreen :
         _entryPreview ? SchoolEntryPreview.Screen : SchoolEntryPreview.LocalScreen;
-    public bool ShowEntryAction => _liveWorkspace is not null && _liveScreen is not null && _liveScreen == EntryScreen &&
-        (_liveContext is { Choices.Length: > 0 } || LiveDestinationNeedsConfirmation || _liveWorkspace.HasUnresolved);
+    public bool ShowEntryAction => _liveWorkspace is { } workspace && _liveScreen is not null && _liveScreen == EntryScreen &&
+        (_liveContext is { SupportsPublication: true } context
+            ? context.Choices.Length > 0 || LiveDestinationNeedsConfirmation || workspace.HasUnresolved
+            : workspace.Results.Any(item => item.State == SchoolEntryState.Pending));
     public int LiveSubjectColumns => LiveGridColumns(LiveSubjects.Count, 120);
     public int LiveTargetColumns => LiveGridColumns(LiveTargets.Count, 190);
     public string LiveSaveNotice => _liveSaveNotice;
@@ -66,7 +68,8 @@ internal sealed partial class BoardViewModel
 
     public bool HasLiveJob => _liveJob is not null;
     private bool LiveEditLocked => HasLiveJob && _liveWorkspace == _liveJobWorkspace && _liveLookup is null;
-    public bool CanEditLiveDraft => Editing && !LiveEditLocked && _liveSelected?.LiveChoice is { } choice &&
+    public bool CanEditLiveDraft => Editing && !LiveEditLocked && _liveContext is { SupportsPublication: true } &&
+        _liveSelected?.LiveChoice is { } choice &&
         _liveScreen is not null && _liveScreen == EntryScreen && _liveWorkspace is { } workspace &&
         !workspace.Results.Any(item => item.Choice.SubjectId == choice.SubjectId &&
             item.Choice.TargetId == choice.TargetId && item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
@@ -136,6 +139,10 @@ internal sealed partial class BoardViewModel
             if (_liveLookup == id) return "正在查询原回执…";
             if (_liveRetry == id) return "正在发送原作业…";
             if (_liveRecoveryDetail is { } detail && detail.RequestId == id) return detail.Detail;
+            if (_liveContext is { SupportsPublication: false })
+                return operation.State == SchoolEntryState.Unsent ? "学校当前不支持录入作业，原草稿与编号已保留。"
+                    : _checkedMissing == id ? "暂未查到原回执。学校当前不支持重发。"
+                    : "学校当前不支持录入作业，仍可查原回执。";
             if (operation.State == SchoolEntryState.Unsent) return "";
             bool available = IsLiveDestinationAvailable(operation.Choice);
             if (_checkedMissing == id)
@@ -259,10 +266,16 @@ internal sealed partial class BoardViewModel
         UpdateLiveEntry();
     }
 
+    private void StopLiveContextRequest()
+    {
+        var request = _liveRead;
+        _liveRead = null;
+        request?.Cancel();
+    }
+
     private void StopLiveRequests()
     {
-        _liveRead?.Cancel();
-        _liveRead = null;
+        StopLiveContextRequest();
         _saveNoticeTimer.Stop();
         _liveJob?.Cancel();
         _liveJob = null;
@@ -287,9 +300,7 @@ internal sealed partial class BoardViewModel
             _liveReachable = true;
             _liveNextContextRead = DateTimeOffset.UtcNow.AddMinutes(1);
             _liveContextRateLimited = false;
-            ApplyLiveContext(saved, context);
-            if (context is not null)
-                RunLocal(() => SchoolEntryContextCache.Save(_entryProfile, saved.Origin, session, context), clearFeedback: false);
+            ApplyVerifiedLiveContext(saved, session, context);
         }
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
@@ -311,10 +322,18 @@ internal sealed partial class BoardViewModel
         }
     }
 
+    private void ApplyVerifiedLiveContext(SavedNoticeScreen saved, SchoolScreenSession session, SchoolEntryContext context)
+    {
+        ApplyLiveContext(saved, context);
+        RunLocal(() => SchoolEntryContextCache.Save(_entryProfile, saved.Origin, session, context), clearFeedback: false);
+    }
+
     private void ApplyLiveContext(SavedNoticeScreen saved, SchoolEntryContext? context)
     {
         if (saved != EntryScreen) return;
-        if (_liveWorkspace is not null && !FlushDrafts()) return;
+        if (_liveWorkspace is { } workspace && !FlushDrafts() &&
+            context?.Scope(new Uri(saved.Origin), workspace.Scope.Date) != workspace.Scope)
+            return;
         var previous = _liveContext;
         _liveContext = context;
         UpdateLiveDate();
@@ -397,9 +416,9 @@ internal sealed partial class BoardViewModel
         _liveContext?.Choices.Any(candidate => SameLiveDestination(candidate, choice)) == true;
 
     private bool CanRetryLiveOperation(SchoolEntryOperation operation) =>
-        operation.State == SchoolEntryState.Unsent ||
-        operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId &&
-        IsLiveDestinationAvailable(operation.Choice);
+        _liveContext is { SupportsPublication: true } && (operation.State == SchoolEntryState.Unsent ||
+            operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId &&
+            IsLiveDestinationAvailable(operation.Choice));
 
     private static EntryRow NewLiveRow(SchoolEntryChoice choice) => new(new Subject(choice.SubjectId, choice.Subject,
         choice.TargetId, (choice.IsCourseGroup ? "走班 · " : "行政班 · ") + choice.Target)) { LiveChoice = choice };
@@ -483,7 +502,8 @@ internal sealed partial class BoardViewModel
             nameof(HasLiveEditorText), nameof(HasLiveOptionalText), nameof(LiveBodyCaption), nameof(LivePublishLabel),
             nameof(LiveFooterStatus), nameof(ShowLiveFooterStatus), nameof(HasLiveJob),
             nameof(LiveRecovery), nameof(ShowLiveRecovery), nameof(LiveRecoveryDetail),
-            nameof(ShowEntryAction), nameof(SyncLabel), nameof(ActiveSubject), nameof(LiveValidationText), nameof(HasLiveValidationText) })
+            nameof(ShowEntryAction), nameof(EntryActionLabel), nameof(SyncLabel), nameof(ActiveSubject),
+            nameof(LiveValidationText), nameof(HasLiveValidationText) })
             Changed(property);
         RaiseCommandStates();
     }
@@ -492,6 +512,7 @@ internal sealed partial class BoardViewModel
     {
         get
         {
+            if (_liveContext is { SupportsPublication: false }) return "学校当前不支持录入作业，原草稿已保留。";
             if (LiveDestinationNeedsConfirmation) return "待重新选择去向";
             if (HasMultipleLiveTargets && _liveSelected is null) return "请选择发布到哪个教学班。";
             return LiveNeedsBringDate ? "有需带物品时，请填写有效携带日期（YYYY-MM-DD）。" : "";
@@ -501,7 +522,8 @@ internal sealed partial class BoardViewModel
     private async Task PublishLiveAsync(SchoolEntryChoice choice, Guid? retry = null)
     {
         if (!_schoolNotices || HasLiveJob || _liveScreen is not { Session: { } session } saved || saved != _noticeScreen ||
-            _liveWorkspace is not { } workspace || _liveContext is not { } original) return;
+            _liveWorkspace is not { } workspace || _liveContext is not { SupportsPublication: true } original) return;
+        StopLiveContextRequest();
         using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         _liveJob = operation;
         _liveJobWorkspace = workspace;
@@ -516,18 +538,19 @@ internal sealed partial class BoardViewModel
         try
         {
             Uri origin = new(saved.Origin);
-            SchoolEntryContext? fresh = await _noticeClient.ReadEntryContextAsync(origin, session, operation.Token);
+            SchoolEntryContext fresh = await _noticeClient.ReadEntryContextAsync(origin, session, operation.Token);
             if (!IsCurrent()) return;
-            if (fresh is null || fresh.Scope(origin, workspace.Scope.Date) != workspace.Scope ||
+            ApplyVerifiedLiveContext(saved, session, fresh);
+            if (!fresh.SupportsPublication || fresh.Scope(origin, workspace.Scope.Date) != workspace.Scope ||
                 fresh.CredentialVersion != original.CredentialVersion)
             {
-                const string message = "发布范围已变化，草稿已保留。";
+                string message = fresh.SupportsPublication ? "发布范围已变化，草稿已保留。"
+                    : "学校当前不支持录入作业，原草稿已保留。";
                 if (IsVisible())
                 {
                     if (retry is { } id) _liveRecoveryDetail = (id, message);
                     SetFeedback(message);
                 }
-                ApplyLiveContext(saved, fresh);
                 return;
             }
             var currentChoice = fresh.Choices.FirstOrDefault(candidate => SameLiveDestination(candidate, choice));
@@ -537,7 +560,6 @@ internal sealed partial class BoardViewModel
                 if (retry is { } stale && workspace.Results.Any(item => item.RequestId == stale && item.State == SchoolEntryState.Unsent))
                     workspace.Reject(stale, message);
                 if (IsVisible()) SetFeedback(message);
-                ApplyLiveContext(saved, fresh);
                 return;
             }
 
