@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -39,9 +38,9 @@ internal sealed partial class BoardSpread : UserControl
         model.OpenBoardSchoolConnectionCommand.Execute(null);
     }
 
-    private void CloseDockFlyouts(object? sender, RoutedEventArgs args) => Dispatcher.UIThread.Post(() =>
-    {
-        (ToolsDockButton.Flyout as PopupFlyoutBase)?.Hide();
-        (DisplayDockButton.Flyout as PopupFlyoutBase)?.Hide();
-    });
+    private void CloseToolsAfterCommand(object? sender, RoutedEventArgs args) =>
+        (ToolsDockButton.Flyout as DockFlyout)?.HideAfterCommand();
+
+    private void CloseDisplayAfterCommand(object? sender, RoutedEventArgs args) =>
+        (DisplayDockButton.Flyout as DockFlyout)?.HideAfterCommand();
 }

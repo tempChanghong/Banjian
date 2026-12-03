@@ -238,13 +238,14 @@
           <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
                 StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M3,8 H21 V19 H3 Z M8,8 V5 H16 V8 M3,13 H21"/>
           <Button.Flyout>
-            <Flyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+            <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
               <StackPanel Spacing="4" MinWidth="188">
-                <Button Classes="classroom-action menu-row" Content="学校接入" Click="OpenSchoolConnectionFromTools"/>
+                <Button Classes="classroom-action menu-row" Content="学校接入"
+                        AutomationProperties.AutomationId="DockSchoolConnection" Click="OpenSchoolConnectionFromTools"/>
                 <Button Classes="classroom-action menu-row" Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}"
-                        Command="{Binding RefreshNoticesCommand}" Click="CloseDockFlyouts"/>
+                        Command="{Binding RefreshNoticesCommand}" Click="CloseToolsAfterCommand"/>
               </StackPanel>
-            </Flyout>
+            </views:DockFlyout>
           </Button.Flyout>
         </Button>
 
@@ -253,11 +254,11 @@
           <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding $parent[Button].Foreground}"
                 StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Data="M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20"/>
           <Button.Flyout>
-            <Flyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+            <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
               <StackPanel Spacing="4" MinWidth="188">
                 <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardPrimaryTabActive}"
                         AutomationProperties.Name="{Binding BoardPrimaryTabText}" AutomationProperties.AutomationId="DockOnePage"
-                        Command="{Binding BoardPrimaryTabCommand}" Click="CloseDockFlyouts">
+                        Command="{Binding BoardPrimaryTabCommand}" Click="CloseDisplayAfterCommand">
                   <Grid ColumnDefinitions="*,20">
                     <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
                     <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
@@ -267,7 +268,7 @@
                 </Button>
                 <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardSecondaryTabActive}"
                         AutomationProperties.Name="{Binding BoardSecondaryTabText}" AutomationProperties.AutomationId="DockDistance"
-                        Command="{Binding BoardSecondaryTabCommand}" Click="CloseDockFlyouts">
+                        Command="{Binding BoardSecondaryTabCommand}" Click="CloseDisplayAfterCommand">
                   <Grid ColumnDefinitions="*,20">
                     <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
                     <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
@@ -276,10 +277,10 @@
                   </Grid>
                 </Button>
                 <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle"
-                        Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDockFlyouts"
+                        Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDisplayAfterCommand"
                         HorizontalContentAlignment="Left"/>
               </StackPanel>
-            </Flyout>
+            </views:DockFlyout>
           </Button.Flyout>
         </Button>
 
