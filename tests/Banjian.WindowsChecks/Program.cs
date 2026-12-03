@@ -31,6 +31,8 @@ internal static partial class DesktopChecks
             return CheckReadingOverlayMotion(readingMotionOutput);
         if (OperatingSystem.IsWindows() && args is [var boardMotionOutput, "--board-motion"])
             return CheckBoardMotion(boardMotionOutput);
+        if (OperatingSystem.IsWindows() && args is [var pressMotionOutput, "--press-motion"])
+            return CheckPressMotion(pressMotionOutput);
         if (OperatingSystem.IsWindows() && args is [var motionOutput, "--entry-motion"])
             return CheckQuickEntryMotion(motionOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
@@ -46,7 +48,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--entry-motion|--reading-motion|--board-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--entry-motion|--reading-motion|--board-motion|--press-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

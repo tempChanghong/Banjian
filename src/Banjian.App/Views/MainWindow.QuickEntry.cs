@@ -106,7 +106,7 @@ internal sealed partial class MainWindow
         QuickEntryExit.IsVisible = true;
     }
 
-    private static bool SystemAllowsClientAnimations() =>
+    internal static bool SystemAllowsClientAnimations() =>
         !OperatingSystem.IsWindows() || !SystemParametersInfo(GetClientAreaAnimation, 0, out int enabled, 0) || enabled != 0;
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
