@@ -131,10 +131,19 @@ internal sealed partial class BoardViewModel
     {
         get
         {
-            if (LiveRecovery?.LiveOperation?.RequestId is not { } id) return "";
+            if (LiveRecovery?.LiveOperation is not { } operation) return "";
+            Guid id = operation.RequestId;
             if (_liveLookup == id) return "正在查询原回执…";
             if (_liveRetry == id) return "正在发送原作业…";
-            return _liveRecoveryDetail is { } detail && detail.RequestId == id ? detail.Detail : "";
+            if (_liveRecoveryDetail is { } detail && detail.RequestId == id) return detail.Detail;
+            if (operation.State == SchoolEntryState.Unsent) return "";
+            bool available = IsLiveDestinationAvailable(operation.Choice);
+            if (_checkedMissing == id)
+                return available ? "暂未查到原回执，原提交仍待核实。"
+                    : "暂未查到原回执，原去向已失效。请稍后再查。";
+            return available
+                ? "请先查原回执。结案前暂不能发布新作业。"
+                : "原去向已失效。请查原回执，确认后才能发布新作业。";
         }
     }
     public event Action? LiveSelectionChangedByUser;
@@ -211,7 +220,7 @@ internal sealed partial class BoardViewModel
             if (_confirmRetry != requestId)
             {
                 _confirmRetry = requestId;
-                _liveRecoveryDetail = (requestId, "确认后按同一个编号发送原作业。");
+                _liveRecoveryDetail = (requestId, "确认后按原编号和原去向发送。");
                 UpdateLiveEntry();
                 return;
             }
@@ -219,9 +228,7 @@ internal sealed partial class BoardViewModel
             _ = PublishLiveAsync(((EntryRow)value!).LiveOperation!.Choice, requestId);
         },
             value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
-                operation.RequestId == LiveRecovery?.LiveOperation?.RequestId &&
-                (operation.State == SchoolEntryState.Unsent ||
-                 operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId));
+                operation.RequestId == LiveRecovery?.LiveOperation?.RequestId && CanRetryLiveOperation(operation));
         SyncLiveBinding();
     }
 
@@ -386,6 +393,14 @@ internal sealed partial class BoardViewModel
     private static bool SameLiveDestination(SchoolEntryChoice left, SchoolEntryChoice right) =>
         left.SubjectId == right.SubjectId && left.TargetId == right.TargetId;
 
+    private bool IsLiveDestinationAvailable(SchoolEntryChoice choice) =>
+        _liveContext?.Choices.Any(candidate => SameLiveDestination(candidate, choice)) == true;
+
+    private bool CanRetryLiveOperation(SchoolEntryOperation operation) =>
+        operation.State == SchoolEntryState.Unsent ||
+        operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId &&
+        IsLiveDestinationAvailable(operation.Choice);
+
     private static EntryRow NewLiveRow(SchoolEntryChoice choice) => new(new Subject(choice.SubjectId, choice.Subject,
         choice.TargetId, (choice.IsCourseGroup ? "走班 · " : "行政班 · ") + choice.Target)) { LiveChoice = choice };
 
@@ -437,10 +452,14 @@ internal sealed partial class BoardViewModel
         var operation = _liveWorkspace?.Results.FirstOrDefault(item => item.State == SchoolEntryState.Pending) ??
             _liveWorkspace?.Results.FirstOrDefault(item => item.State == SchoolEntryState.Unsent);
         if (operation is null) return null;
+        bool mayRetry = CanRetryLiveOperation(operation);
+        if (!mayRetry && _confirmRetry == operation.RequestId)
+        {
+            _confirmRetry = null;
+            _liveRecoveryDetail = null;
+        }
         var row = NewLiveRow(operation.Choice);
-        row.UpdateLive(operation.Draft, false, operation,
-            operation.State == SchoolEntryState.Unsent || operation.RequestId == _checkedMissing,
-            operation.RequestId == _confirmRetry);
+        row.UpdateLive(operation.Draft, false, operation, mayRetry, operation.RequestId == _confirmRetry);
         return row;
     }
 
@@ -514,14 +533,10 @@ internal sealed partial class BoardViewModel
             var currentChoice = fresh.Choices.FirstOrDefault(candidate => SameLiveDestination(candidate, choice));
             if (currentChoice is null)
             {
-                const string message = "学校已调整发布班级，草稿已保留。";
+                const string message = "原去向已失效，草稿已保留。";
                 if (retry is { } stale && workspace.Results.Any(item => item.RequestId == stale && item.State == SchoolEntryState.Unsent))
                     workspace.Reject(stale, message);
-                if (IsVisible())
-                {
-                    if (retry is { } id) _liveRecoveryDetail = (id, message);
-                    SetFeedback(message);
-                }
+                if (IsVisible()) SetFeedback(message);
                 ApplyLiveContext(saved, fresh);
                 return;
             }
@@ -629,8 +644,7 @@ internal sealed partial class BoardViewModel
             if (visible)
             {
                 _checkedMissing = receipt is null ? item.RequestId : null;
-                _liveRecoveryDetail = (item.RequestId, receipt is null
-                    ? "暂未查到原编号，原提交仍可能入库。" : "回执范围与原提交不一致。");
+                _liveRecoveryDetail = receipt is null ? null : (item.RequestId, "回执范围与原提交不一致。请继续核实原编号。");
             }
             return false;
         }
@@ -652,7 +666,8 @@ internal sealed partial class BoardViewModel
         {
             _checkedMissing = null;
             string message = $"{item.Choice.Subject}已保存到{item.Choice.Target} · 原编号已查回";
-            if (_liveSelected?.LiveChoice is { } selected && selected != item.Choice)
+            if (LiveDestinationNeedsConfirmation ||
+                _liveSelected?.LiveChoice is { } selected && !SameLiveDestination(selected, item.Choice))
                 SetFeedback(message);
             else
                 CompleteLiveSave(message);
