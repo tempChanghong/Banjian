@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -8,6 +9,8 @@ namespace Banjian.Views;
 internal sealed partial class AdaptiveHomeworkBoard
 {
     private string? _onePageOutcome;
+    private static readonly LeafTemplate CompactSixTemplate = new("compact-3c", [3, 3]);
+    private static readonly int[] CompactSixColumnShares = [50, 60, 40];
     private static readonly Density[] OnePageDensities =
     [
         new(22, 19, 8, 7, 12), new(22, 10, 5, 3, 12),
@@ -85,30 +88,129 @@ internal sealed partial class AdaptiveHomeworkBoard
             }
         }
 
+        bool compactSix = !distance && cards.Count == 6 && width is >= 750 and < 940 && !cards.Any(IsOverMeasureBudget);
+        if (compactSix)
+        {
+            foreach (var density in densities)
+            {
+                var full = TryOnePageRows(cards, CompactSixTemplate, density, width, height, reserve, OnePageDetail.Full, 810);
+                if (full is null || !KeepsSixSubjectMetadata(full.Layout)) continue;
+                _onePageOutcome = "full";
+                return full.Layout;
+            }
+            foreach (int leftPercent in CompactSixColumnShares)
+            {
+                var full = TryOnePageColumns(cards, densities[^1], width, height, reserve, OnePageDetail.Full, leftPercent);
+                if (full is null || !KeepsSixSubjectMetadata(full.Layout)) continue;
+                _onePageOutcome = "full";
+                return full.Layout;
+            }
+        }
+        LeafTemplate[] previewTemplates = compactSix ? [..templates, CompactSixTemplate] : templates;
+
         OnePageCandidate? best = null;
+        Layout? bestPrepared = null;
         OnePageDetail bestDetail = default;
         foreach (var detail in new[] { OnePageDetail.TwoLinePreview, OnePageDetail.OneLinePreview, OnePageDetail.SubjectAndDeadline })
         {
             foreach (var density in densities)
             {
-                foreach (var template in templates)
+                var options = previewTemplates.Select(template => (Candidate:
+                    TryOnePageRows(cards, template, density, width, height, reserve, detail, double.PositiveInfinity),
+                    Compact: template == CompactSixTemplate));
+                if (compactSix && density == densities[^1])
+                    options = options.Concat(CompactSixColumnShares.Select(leftPercent => (Candidate:
+                        TryOnePageColumns(cards, density, width, height, reserve, detail, leftPercent), Compact: true)));
+                foreach (var (option, compact) in options)
                 {
-                    var option = TryOnePageRows(cards, template, density, width, height, reserve, detail, double.PositiveInfinity);
                     // Keep the richer preview and the earlier density/template when the full-text count ties.
                     if (option is null || best is not null && option.Cut >= best.Cut) continue;
+                    var prepared = compact ? FillOnePagePreviews(cards, option, reserve) : null;
+                    if (prepared is not null && !KeepsSixSubjectMetadata(prepared)) continue;
                     best = option;
+                    bestPrepared = prepared;
                     bestDetail = detail;
                     // The complete-page search already failed. A single shortened card is optimal.
-                    if (option.Cut <= 1) return ShowPreviews(option, detail);
+                    if (option.Cut <= 1) return ShowPreviews(option, detail, prepared);
                 }
             }
         }
-        return best is null ? null : ShowPreviews(best, bestDetail);
+        return best is null ? null : ShowPreviews(best, bestDetail, bestPrepared);
 
-        Layout ShowPreviews(OnePageCandidate candidate, OnePageDetail detail)
+        Layout ShowPreviews(OnePageCandidate candidate, OnePageDetail detail, Layout? prepared)
         {
-            _onePageOutcome = detail == OnePageDetail.SubjectAndDeadline ? "overview" : "preview";
-            return FillOnePagePreviews(cards, candidate, reserve);
+            _onePageOutcome = candidate.Cut == 0 ? "full" :
+                detail == OnePageDetail.SubjectAndDeadline ? "overview" : "preview";
+            return prepared ?? FillOnePagePreviews(cards, candidate, reserve);
+        }
+    }
+
+    private static bool KeepsSixSubjectMetadata(Layout layout) => layout.Cards.All(slot =>
+    {
+        var card = (BoardCard)slot.Button.CommandParameter!;
+        var labels = HomeworkLabels(slot.Button).Where(label => !label.IsBody && label.Complete)
+            .Select(label => label.Text).ToHashSet(StringComparer.Ordinal);
+        return (string.IsNullOrWhiteSpace(card.Group) || labels.Contains(card.Group)) &&
+            (!card.HasDeadline || labels.Contains(card.Deadline)) &&
+            (string.IsNullOrWhiteSpace(card.Bring) || labels.Contains($"{card.BringLabel}  {card.Bring}"));
+    });
+
+    private OnePageCandidate? TryOnePageColumns(IReadOnlyList<BoardCard> cards, Density density,
+        double width, double height, double reserve, OnePageDetail detail, int leftPercent)
+    {
+        double leftWidth = Math.Floor(width * leftPercent / 100);
+        double[] widths = [leftWidth, width - leftWidth];
+        double available = height - reserve;
+        var full = cards.Select((card, i) => MeasureCompleteSlot(card, density, widths[i % 2], false,
+            double.PositiveInfinity, available)).ToArray();
+        var previews = detail == OnePageDetail.Full ? [] : cards.Select((card, i) =>
+            MeasureCard(card, density, true, widths[i % 2], previewLines: (int)detail)).ToArray();
+        var chosen = new Measured[cards.Count];
+        var tops = new double[cards.Count];
+        int bestMask = -1;
+        int bestCut = cards.Count + 1;
+        double bestHeight = double.PositiveInfinity;
+        int combinations = detail == OnePageDetail.Full ? 1 : 1 << cards.Count;
+        for (int mask = 0; mask < combinations; mask++)
+        {
+            int cut = BitOperations.PopCount((uint)mask);
+            if (cut > bestCut || !MeasurePositions(mask, out double used) || used > available ||
+                cut == bestCut && used >= bestHeight) continue;
+            bestMask = mask;
+            bestCut = cut;
+            bestHeight = used;
+        }
+        if (bestMask < 0) return null;
+        MeasurePositions(bestMask, out _);
+
+        // Allocate spare height to the rows while keeping each column joined from top to bottom.
+        double extraPerRow = Math.Floor((height - bestHeight) / 3);
+        for (int i = 2; i < tops.Length; i++) tops[i] += i / 2 * extraPerRow;
+        var slots = new Placement[cards.Count];
+        var shortened = new bool[cards.Count];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            int column = i % 2;
+            double bottom = i + 2 < tops.Length ? tops[i + 2] : height;
+            slots[i] = Put(chosen[i], column * leftWidth, tops[i], widths[column], bottom - tops[i]);
+            shortened[i] = (bestMask & (1 << i)) != 0;
+        }
+        return new(new(slots, $"split-columns-{leftPercent}"), density, shortened, bestCut);
+
+        bool MeasurePositions(int mask, out double used)
+        {
+            used = 0;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                var item = (mask & (1 << i)) != 0 ? previews[i] : full[i];
+                if (item is not { } measured) return false;
+                chosen[i] = measured;
+                // Stay below the previous card in this column and preserve top-to-bottom reading order.
+                if (i >= 2)
+                    tops[i] = Math.Max(tops[i - 2] + chosen[i - 2].Height, tops[i - 1] + (i % 2 == 0 ? 1 : 0));
+                used = Math.Max(used, tops[i] + measured.Height);
+            }
+            return true;
         }
     }
 
@@ -163,14 +265,15 @@ internal sealed partial class AdaptiveHomeworkBoard
         foreach (int columns in template.RowSizes)
         {
             double slotWidth = Math.Floor(width / columns);
+            double SlotWidth(int index) => index == columns - 1 ? width - index * slotWidth : slotWidth;
             var row = cards.Skip(offset).Take(columns).ToArray();
             bool rail = cards.Count == 1 && cards[0].IsFeatured && width >= 690;
             double maxWidth = columns == 1 ? readingWidth : double.PositiveInfinity;
-            var complete = row.Select(c => MeasureCompleteSlot(c, density, slotWidth, rail, maxWidth,
+            var complete = row.Select((c, i) => MeasureCompleteSlot(c, density, SlotWidth(i), rail, maxWidth,
                 Math.Min(height - reserve, maximumCardHeight))).ToArray();
             if (detail == OnePageDetail.Full && complete.Any(c => !c.HasValue)) return null;
-            var shorter = detail == OnePageDetail.Full ? [] : row.Select(c =>
-                MeasureCard(c, density, true, slotWidth, rail, maxWidth, previewLines)).ToArray();
+            var shorter = detail == OnePageDetail.Full ? [] : row.Select((c, i) =>
+                MeasureCard(c, density, true, SlotWidth(i), rail, maxWidth, previewLines)).ToArray();
             var measure = complete.Select((c, i) => new OnePageMeasure(c?.Height ?? double.PositiveInfinity,
                 shorter.Length > 0 ? shorter[i].Height : double.PositiveInfinity)).ToArray();
             fullRows.Add(complete);

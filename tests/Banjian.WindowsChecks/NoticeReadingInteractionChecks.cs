@@ -647,14 +647,56 @@ internal static partial class DesktopChecks
             feed.Rows = [urgent];
             await Poll(model, () => model.Notices is [{ Id: "inline-urgent" }]);
             await WaitForLayout();
-            Require(board.CaptureLayoutReplay() is { CurrentPage: 0, Pages: [{ Slots: var crowded }] } &&
+            var crowdedWithNotice = board.CaptureLayoutReplay();
+            Require(crowdedWithNotice is { CurrentPage: 0, Pages: [{ Slots: var crowded }] } &&
                     crowdedBaseline.Pages is [{ Slots: var previous }] &&
                     crowded.Select(slot => slot.Subject).SequenceEqual(previous.Select(slot => slot.Subject)) &&
                     crowded.Zip(previous).All(pair => !pair.First.Preview || pair.Second.Preview) &&
                     CardButtons(window).All(card => card.CommandParameter is BoardCard item && AssignmentMetadataVisible(card, item)) &&
                     !model.NoticeCenterOpen,
                 "Six crowded assignments stay on one page with unchanged reading order, readable dates, and no forced notice reader", checks);
+
+            var crowdedSlots = crowdedWithNotice.Pages[0].Slots;
+            var fullSubjects = crowdedSlots.Where(slot => !slot.Preview).Select(slot => slot.Subject).ToArray();
+            var displayedCards = CardButtons(window).ToArray();
+            var fullCards = displayedCards.Where(button => fullSubjects.Contains(((BoardCard)button.CommandParameter!).SubjectId)).ToArray();
+            Require(fullCards.Length >= homework.Length && fullCards.Length == fullSubjects.Length &&
+                    displayedCards.Select(button => ((BoardCard)button.CommandParameter!).SubjectId)
+                        .SequenceEqual(crowdedSlots.Select(slot => slot.Subject)) &&
+                    fullCards.All(button =>
+                    {
+                        var item = (BoardCard)button.CommandParameter!;
+                        var paragraphs = VisibleText(button).Where(label => label.Classes.Contains("homework-paragraph")).ToArray();
+                        return paragraphs.Select(label => label.Text).SequenceEqual(item.Body.Split("\n\n")) &&
+                            paragraphs.All(label => label.FontSize >= 18 && label.TranslatePoint(default, button) is { } point &&
+                                point.Y >= -1 && point.Y + label.TextLayout.Height <= button.Bounds.Height + 1 &&
+                                label.TextLayout.TextLines.All(line => !line.HasOverflowed));
+                    }) && UnexpectedBodyBreaks(window) == 0,
+                "The crowded board displays its complete assignments in order at 18 DIP or larger without losing or clipping body text", checks);
+
+            var crowdedNoticeAction = board.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "ReadInlineSchoolNotice" &&
+                button.CommandParameter is SchoolNotice notice && notice.Id == urgent.Id)
+                ?? BoardNotice(window, model, urgent.Id);
+            var noticeBounds = WithinWindow(crowdedNoticeAction);
+            Require(noticeBounds.Width >= 44 && noticeBounds.Height >= 44 &&
+                    noticeBounds.Left >= 0 && noticeBounds.Top >= 0 && noticeBounds.Right <= window.ClientSize.Width + 1 &&
+                    noticeBounds.Bottom <= window.ClientSize.Height + 1 &&
+                    VisibleText(crowdedNoticeAction).Any(label =>
+                        IsCompleteText([label], urgent.Title) || Text(label).StartsWith(firstSentence, StringComparison.Ordinal)) &&
+                    crowdedNoticeAction.Focus(NavigationMethod.Tab),
+                "The long notice stays visible and keyboard-accessible on the crowded board or its notice band", checks);
             await Snapshot(window, output, "13-inline-notice-crowded.png");
+
+            await Invoke(crowdedNoticeAction);
+            await WaitForNotice(() => model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
+            Require(model.SelectedNotice?.Id == urgent.Id && GetReader(window).Body.Text == original,
+                "One action on the crowded board opens the exact long notice", checks);
+            await Invoke(Named<Button>(window, "CloseNotices"));
+            await WaitForNotice(() => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
+            Require(board.CaptureLayoutReplay() is { CurrentPage: 0, Pages: [{ Slots: var returned }] } &&
+                    returned.SequenceEqual(crowdedSlots) && FocusedNoticeId(window) == urgent.Id,
+                "Returning from the long notice restores focus and the same six assignments", checks);
 
             var longUnbrokenNotice = urgent with { Body = new string('文', 6000), Revision = 3 };
             feed.Rows = [longUnbrokenNotice];
