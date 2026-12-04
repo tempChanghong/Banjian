@@ -85,25 +85,31 @@ internal sealed partial class AdaptiveHomeworkBoard
             }
         }
 
+        OnePageCandidate? best = null;
+        OnePageDetail bestDetail = default;
         foreach (var detail in new[] { OnePageDetail.TwoLinePreview, OnePageDetail.OneLinePreview, OnePageDetail.SubjectAndDeadline })
         {
-            OnePageCandidate? best = null;
             foreach (var density in densities)
             {
                 foreach (var template in templates)
                 {
                     var option = TryOnePageRows(cards, template, density, width, height, reserve, detail, double.PositiveInfinity);
-                    if (option is not null && (best is null || option.Cut < best.Cut))
-                        best = option;
+                    // Keep the richer preview and the earlier density/template when the full-text count ties.
+                    if (option is null || best is not null && option.Cut >= best.Cut) continue;
+                    best = option;
+                    bestDetail = detail;
+                    // The complete-page search already failed. A single shortened card is optimal.
+                    if (option.Cut <= 1) return ShowPreviews(option, detail);
                 }
             }
-            if (best is not null)
-            {
-                _onePageOutcome = detail == OnePageDetail.SubjectAndDeadline ? "overview" : "preview";
-                return FillOnePagePreviews(cards, best, reserve);
-            }
         }
-        return null;
+        return best is null ? null : ShowPreviews(best, bestDetail);
+
+        Layout ShowPreviews(OnePageCandidate candidate, OnePageDetail detail)
+        {
+            _onePageOutcome = detail == OnePageDetail.SubjectAndDeadline ? "overview" : "preview";
+            return FillOnePagePreviews(cards, candidate, reserve);
+        }
     }
 
     private LeafTemplate? PickWiderRow(IReadOnlyList<BoardCard> cards, int columns, double width, Density density)

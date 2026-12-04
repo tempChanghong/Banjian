@@ -14,6 +14,8 @@ internal static partial class DesktopChecks
                 OnePagePacking.Choose(measured, 34) is null,
             "Packing reduces the fewest subjects and rejects a physically impossible height", checks);
 
+        await CheckPreviewTierPriority(profile, output, checks);
+
         var subjects = LayoutSamples().Single(s => s.Name == "multi-long-readable").Cards;
         var longAssignment = subjects[0] with { BringDate = "12 月 1 日" };
         subjects[0] = longAssignment;
@@ -143,6 +145,39 @@ internal static partial class DesktopChecks
             await Snapshot(crowded.Window, output, "one-page-overflow.png");
         }
         finally { crowded.Window.Close(); }
+    }
+
+    private static async Task CheckPreviewTierPriority(string profile, string output, List<string> checks)
+    {
+        static string Lines(int count) => string.Join('\n', Enumerable.Range(1, count).Select(i => $"第 {i} 项。核对页码。"));
+
+        BoardCard[] cards =
+        [
+            new("tier-language", "语文", "", Lines(7), ""),
+            new("tier-math", "数学", "", Lines(7), ""),
+            new("tier-english", "英语", "", "读完这段课文。", ""),
+            new("tier-physics", "物理", "", Lines(30), "")
+        ];
+        var (window, _) = await Open(Path.Combine(profile, "preview-tier"), 840, 590, BoardPresentation.Spread,
+            trialCards: cards, startReplay: true, layoutModes: true);
+        try
+        {
+            var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+            var replay = board.CaptureLayoutReplay();
+            Require(replay.Pages is [{ Slots: var slots }] &&
+                    slots.Select(slot => slot.Subject).SequenceEqual(cards.Select(card => card.SubjectId)) &&
+                    slots.Select(slot => slot.Preview).SequenceEqual(new[] { false, false, false, true }) &&
+                    CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
+                "A compact preview keeps the other three assignments complete and in order on the narrow board", checks);
+            var preview = CardButtons(window).Single(button => Equals(button.CommandParameter, cards[^1]));
+            Require(VisibleText(preview).Any(text => Text(text).Contains("阅读全文", StringComparison.Ordinal)),
+                "The compact preview keeps a visible full-text action", checks);
+            await Snapshot(window, output, "preview-tier-narrow.png");
+            await Invoke(preview);
+            Require(Named<TextBlock>(window, "FullAssignmentBody").Text == cards[^1].Body,
+                "The narrow preview opens its unchanged full assignment", checks);
+        }
+        finally { window.Close(); }
     }
 
     private static async Task CheckOnePageComposition(string profile, string output, List<string> checks)
