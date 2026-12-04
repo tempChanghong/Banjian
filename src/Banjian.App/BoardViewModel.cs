@@ -90,7 +90,7 @@ internal sealed partial class BoardViewModel : ViewState
     public string BoardDateText => FormatBoardDate(_boardDate);
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
-    public string ActiveSubject => _liveSelected?.Subject ?? "选择科目";
+    public string ActiveSubject => CardEditChoice?.Subject ?? _liveSelected?.Subject ?? "选择科目";
     public string SyncLabel => _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
@@ -140,6 +140,7 @@ internal sealed partial class BoardViewModel : ViewState
     public ICommand OpenEntryCommand { get; }
     public ICommand ToggleBoardFullScreenCommand { get; }
     public ICommand CloseEntryCommand { get; }
+    public ICommand OpenCardCommand { get; }
     public ICommand OpenDetailCommand { get; }
     public ICommand CloseDetailCommand { get; }
 
@@ -162,18 +163,20 @@ internal sealed partial class BoardViewModel : ViewState
         }
         _draftTimer.Tick += (_, _) => FlushDrafts();
 
-        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && ShowEntryAction &&
+        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && !HistoryOpen && ShowEntryAction &&
             (_schoolNotices || _entryPreview || _boardDate == TrialBoard.Scope.Date));
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
-        CloseEntryCommand = Command(_ => CloseEntry(), _ => EntryOpen);
+        CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
+        OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !HistoryOpen && value is BoardCard);
         OpenDetailCommand = Command(value =>
         {
             Detail = value as BoardCard;
             Changed(nameof(Detail));
             Changed(nameof(HasDetail));
-        }, value => value is BoardCard);
+        }, value => !HistoryOpen && value is BoardCard);
         CloseDetailCommand = Command(_ => CloseDetail());
         InitializeBoardPresentation();
+        InitializeHomeworkHistory();
         InitializeNotices(profile, noticeClient);
         InitializeLiveEntry(profile);
         UpdateBoard();
@@ -211,28 +214,39 @@ internal sealed partial class BoardViewModel : ViewState
 
     public bool Back()
     {
+        if (HistoryOpen) { CloseHomeworkHistory(byUser: true); return true; }
+        if (NoticeCenterOpen && NoticeDisconnectConfirmationOpen) { SetNoticeDisconnectConfirmation(false); return true; }
         if (NoticeCenterOpen && NoticeConnectionOpen) { CloseNoticeConnection(); return true; }
         if (NoticeCenterOpen) { CloseNotices(); return true; }
         if (HasDetail) { CloseDetail(); return true; }
         if (!EntryOpen) return false;
-        CloseEntry();
+        DismissLiveComposer();
         return true;
     }
 
     private void OpenEntry()
     {
         ClearDetail();
+        SchoolEditFocusPublicationId = null;
         SetLiveSaveNotice("");
         ChangeSection(Section.Editing);
         _ = RefreshLiveContextAsync();
     }
 
+    private void DismissLiveComposer()
+    {
+        if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
+        else CloseEntry();
+    }
+
     private void CloseEntry()
     {
         if (!FlushDrafts()) return;
-        _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
+        if (!IsEditingBoardCard) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
         LiveEntryClosingByUser?.Invoke();
+        _localCardEdit = null;
+        ResetSchoolCardEditor();
         ChangeSection(Section.Board);
         UpdateLiveDate();
     }
@@ -263,12 +277,18 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
+        UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
             ? (_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
                 ? snapshot.Assignments.Select(SchoolCard).ToArray() : [])
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
-        if (AllCards.SequenceEqual(cards)) return;
+        if (AllCards.SequenceEqual(cards))
+        {
+            GuardHomeworkHistoryScope();
+            return;
+        }
         AllCards = cards;
+        GuardHomeworkHistoryScope();
         if (Detail is { } previous)
         {
             Detail = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
@@ -287,11 +307,13 @@ internal sealed partial class BoardViewModel : ViewState
 
     private BoardCard[] BuildTrialCards()
     {
+        LoadLocalCardEdits();
         BoardCard[] cards = _trialCards.Select(card =>
         {
             var entries = _legacyDemo.Publications.Where(item => item.Entry.SubjectId == card.SubjectId)
                 .Select(item => item.Entry.Text).ToArray();
-            return entries.Length == 0 ? card : card with { Body = card.Body + "\n\n" + string.Join("\n\n", entries) };
+            var current = entries.Length == 0 ? card : card with { Body = card.Body + "\n\n" + string.Join("\n\n", entries) };
+            return ApplyLocalCardEdit(current);
         }).ToArray();
         return cards;
     }
@@ -317,6 +339,8 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(Feedback));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(HasFeedback));
+        Changed(nameof(ShowLiveChooseTargetHint));
+        Changed(nameof(ShowLiveFooterStatus));
     }
 
     private bool RunLocal(Action action, bool clearFeedback = true)

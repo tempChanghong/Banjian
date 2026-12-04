@@ -1,0 +1,350 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using Banjian.Core;
+
+namespace Banjian.Views;
+
+internal sealed partial class AdaptiveHomeworkBoard
+{
+    private const int NoticeMeasureLimit = 4096;
+    private static readonly IBrush NoticeUrgent = Brush.Parse("#E6998C");
+    private static readonly IBrush NoticeUrgentSurface = Brush.Parse("#281C19");
+    private static readonly IBrush NoticeSurface = Brush.Parse("#242018");
+    private static readonly Thickness NoticeSidePadding = new(20, 16);
+    private static readonly Thickness NoticeRowPadding = new(16, 8);
+    private static readonly FuncControlTemplate<Button> InlineNoticeTarget = new((button, _) =>
+    {
+        var presenter = new ContentPresenter
+        {
+            Padding = button.Padding, Background = Brushes.Transparent,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = button.VerticalContentAlignment
+        };
+        presenter.Bind(ContentPresenter.ContentProperty, button.GetObservable(ContentControl.ContentProperty));
+        return presenter;
+    });
+    private (BoardReadingScope Scope, string Id)? _requestedInlineNotice;
+    private SchoolNotice? _lastInlineCandidate;
+
+    private SchoolNotice? SelectInlineNotice()
+    {
+        if (_model is not { ShowSchoolNoticeBoard: true } model) return null;
+        if (model.AllCards.Count == 0) return model.Notices.FirstOrDefault();
+        if (!PreferOnePage) return null;
+        if (_requestedInlineNotice is { } requested && requested.Scope == model.ReadingScope &&
+            model.Notices.FirstOrDefault(notice => notice.Id == requested.Id) is { } selected)
+            return selected;
+        var notices = model.Notices.Where(notice => (notice.IsUrgent || notice.IsImportant) &&
+            !string.IsNullOrWhiteSpace(notice.Content) && notice.Content.Trim() != notice.DisplayTitle.Trim());
+        return notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId) ?? notices.FirstOrDefault();
+    }
+
+    internal bool TryPlaceNoticeOnBoard(SchoolNotice notice)
+    {
+        if (!PreferOnePage || _model is not { ShowSchoolNoticeBoard: true, AllCards.Count: > 0 } model ||
+            _lastReplayPages is not [{ } page] || Bounds.Width <= 0 || Bounds.Height <= 0 || !model.Notices.Contains(notice)) return false;
+        if (page.Notice?.Button.CommandParameter is SchoolNotice displayed && displayed.Id == notice.Id) return true;
+
+        string? outcome = _onePageOutcome;
+        _leafMeasures = new(ReferenceMeasurementComparer.Instance);
+        try
+        {
+            double reserve = 1 / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+            var baseline = FindOnePage(model.AllCards, Bounds.Width, Bounds.Height, reserve);
+            if (baseline is null || TryFitInlineNotice(model.AllCards, baseline, notice, Bounds.Width, Bounds.Height, reserve) is null)
+                return false;
+        }
+        finally
+        {
+            _leafMeasures = null;
+            _onePageOutcome = outcome;
+        }
+
+        _requestedInlineNotice = (model.ReadingScope, notice.Id);
+        QueueRefresh();
+        return true;
+    }
+
+    private void UpdateInlineNotice()
+    {
+        var notice = SelectInlineNotice();
+        if (notice?.Id != _lastReplayKey?.NoticeId)
+        {
+            QueueRefresh();
+            return;
+        }
+        if (notice is not null && _lastReplayPages is [{ Notice: { } inline }] && !Equals(inline.Button.CommandParameter, notice))
+        {
+            var content = FitNoticeContent(notice, inline.Bounds, inline.IsSide, inline.Button.Padding, out _, out _);
+            inline.Button.Content = content ?? NoticeReaderLink(notice);
+            BindInlineNotice(inline, notice);
+        }
+        else if (notice is not null && notice != _lastInlineCandidate && _lastReplayPages is [{ Notice: null }])
+        {
+            _lastReplayKey = null;
+            QueueRefresh();
+        }
+    }
+
+    private void RestoreInlineNoticeFocus(Button? focused, InlineNoticePlacement? placement)
+    {
+        if (focused?.CommandParameter is not SchoolNotice previous ||
+            AutomationProperties.GetAutomationId(focused) != "ReadInlineSchoolNotice") return;
+        if (placement?.Button.CommandParameter is SchoolNotice current && current.Id == previous.Id)
+        {
+            placement.Button.Focus();
+            return;
+        }
+        var noticeStrip = this.GetVisualAncestors().OfType<BoardSpread>().FirstOrDefault()?
+            .GetVisualDescendants().OfType<NoticeStrip>().FirstOrDefault(strip => strip.IsEffectivelyVisible);
+        var actions = noticeStrip?.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyEnabled && button.IsEffectivelyVisible);
+        var target = actions?.FirstOrDefault(button => button.CommandParameter is SchoolNotice item && item.Id == previous.Id)
+            ?? actions?.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "OpenNotices");
+        target?.Focus();
+    }
+
+    private Layout? TryFitInlineNotice(IReadOnlyList<BoardCard> cards, Layout baseline, SchoolNotice notice,
+        double width, double height, double reserve)
+    {
+        string? baselineOutcome = _onePageOutcome;
+        (Layout Page, string? Outcome, int VisibleLength)? best = null;
+        foreach (var (bounds, side) in NoticeRegions(cards.Count, width, height))
+        {
+            var placement = MakeNoticePlacement(notice, bounds, side, out int visibleLength, out bool complete);
+            if (placement is null) continue;
+            if (best is { } current && !complete && visibleLength <= current.VisibleLength) continue;
+
+            double workWidth = side ? bounds.X : width;
+            double workHeight = side ? height : height - bounds.Height;
+            var candidate = FindOnePage(cards, workWidth, workHeight, reserve, sharesWithNotice: true);
+            if (candidate is null || !RetainsHomework(baseline, candidate))
+            {
+                _onePageOutcome = baselineOutcome;
+                continue;
+            }
+
+            var page = candidate with
+            {
+                Notice = placement,
+                Cards = side ? candidate.Cards : candidate.Cards.Select(item => item with
+                {
+                    Bounds = item.Bounds.Translate(new Vector(0, bounds.Height))
+                }).ToArray()
+            };
+            if (complete) return page;
+            best = (page, _onePageOutcome, visibleLength);
+        }
+        _onePageOutcome = best is { } fitted ? fitted.Outcome : baselineOutcome;
+        return best?.Page;
+    }
+
+    private InlineNoticePlacement? MakeNoticePlacement(SchoolNotice notice, Rect bounds, bool side) =>
+        MakeNoticePlacement(notice, bounds, side, out _, out _, allowReaderLink: true);
+
+    private InlineNoticePlacement? MakeNoticePlacement(SchoolNotice notice, Rect bounds, bool side,
+        out int visibleLength, out bool complete, bool allowReaderLink = false)
+    {
+        Thickness padding = side ? NoticeSidePadding : NoticeRowPadding;
+        var content = FitNoticeContent(notice, bounds, side, padding, out visibleLength, out complete);
+        if (content is null)
+        {
+            if (!allowReaderLink || bounds.Height < 100 || bounds.Width < 150) return null;
+            content = NoticeReaderLink(notice);
+        }
+        var button = new Button
+        {
+            Content = content, Padding = padding, Template = InlineNoticeTarget,
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalContentAlignment = side ? VerticalAlignment.Top : VerticalAlignment.Center,
+            BorderThickness = new(0), Cursor = new(StandardCursorType.Hand), Command = _model!.OpenNoticeFromBoardCommand
+        };
+        AutomationProperties.SetAutomationId(button, "ReadInlineSchoolNotice");
+        var region = new Border
+        {
+            Width = bounds.Width, Height = bounds.Height, BorderThickness = new(2, 0, 0, 0),
+            Child = button, ClipToBounds = true
+        };
+        AutomationProperties.SetAutomationId(region, "InlineSchoolNotice");
+        var placement = new InlineNoticePlacement(region, button, bounds, side);
+        BindInlineNotice(placement, notice);
+        return placement;
+    }
+
+    private static StackPanel NoticeReaderLink(SchoolNotice notice) => new()
+    {
+        Spacing = 4,
+        Children =
+        {
+            Label(notice.Metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, 1),
+            Label(notice.DisplayTitle, 21, HeadingInk, FontWeight.SemiBold, 2),
+            Label("阅读全文 →", 13, Muted, FontWeight.Medium, 1)
+        }
+    };
+
+    private static IEnumerable<(Rect Bounds, bool Side)> NoticeRegions(int count, double width, double height)
+    {
+        if ((count <= 3 && width >= 980) || (count <= 6 && width >= 1460))
+        {
+            double noticeWidth = Math.Floor(Math.Clamp(width * .28, 300, 450));
+            yield return (new(width - noticeWidth, 0, noticeWidth, height), true);
+            if (noticeWidth > 300) yield return (new(width - 300, 0, 300, height), true);
+        }
+        if (height < 250 || width < 600) yield break;
+
+        double topHeight = count <= 3 ? Math.Floor(Math.Min(108, height * .28)) : 84;
+        yield return (new(0, 0, width, topHeight), false);
+        if (topHeight > 68) yield return (new(0, 0, width, 68), false);
+        double expanded = Math.Min(186, Math.Floor(height * .26));
+        if (expanded >= topHeight + 22) yield return (new(0, 0, width, expanded), false);
+    }
+
+    private static void BindInlineNotice(InlineNoticePlacement placement, SchoolNotice notice)
+    {
+        placement.Button.CommandParameter = notice;
+        AutomationProperties.SetName(placement.Button, $"{notice.DisplayTitle}，阅读通知原文");
+        placement.Region.Background = notice.IsUrgent ? NoticeUrgentSurface : NoticeSurface;
+        placement.Region.BorderBrush = notice.IsUrgent ? NoticeUrgent : Gold;
+    }
+
+    private static StackPanel? FitNoticeContent(SchoolNotice notice, Rect bounds, bool side, Thickness padding,
+        out int visibleLength, out bool complete)
+    {
+        visibleLength = 0;
+        complete = false;
+        double width = bounds.Width - padding.Left - padding.Right - 2;
+        double height = bounds.Height - padding.Top - padding.Bottom;
+        if (width <= 0 || height <= 0) return null;
+        var content = new StackPanel { Spacing = 4 };
+        string prefix = $"{notice.PriorityLabel}通知";
+        string metadata = string.Join(" · ", new[] { prefix, notice.Scope, notice.Source }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        var heading = Label(metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, side ? 2 : 1);
+        var more = Label("节选 · 阅读全文 →", 13, Muted, FontWeight.Medium, 1);
+        if (side)
+        {
+            content.Children.Add(heading);
+            content.Children.Add(Label(notice.DisplayTitle, 23, HeadingInk, FontWeight.SemiBold, 2));
+            content.Children.Add(more);
+        }
+        else
+        {
+            var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12, Children = { heading, more } };
+            SetColumn(more, 1);
+            content.Children.Add(row);
+        }
+        content.Measure(new Size(width, double.PositiveInfinity));
+        if (heading.TextLayout.TextLines.Any(line => line.HasCollapsed || line.HasOverflowed)) return null;
+
+        string original = notice.Content.Trim().ReplaceLineEndings("\n");
+        if (side && (original.Length == 0 || original == notice.DisplayTitle.Trim()))
+        {
+            complete = true;
+            more.Text = "查看通知 →";
+            return content.DesiredSize.Height <= height ? content : null;
+        }
+        string source = FirstTextElements(original, NoticeMeasureLimit);
+        double budget = height - content.DesiredSize.Height - content.Spacing;
+        var body = Label(source, side ? 20 : 18, Ink, FontWeight.Normal);
+        body.Measure(new Size(width, double.PositiveInfinity));
+        int visibleEnd = 0;
+        foreach (var line in body.TextLayout.TextLines)
+        {
+            budget -= line.Height;
+            if (budget < 0 || line.HasOverflowed) break;
+            visibleEnd = Math.Min(source.Length, line.FirstTextSourceIndex + line.Length - line.NewLineLength);
+        }
+
+        complete = source == original && visibleEnd >= original.Length;
+        int end = complete ? original.Length : LastNoticeSentenceEnd(source, visibleEnd);
+        if (end == 0) return null;
+        visibleLength = end;
+
+        body.Text = source[..end].TrimEnd();
+        more.Text = complete ? "阅读全文 →" : "节选 · 阅读全文 →";
+        content.Children.Insert(side ? content.Children.Count - 1 : content.Children.Count, body);
+        content.Measure(new Size(width, double.PositiveInfinity));
+        return content.DesiredSize.Height <= height ? content : null;
+    }
+
+    private static int LastNoticeSentenceEnd(string text, int limit)
+    {
+        int end = 0;
+        var closers = new Stack<char>();
+        for (int i = 0; i < limit; i++)
+        {
+            char value = text[i];
+            char close = value switch
+            {
+                '“' => '”', '‘' => '’', '「' => '」', '『' => '』', '（' => '）', '(' => ')',
+                '《' => '》', '【' => '】', _ => '\0'
+            };
+            if (close != '\0') closers.Push(close);
+            else if (closers.TryPeek(out char expected) && value == expected) closers.Pop();
+
+            bool paragraph = value == '\n' && i + 1 < text.Length && text[i + 1] == '\n';
+            bool sentence = value is '。' or '！' or '？' or '!' or '?' ||
+                value == '.' && i + 1 < text.Length && char.IsWhiteSpace(text[i + 1]);
+            if (!paragraph && !sentence) continue;
+
+            int cutoff = i + 1;
+            foreach (char closer in closers)
+            {
+                if (cutoff >= limit || text[cutoff] != closer) break;
+                cutoff++;
+            }
+            if (cutoff - (i + 1) == closers.Count) end = cutoff;
+        }
+        return end;
+    }
+
+    private static bool RetainsHomework(Layout baseline, Layout candidate)
+    {
+        if (baseline.Cards.Count != candidate.Cards.Count) return false;
+        return baseline.Cards.All(original =>
+        {
+            var before = original.Button;
+            var after = candidate.Cards.FirstOrDefault(slot =>
+                Equals(slot.Button.CommandParameter, before.CommandParameter)).Button;
+            if (after is null || (!IsPreview(before) && IsPreview(after))) return false;
+
+            var previous = HomeworkLabels(before).ToLookup(label => label.IsBody);
+            var next = HomeworkLabels(after).ToLookup(label => label.IsBody);
+            return previous[true].Count() <= next[true].Count() && previous[true].Zip(next[true]).All(pair =>
+                       (!pair.First.Complete || pair.Second.Complete) &&
+                       pair.Second.Text.StartsWith(pair.First.Text.TrimEnd('…'), StringComparison.Ordinal)) &&
+                   previous[false].All(label => next[false].Any(candidateLabel =>
+                       candidateLabel.Text == label.Text && (!label.Complete || candidateLabel.Complete)));
+        });
+
+        static bool IsPreview(Button button) => AutomationProperties.GetName(button)?.Contains("预览", StringComparison.Ordinal) == true;
+    }
+
+    private static IEnumerable<(string Text, bool IsBody, bool Complete)> HomeworkLabels(Control control)
+    {
+        if (control is TextBlock label)
+        {
+            string? text = label.Inlines is { Count: > 0 } inlines ? inlines.Text : label.Text;
+            bool isBody = label.Classes.Contains("homework-paragraph");
+            if (!string.IsNullOrWhiteSpace(text) && (isBody || text is not ("阅读全文 →" or "阅读全文 · 需带 →" or "预览 · 阅读全文 →")))
+                yield return (text, isBody, label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed));
+        }
+        IEnumerable<Control> children = control switch
+        {
+            Panel panel => panel.Children,
+            Decorator { Child: { } child } => [child],
+            ContentControl { Content: Control content } => [content],
+            _ => []
+        };
+        foreach (var child in children)
+        foreach (var childLabel in HomeworkLabels(child))
+            yield return childLabel;
+    }
+
+    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide);
+}

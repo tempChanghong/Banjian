@@ -475,8 +475,7 @@ internal static partial class DesktopChecks
         async Task Rebind(MainWindow board, BoardViewModel model, string login, string className)
         {
             await Invoke(Named<Button>(board, "LiveCloseEditor"));
-            await Invoke(Named<Button>(board, "DockNotices"));
-            await Invoke(Named<Button>(board, "OpenNoticeConnection"));
+            await OpenSchoolSettingsFromTools(board);
             Named<TextBox>(board, "NoticeLoginCode").Text = login;
             Named<TextBox>(board, "NoticePin").Text = "2468";
             await Invoke(Named<Button>(board, "ConnectNotices"));

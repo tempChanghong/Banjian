@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 
@@ -32,7 +33,8 @@ internal sealed partial class BoardSpread : UserControl
 
     private void OpenSchoolConnectionFromTools(object? sender, RoutedEventArgs args)
     {
-        if (DataContext is not BoardViewModel model || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        if (DataContext is not BoardViewModel model || !model.CanOpenBoardSchoolConnection ||
+            TopLevel.GetTopLevel(this) is not MainWindow window) return;
         window.RememberBoardOverlayOpener(ToolsDockButton);
         ToolsDockButton.Flyout?.Hide();
         model.OpenBoardSchoolConnectionCommand.Execute(null);
@@ -43,4 +45,25 @@ internal sealed partial class BoardSpread : UserControl
 
     private void CloseDisplayAfterCommand(object? sender, RoutedEventArgs args) =>
         (DisplayDockButton.Flyout as DockFlyout)?.HideAfterCommand();
+
+    private void OpenSchoolEditEntries(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not BoardViewModel { CanOpenSchoolEditEntries: true } model) return;
+        if (model.SchoolEditEntries is [var only]) OpenSchoolEditEntry(model, only);
+        else FlyoutBase.ShowAttachedFlyout(SchoolEditDockButton);
+    }
+
+    private void ChooseSchoolEditEntry(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is BoardViewModel model && sender is Button { DataContext: BoardViewModel.SchoolEditEntry item })
+            OpenSchoolEditEntry(model, item);
+    }
+
+    private void OpenSchoolEditEntry(BoardViewModel model, BoardViewModel.SchoolEditEntry item)
+    {
+        if (!model.OpenSchoolEditEntryCommand.CanExecute(item) || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        FlyoutBase.GetAttachedFlyout(SchoolEditDockButton)?.Hide();
+        model.OpenSchoolEditEntryCommand.Execute(item);
+        if (model.EntryOpen) window.RememberQuickEntryOpener(SchoolEditDockButton);
+    }
 }

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian.Core;
@@ -34,11 +35,22 @@ internal sealed partial class NoticeWorkspace : UserControl
 
     internal void FocusNotices(bool returningFromConnection)
     {
-        if (returningFromConnection) OpenConnection.Focus();
-        else ReturnToBoard.Focus();
+        if (returningFromConnection)
+        {
+            if (OpenConnection.IsEffectivelyVisible && OpenConnection.Focus()) return;
+            if (RefreshNoticesButton.IsEffectivelyVisible && RefreshNoticesButton.Focus()) return;
+        }
+        ReturnToBoard.Focus();
     }
 
-    internal void FocusConnection() => ConnectionHeading.Focus();
+    internal void FocusConnection(bool returningFromDisconnect)
+    {
+        if (returningFromDisconnect && DisconnectRequest.IsEffectivelyVisible &&
+            DisconnectRequest.Focus(NavigationMethod.Tab)) return;
+        ConnectionHeading.Focus();
+    }
+
+    internal void FocusDisconnectConfirmation() => CancelDisconnect.Focus(NavigationMethod.Tab);
 
     private void ObserveNotices(BoardViewModel? model)
     {
@@ -59,11 +71,22 @@ internal sealed partial class NoticeWorkspace : UserControl
 
     private void NoticeChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(BoardViewModel.SelectedNotice) or nameof(BoardViewModel.NoticeCenterOpen) or
+            nameof(BoardViewModel.NoticeConnectionOpen)) PlaceNoticeFeedback.IsVisible = false;
         if (args.PropertyName != nameof(BoardViewModel.SelectedNotice)) return;
         string? noticeId = _noticeModel?.SelectedNotice?.Id;
         if (noticeId == _readingNoticeId) return;
         _readingNoticeId = noticeId;
         NoticeBodyScroll.ScrollToHome();
+    }
+
+    private void PlaceNoticeOnBoard(object? sender, RoutedEventArgs args)
+    {
+        if (_noticeModel is not { NoticeListOpen: true, SelectedNotice: { } notice } model) return;
+        var board = TopLevel.GetTopLevel(this)?.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>()
+            .FirstOrDefault(candidate => candidate.IsEffectivelyVisible);
+        if (board?.TryPlaceNoticeOnBoard(notice) == true) model.CloseNoticesCommand.Execute(null);
+        else PlaceNoticeFeedback.IsVisible = true;
     }
 
     private void PreserveNoticeFocus()

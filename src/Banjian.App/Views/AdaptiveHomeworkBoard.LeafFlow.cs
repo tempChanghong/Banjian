@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Banjian.Core;
 
 namespace Banjian.Views;
 
@@ -36,8 +37,8 @@ internal sealed partial class AdaptiveHomeworkBoard
                 (AutomationProperties.GetName(p.Button) ?? "").Contains("预览", StringComparison.Ordinal))).ToArray())).ToArray(), _onePageOutcome);
     }
 
-    private bool UseLeafFlow => _leafReplay || _model?.ShowSchoolNoticeBoard == true;
-    private bool PreferOnePage => _model?.OnePageLayoutReplay ?? (_model is { ShowSchoolNoticeBoard: true, BoardDistanceActive: false });
+    private bool UseLeafFlow => _trackReplay ? _leafReplay : _model?.UsesClassroomLayout == true;
+    private bool PreferOnePage => _model?.OnePageLayoutReplay ?? (UseLeafFlow && _model is { BoardDistanceActive: false });
 
     private List<Layout> ReplayOrStandardPages(IReadOnlyList<BoardCard> cards, double width, double height, out string? anchorId)
     {
@@ -53,12 +54,15 @@ internal sealed partial class AdaptiveHomeworkBoard
 
         if (!_trackReplay && !UseLeafFlow) return StandardPages(cards, width, height);
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        var key = new ReplayKey(cards, width, height, scale, _model!.BoardDistanceActive, PreferOnePage);
+        SchoolNotice? notice = SelectInlineNotice();
+        var key = new ReplayKey(cards, width, height, scale, _model!.BoardDistanceActive, PreferOnePage, notice?.Id,
+            cards.Count == 0 && !_model.HasBoardForSelectedDate);
         if (UseLeafFlow && _lastReplayKey == key && _lastReplayPages is { } unchanged) return unchanged;
 
         long start = Stopwatch.GetTimestamp();
         _onePageOutcome = null;
-        var pages = UseLeafFlow ? PlanLeafPages(cards, width, height, scale) : StandardPages(cards, width, height);
+        var pages = UseLeafFlow ? PlanLeafPages(cards, width, height, scale, notice) : StandardPages(cards, width, height);
+        _lastInlineCandidate = notice;
         _lastPlanMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _replayPlans++;
         if (UseLeafFlow && _lastReplayKey is { } previous && previous.Distance == key.Distance &&
@@ -96,9 +100,14 @@ internal sealed partial class AdaptiveHomeworkBoard
         return (Math.Clamp(_page, 0, pages.Count - 1), null);
     }
 
-    private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale)
+    private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale, SchoolNotice? notice)
     {
-        if (cards.Count == 0) return [new([], "empty")];
+        if (cards.Count == 0)
+        {
+            double noticeHeight = _model!.HasBoardForSelectedDate ? height : Math.Max(0, height - 94);
+            return [new([], "empty", notice is null ? null : MakeNoticePlacement(notice,
+                new Rect(0, 0, width, noticeHeight), side: true))];
+        }
         _leafMeasures = new(ReferenceMeasurementComparer.Instance);
         try
         {
@@ -106,7 +115,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (PreferOnePage)
             {
                 var one = FindOnePage(cards, width, height, reserve);
-                if (one is not null) return [one];
+                if (one is not null) return [notice is null ? one : TryFitInlineNotice(cards, one, notice, width, height, reserve) ?? one];
                 _onePageOutcome = "overflow-pages";
             }
             var densities = _model!.BoardDistanceActive ? LeafDistance : LeafDensities;
@@ -170,7 +179,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         var templates = LeafTemplates.Get(cards.Count, width, longest)
             .Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previousTemplate))
             .DistinctBy(t => t.Id).ToArray();
-        foreach (var density in densities)
+        foreach (var density in previews.Count == 0 ? GrowType(densities, width, height, cards.Count) : densities)
         {
             var reference = Place(cards, density, previews, width, height - reserve, referenceOnly: true);
             if (reference is not null)
@@ -183,6 +192,22 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (fitted.Length > 0) return fitted.FirstOrDefault(p => p.Template == previousTemplate) ?? fitted[0];
         }
         return null;
+    }
+
+    private static IEnumerable<Density> GrowType(Density[] baseSizes, double width, double height, int count)
+    {
+        var regular = baseSizes[0];
+        // Only offer larger sizes when both dimensions have room. Measuring each candidate
+        // against the actual wrapping and padding still decides whether it can be used.
+        double room = Math.Min(width / 48, height / 25);
+        double cap = Math.Clamp(room, regular.Body, regular.Body + (count <= 2 ? 14 : 10));
+        for (double body = regular.Body + 2 * Math.Floor((cap - regular.Body) / 2); body > regular.Body; body -= 2)
+        {
+            double extra = body - regular.Body;
+            yield return regular with { Body = body, Gap = regular.Gap + Math.Floor(extra / 4),
+                Vertical = regular.Vertical + Math.Floor(extra / 3) };
+        }
+        foreach (var size in baseSizes) yield return size;
     }
 
     private Layout? PlaceLeafRows(IReadOnlyList<BoardCard> cards, LeafTemplate template, Density density,
@@ -244,7 +269,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         .MaxBy(i => cards[i].Body.Length + cards[i].Optional.Length + cards[i].Bring.Length + cards[i].Submission.Length);
 
     private readonly record struct ReplayKey(IReadOnlyList<BoardCard> Cards, double Width, double Height, double Scale,
-        bool Distance, bool OnePage);
+        bool Distance, bool OnePage, string? NoticeId, bool UnknownDay);
     private readonly record struct MeasureKey(BoardCard Card, Density Density, bool Preview, double Width, bool Rail,
         double ReadingWidth, int PreviewLines);
     private sealed class ReferenceMeasurementComparer : IEqualityComparer<MeasureKey>

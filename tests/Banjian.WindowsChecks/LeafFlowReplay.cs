@@ -64,6 +64,9 @@ internal static partial class DesktopChecks
                                     slots.Length == 0 ? 0 : slots.Max(s => s.Page + (s.Preview ? 1 : 0)), replay.OnePageOutcome));
                                 if (sample.Capture)
                                     await Snapshot(window, output, $"{sample.Name}-{width}-{engine}.png");
+                                if (compareModes && leaf && sample.Name == "daily-six")
+                                    Require(replay.Pages.Length == 1 && slots.Count(s => s.Preview) == (width == 840 ? 2 : 0),
+                                        $"Daily six-subject one-page layout preserves its full-text count at {width} DIP", checks);
                                 if (!compareModes && leaf && sample.Name == "one-long" && width == 1280)
                                     Require(replay.Pages.Length == 1 && slots.Count(s => s.Preview) == 1 &&
                                             replay.Pages[0].Slots.Count(s => !s.Preview) == 5,
@@ -103,7 +106,11 @@ internal static partial class DesktopChecks
                     }
                 }
 
-                if (compareModes) await CheckOnePageBoundary(profile, output, checks);
+                if (compareModes)
+                {
+                    await CheckOnePageBoundary(profile, output, checks);
+                    await CheckOnePageComposition(profile, output, checks);
+                }
                 else await CheckLeafLiveChanges(profile, output, checks);
             }
             catch (Exception error)

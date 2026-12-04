@@ -119,9 +119,8 @@ internal static partial class DesktopChecks
                         !display.IsEntranceAnimating && !tools.IsEntranceAnimating && schoolClicks == 1,
                         $"{size}: interrupting display to open tools leaves no stale popup and school opens once", checks);
                     Escape();
-                    await Until(() => !model.NoticeConnectionOpen, "Escape closes the school form");
-                    Escape();
-                    await Until(() => !model.NoticeCenterOpen && toolsButton.IsFocused, "notice center returns to tools");
+                    await Until(() => !model.NoticeConnectionOpen && !model.NoticeCenterOpen && toolsButton.IsFocused,
+                        "Escape closes school settings and returns directly to the tools button");
 
                     await Capture("queued-close-reopen", async () =>
                     {

@@ -123,12 +123,10 @@ internal static partial class DesktopChecks
                 var school = toolsPanel.GetVisualDescendants().OfType<Button>().First(button => button.Content is "学校接入");
                 await Invoke(school);
                 Require(narrow.Model.NoticeCenterOpen && narrow.Model.NoticeConnectionOpen && Within(notice),
-                    "School setup in the dock flyout opens the nested form", checks);
+                    "School setup in the dock flyout opens the settings form", checks);
                 await Key(0x1B);
-                Require(narrow.Model.NoticeCenterOpen && !narrow.Model.NoticeConnectionOpen && Within(notice),
-                    "Flyout setup Escape returns to the notification list", checks);
-                await Key(0x1B);
-                Require(!narrow.Model.NoticeCenterOpen && tools.IsFocused, "Closing flyout setup restores the tools dock button", checks);
+                Require(!narrow.Model.NoticeCenterOpen && !narrow.Model.NoticeConnectionOpen && tools.IsFocused,
+                    "Escaping school settings from tools restores the tools dock button directly", checks);
                 await CheckDetail(narrow.Model, "Spread 840×600", "03-detail-focus-spread-840x600.png");
                 window.Close();
 

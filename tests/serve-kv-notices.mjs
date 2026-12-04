@@ -12,10 +12,16 @@ if(isIP(address)!==4 || !/^(127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.te
  throw Error('Bind the fixture to loopback or an isolated private IPv4 interface.');
 const entryCheck=process.argv.includes('--entry');
 const expandedBoard=process.argv.includes('--expanded-board');
+const homeworkHistory=process.argv.includes('--homework-history');
+const homeworkEdit=process.argv.includes('--homework-edit');
 if(expandedBoard && (!entryCheck || address!=='127.0.0.1'))
  throw Error('The expanded receipt fixture requires --entry and a loopback HTTPS listener.');
+if(homeworkHistory && address!=='127.0.0.1')throw Error('The homework history fixture requires loopback HTTPS.');
+if(homeworkEdit && (!entryCheck || address!=='127.0.0.1' || expandedBoard || homeworkHistory))
+ throw Error('The edit receipt fixture requires a separate --entry loopback HTTPS listener.');
 const chinaToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
 const previousDate=new Date(Date.parse(chinaToday+'T00:00:00Z')-86_400_000).toISOString().slice(0,10);
+const olderDate=new Date(Date.parse(chinaToday+'T00:00:00Z')-2*86_400_000).toISOString().slice(0,10);
 const db=new URL(process.env.DATABASE_URL||'');
 if(db.hostname!=='127.0.0.1'||!db.pathname.startsWith('/npclassworks_test_banjian_'))throw Error('Use an isolated loopback Banjian PostgreSQL database.');
 const fromKv=path=>import(pathToFileURL(join(kv,path)).href);
@@ -84,9 +90,54 @@ const expandedUrgentTitle='末个走班的紧急通知';
 const expandedAssignmentTitle=index=>'扩展走班作业 '+String(index+1).padStart(2,'0');
 const control=randomBytes(24).toString('hex');
 let offline=false, feedGets=0, delayedPrevious=0, delayPrevious=false, actualNew, loseSubject=false, entryPosts=0, receiptReads=0;
+let historyReads=0, historyWrites=0;
+let historyPublicationId;
+let editSeed, dropEditReplyFor;
+const editAttempts=[],editLookups=[];
+let nextHistoryBarrier=null, releaseHistory=null;
 let receiptBarrier=null, releaseReceipt=null;
 const app=express();
 app.use(express.json());
+if(homeworkEdit){
+ app.use('/api/v2/classroom-screens/publication-edit-requests',(req,res,next)=>{
+  if(req.method==='GET')editLookups.push(req.path.slice(1));
+  if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+  next();
+ });
+ app.use('/api/v2/classroom-screens/publications',(req,res,next)=>{
+  if(req.method==='PATCH')editAttempts.push({publicationId:req.path.slice(1),requestId:req.body?.clientRequestId ?? null,
+   targetIds:req.body?.targetWorkspaceIds ?? [],baseRevision:Number(req.get('If-Match')?.replace(/\"/g,''))});
+  if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+  if(req.method!=='PATCH')return next();
+  if(dropEditReplyFor && req.path===`/${dropEditReplyFor}`){
+   const json=res.json.bind(res);
+   res.json=payload=>{
+    if(res.statusCode!==200 || payload.success!==true)return json(payload);
+    dropEditReplyFor=undefined;
+    res.setHeader('Content-Type','application/json');
+    res.setHeader('Content-Length','50000');
+    res.flushHeaders();
+    res.write('{"success":true,');
+    setTimeout(()=>res.destroy(),20);
+    return res;
+   };
+  }
+  next();
+ });
+}
+if(homeworkHistory)app.use('/api/v2/classroom-screens/publications',(req,res,next)=>{
+ if(req.method==='GET'){
+  historyReads++;
+  if(nextHistoryBarrier){
+   const barrier=nextHistoryBarrier;
+   nextHistoryBarrier=null;
+   void barrier.then(()=>{if(!res.destroyed)next();});
+   return;
+  }
+ }
+ else if(req.method!=='HEAD' && req.method!=='OPTIONS')historyWrites++;
+ next();
+});
 app.use('/api/v2/classroom-screens/feed',(req,res,next)=>{
  feedGets++;
  if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
@@ -147,6 +198,26 @@ app.post('/__fixture/:op',async(req,res,next)=>{
    case 'offline':offline=true;break;
    case 'online':offline=false;break;
    case 'lose-physics-response':loseSubject=true;break;
+   case 'lose-edit-response':
+    if(!editSeed)return res.sendStatus(404);
+    dropEditReplyFor=editSeed.publicationId;
+    break;
+   case 'lose-other-edit-response':
+    if(!editSeed)return res.sendStatus(404);
+    dropEditReplyFor=editSeed.otherPublicationId;
+    break;
+   case 'advance-edit-conflict':
+    if(!editSeed)return res.sendStatus(404);
+    await teacher('PATCH','/'+editSeed.conflictPublicationId,{
+     content:editSeed.teacherBody,
+     contentJson:{optionalContent:editSeed.teacherOptional,
+      preparation:{text:editSeed.teacherBring,date:editSeed.teacherBringDate},submission:'交到讲台。'}
+    },editSeed.baseRevision);
+    break;
+   case 'withdraw-edit-draft-original':
+    if(!editSeed)return res.sendStatus(404);
+    await teacher('POST','/'+editSeed.draftPublicationId+'/withdraw',{},1);
+    break;
    case 'hold-receipt':
     if(!receiptBarrier)receiptBarrier=new Promise(resolve=>{releaseReceipt=resolve;});
     break;
@@ -155,6 +226,15 @@ app.post('/__fixture/:op',async(req,res,next)=>{
     receiptBarrier=releaseReceipt=null;
     break;
    case 'delay-previous':delayPrevious=true;break;
+   case 'hold-next-history':
+    if(!homeworkHistory||releaseHistory)return res.sendStatus(409);
+    nextHistoryBarrier=new Promise(resolve=>{releaseHistory=resolve;});
+    break;
+   case 'release-history':
+    if(!homeworkHistory)return res.sendStatus(404);
+    releaseHistory?.();
+    nextHistoryBarrier=releaseHistory=null;
+    break;
    case 'new':actualNew=await publish('教务处临时提醒','今天放学前请带走桌面的个人物品。\n\n走读生从南门离校。','URGENT',[room.id]);break;
    case 'withdraw':await teacher('POST','/'+actualNew.id+'/withdraw',{},actualNew.revision);break;
     case 'ephemeral': {
@@ -177,7 +257,21 @@ app.post('/__fixture/:op',async(req,res,next)=>{
    select:{creationRequestId:true,content:true,contentJson:true,boardDate:true,isCertified:true,targets:{select:{workspaceId:true}}}}) : [];
   const originalTargetLinked=expandedBoard
    ? await prisma.workspaceSourceClass.count({where:{workspaceId:group.id,administrativeClassId:room.id}})===1 : undefined;
-  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,originalTargetLinked,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
+  const history=homeworkHistory ? {
+   reads:historyReads,writes:historyWrites,
+   revisions:await prisma.publicationRevision.count({where:{publicationId:historyPublicationId}})
+  } : undefined;
+  let edit;
+  if(editSeed){
+   const receipts=await prisma.classroomScreenPublicationEditReceipt.findMany({where:{screenBindingId:created.id},
+    select:{clientRequestId:true,originalPublicationId:true,publicationId:true,baseRevision:true,acceptedRevision:true,targetWorkspaceId:true}});
+   const publicationIds=[editSeed.publicationId,editSeed.conflictPublicationId,editSeed.otherPublicationId,
+    editSeed.draftPublicationId,...receipts.map(row=>row.publicationId)];
+   const publications=await prisma.publication.findMany({where:{id:{in:publicationIds}},
+    select:{id:true,content:true,revision:true,status:true,contentJson:true,targets:{select:{workspaceId:true}},_count:{select:{revisions:true}}}});
+   edit={attempts:editAttempts,lookups:editLookups,receipts,publications};
+  }
+  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,originalTargetLinked,history,edit,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
  }catch(error){next(error)}
 });
 app.use(errorHandler);
@@ -214,25 +308,49 @@ try{
   {type:'ASSIGNMENT',status:'PUBLISHED',subjectId:subject.id,targetWorkspaceIds,boardDate,title,content,contentJson,dueAt});
  const longHomework='阅读实验步骤、按要求整理数据并比较三次观测结果。'.repeat(90)+'\n\n物理作业原文结尾。';
  const longNotice='请各位同学核对通知范围并按照班级分组确认携带物品。'.repeat(75)+'\n\n通知原文结尾。';
- await assignment(math,[room.id],chinaToday,'行政班数学','练习册第 82 页。',{
+ const mathAssignment=await assignment(math,[room.id],chinaToday,'行政班数学','练习册第 82 页。',{
   optionalContent:'选做第 9 题。',preparation:{text:'直尺',date:chinaToday},submission:'交到讲台。'
  },new Date(Date.now()+86_400_000).toISOString());
- await assignment(physics,[group.id],chinaToday,'走班物理长作业',longHomework);
+ const historyTitle='走班物理实验';
+ const historyOriginal='在表格里记录三次电压测量值。';
+ const historyUpdated='在表格里记录五次电压测量值，并标出量程。';
+ const physicsAssignment=await assignment(physics,homeworkEdit?[group.id,otherGroup.id]:[group.id],chinaToday,
+  homeworkHistory||homeworkEdit?historyTitle:'走班物理长作业',homeworkHistory||homeworkEdit?historyOriginal:longHomework,
+  homeworkEdit?{optionalContent:'选做比较两组读数。',preparation:{text:'电压表',date:chinaToday},submission:'交给物理老师。'}:undefined);
+ const previousMath=await assignment(math,[room.id],previousDate,'前一日数学','前一天的练习，不能串到今天。');
+ if(homeworkEdit){
+  const draftOriginal='归纳上一单元的解题步骤。';
+  const draftPublication=await assignment(math,[room.id],olderDate,'早两日数学',draftOriginal);
+  editSeed={publicationId:physicsAssignment.id,conflictPublicationId:mathAssignment.id,otherCourseId:otherGroup.id,
+   otherPublicationId:previousMath.id,otherOriginal:'前一天的练习，不能串到今天。',otherUpdated:'前一天数学补记：订正练习第 4 题。',
+   draftPublicationId:draftPublication.id,draftOriginal,
+   draftBody:'未发送：在方格纸上画出两种解法。',draftOptional:'选做讲义第 7 题。',draftBring:'方格纸和蓝笔',draftBringDate:chinaToday,
+   title:historyTitle,original:historyOriginal,baseRevision:physicsAssignment.revision,
+   updated:'只修改 A 组，请核对相邻两次读数。',teacherBody:'网页教师更新后的数学原文。',
+   teacherOptional:'选做网页端补充的第 11 题。',teacherBring:'圆规和方格纸',
+   teacherBringDate:new Date(Date.parse(chinaToday+'T00:00:00Z')+86_400_000).toISOString().slice(0,10)};
+ }
+ if(homeworkHistory){
+  historyPublicationId=physicsAssignment.id;
+  await teacher('PATCH','/'+physicsAssignment.id,{content:historyUpdated,correctionReason:'增加测量次数'},physicsAssignment.revision);
+ }
  if(expandedBoard){
   for(const [index,workspace] of extraGroups.entries())
    await assignment(physics,[workspace.id],chinaToday,expandedAssignmentTitle(index),'该走班作业来自真实 PostgreSQL。');
   await publish(expandedUrgentTitle,'请最后一个走班查收本组紧急通知。','URGENT',[extraGroups.at(-1).id]);
  }
- await assignment(math,[room.id],previousDate,'前一日数学','前一天的练习，不能串到今天。');
  await assignment(math,[other.id],chinaToday,'隔壁班数学','其他班的作业。');
- await assignment(physics,[otherGroup.id],chinaToday,'走班 B 组物理','其他走班的作业。');
+ const forbiddenPhysics=homeworkEdit?physicsAssignment:
+  await assignment(physics,[otherGroup.id],chinaToday,'走班 B 组物理','其他走班的作业。');
  await prisma.publication.update({where:{id:adminNotice.id},data:{content:'明天第一节课前交齐周练。\n\n课代表请按科目交到年级办公室。\n\n'+longNotice}});
  const expanded=expandedBoard ? {
   expectedWorkspaceIds:[room.id,group.id,secondCourseTarget.id,...extraGroups.map(workspace=>workspace.id)],
   expectedAssignmentTitles:['行政班数学','走班物理长作业',...extraGroups.map((_,index)=>expandedAssignmentTitle(index))],
   expectedUrgentTitle:expandedUrgentTitle
  } : {};
- await fs.writeFile(join(output,'fixture.json'),JSON.stringify({...expanded,origin,cert:'cert.pem',schoolCode:working.code,loginCode,pin,control,
+ const history=homeworkHistory?{publicationId:historyPublicationId,forbiddenId:forbiddenPhysics.id,title:historyTitle,
+  original:historyOriginal,updated:historyUpdated}:undefined;
+ await fs.writeFile(join(output,'fixture.json'),JSON.stringify({...expanded,history,edit:editSeed,origin,cert:'cert.pem',schoolCode:working.code,loginCode,pin,control,
   browserLoginCode:'WEB-04',today:chinaToday,secondLogin,roomId:room.id,courseId:group.id},null,2),{mode:0o600,flag:'wx'});
   console.log('READY: isolated real KV screen and publisher routes.');
 }catch(error){server.close();await prisma.$disconnect();throw error;}

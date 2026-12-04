@@ -13,10 +13,12 @@ internal sealed class DockFlyout : Flyout
     private bool _entrancePending;
     private int _openingVersion;
 
+    public bool UseOverlayLayer { get; set; }
     internal bool IsEntranceAnimating => _entrancePending || _entrance?.IsRunning == true;
 
     protected override void OnOpening(CancelEventArgs args)
     {
+        if (UseOverlayLayer) Popup.ShouldUseOverlayLayer = true;
         base.OnOpening(args);
         _openingVersion++;
         FinishEntrance();

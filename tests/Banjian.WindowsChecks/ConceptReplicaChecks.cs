@@ -154,6 +154,24 @@ internal static partial class DesktopChecks
                 buttons[6].Width >= 128,
             $"{viewport} date, tools and entry have distinct group spacing and a wider main action", checks);
 
+        (string Id, string Name)[] iconButtons =
+        [
+            ("BoardPreviousDate", "前一天"), ("BoardNextDate", "后一天"),
+            ("DockNotices", "通知中心"), ("DockTools", "课堂工具"), ("DockDisplay", "显示设置")
+        ];
+        Require(iconButtons.All(control =>
+        {
+            var button = Named<Button>(window, control.Id);
+            var icon = button.GetVisualDescendants().OfType<ClassroomIcon>().SingleOrDefault();
+            return AutomationProperties.GetName(button) == control.Name &&
+                icon is { IsEffectivelyVisible: true, IsHitTestVisible: false, Focusable: false,
+                    Foreground: not null, Data.Bounds: { Width: > 0, Height: > 0 },
+                    Bounds: { Width: >= 16 and <= 24, Height: >= 16 and <= 24 } } &&
+                Math.Abs(icon.Bounds.Width - icon.Bounds.Height) < 1 &&
+                icon.TranslatePoint(new Point(icon.Bounds.Width / 2, icon.Bounds.Height / 2), button) is { } center &&
+                Math.Abs(center.X - button.Bounds.Width / 2) <= 1 && Math.Abs(center.Y - button.Bounds.Height / 2) <= 1;
+        }), $"{viewport} the icon-only dock actions have named buttons with centered decorative glyphs", checks);
+
         var headers = window.GetVisualDescendants().OfType<TextBlock>().Where(t =>
             t.IsEffectivelyVisible && t.Classes.Contains("board-front-title")).ToArray();
         var grounds = headers.Select(t => t.GetVisualAncestors().OfType<Border>()

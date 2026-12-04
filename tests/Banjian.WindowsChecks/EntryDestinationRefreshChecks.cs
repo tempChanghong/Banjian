@@ -34,14 +34,52 @@ internal static partial class DesktopChecks
                 const string draftA = "A 组原草稿，仍在录入";
                 const string draftB = "B 组独立草稿";
                 var notices = new SchoolNoticeClient(http);
+                (window, var wideModel) = await Open(NewProfile(), 1280, 720, BoardPresentation.Spread, notices);
+                await WaitForNotice(() => wideModel.LiveTargets.Count == 2);
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                await Snapshot(window, output, "00-awaiting-teaching-group-1280x720.png");
+                Require(HasTargetGuidance(Named<Border>(window, "LiveFooter")) &&
+                        !Named<Button>(window, "LivePublish").IsEffectivelyEnabled && wideModel.EditableLiveSelection is null,
+                    "At 1280x720, the save area explains the choice and nothing is selected or publishable", checks);
+                window.Close();
+
                 (window, var model) = await Open(profile, 840, 600, BoardPresentation.Spread, notices);
                 await WaitForNotice(() => model.LiveTargets.Count == 2);
                 await Invoke(Named<Button>(window, "OpenEntry"));
 
                 var editor = Named<TextBox>(window, "LiveAssignmentEditor");
                 var save = Named<Button>(window, "LivePublish");
-                await Invoke(DestinationButton("b"));
+                var footer = Named<Border>(window, "LiveFooter");
+                var groupB = DestinationButton("b");
+                Require(model.LiveTargets.All(target => !target.IsSelected) && model.EditableLiveSelection is null &&
+                        !editor.IsEffectivelyEnabled && !save.IsEffectivelyEnabled &&
+                        !model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,
+                    "With multiple teaching groups, nothing is selected or publishable before an explicit choice", checks);
+                await Snapshot(window, output, "00-awaiting-teaching-group-840x600.png");
+                Require(HasTargetGuidance(footer),
+                    "The visible save area explains that the teacher must choose a teaching group first", checks);
+
+                model.Resize(840, 600, true, 240);
+                await WaitForLayout();
+                Require(VisibleTargetHint(footer) is { } keyboardHint && keyboardHint.TranslatePoint(default, window) is { } hintOrigin &&
+                        hintOrigin.Y + keyboardHint.Bounds.Height <= window.ClientSize.Height - 240 + 2 &&
+                        !model.PublishLiveCommand.CanExecute(null),
+                    "The guidance remains above simulated docked keyboard space and never enables publishing", checks);
+                await Snapshot(window, output, "00-awaiting-teaching-group-keyboard.png");
+                model.Resize(840, 600, false, 0);
+                await WaitForLayout();
+
+                Require(groupB.Focus(), "The real teaching group button accepts keyboard focus", checks);
+                await Invoke(groupB);
+                Require(model.EditableLiveSelection?.TargetId == "b" && editor.IsEffectivelyEnabled && !editor.IsFocused &&
+                        !save.IsEffectivelyEnabled && VisibleTargetHint(footer) is null,
+                    "Explicitly choosing B clears the guidance and allows editing without taking focus or permitting an empty save", checks);
                 editor.Text = draftB;
+                await WaitForLayout();
+                Require(model.EditableLiveSelection?.TargetId == "b" && save.IsEffectivelyEnabled &&
+                        model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,
+                    "Only a valid B draft enables Save and choosing the group sends nothing", checks);
+                await Snapshot(window, output, "00-teaching-group-b-save-ready.png");
                 await Invoke(DestinationButton("a"));
                 editor.Text = draftA;
                 Require(model.EditableLiveSelection?.TargetId == "a" && save.IsEffectivelyEnabled,
@@ -99,12 +137,30 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.LiveTargets.Count == 1);
                 await Invoke(Named<Button>(window, "OpenEntry"));
                 Require(model.EditableLiveSelection?.TargetId == "a" && !HasReviewBanner() &&
-                        Named<Border>(window, "LiveSingleTarget").IsEffectivelyVisible,
+                        Named<Border>(window, "LiveSingleTarget").IsEffectivelyVisible &&
+                        VisibleTargetHint(Named<Border>(window, "LiveFooter")) is null,
                     "A fresh scope still selects a lone destination automatically", checks);
 
                 Button DestinationButton(string id) => window.GetVisualDescendants().OfType<Button>().Single(button =>
                     button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "LiveTarget" &&
                     button.CommandParameter is EntryRow { LiveChoice.TargetId: var choiceId } && choiceId == id);
+
+                bool HasTargetGuidance(Border saveFooter)
+                {
+                    if (VisibleTargetHint(saveFooter) is not { Focusable: false, IsHitTestVisible: false } hint ||
+                        !IsCompleteText([hint], "先选教学班") ||
+                        hint.TranslatePoint(default, saveFooter) is not { } position ||
+                        Named<Button>(window, "LivePublish").TranslatePoint(default, saveFooter) is not { } savePosition)
+                        return false;
+                    var bounds = new Rect(position, hint.Bounds.Size);
+                    return new Rect(saveFooter.Bounds.Size).Inflate(1).Contains(bounds) &&
+                        savePosition.X - bounds.Right is >= 0 and <= 20 &&
+                        !saveFooter.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                            label.IsEffectivelyVisible && AutomationProperties.GetAutomationId(label) == "LiveStatus");
+                }
+
+                TextBlock? VisibleTargetHint(Border saveFooter) => saveFooter.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(label =>
+                    label.IsEffectivelyVisible && AutomationProperties.GetAutomationId(label) == "LiveChooseTargetHint");
 
                 void VerifyHeldDraft(string expected, string targetLabel, string description)
                 {

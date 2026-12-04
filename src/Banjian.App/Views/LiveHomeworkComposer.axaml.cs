@@ -64,6 +64,17 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         BringCalendarButton.Flyout?.Hide();
     }
 
+    internal void FocusSchoolEditDiscardAction()
+    {
+        int version = _openFocusVersion;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _openFocusVersion || DataContext is not BoardViewModel { EntryOpen: true } model) return;
+            var target = model.SchoolEditDiscardConfirmationOpen ? SchoolEditKeepDraft : SchoolEditDiscardDraft;
+            if (target.IsEffectivelyVisible && target.IsEffectivelyEnabled) target.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
     private static TextPresenter? GetPreedit(TextBox editor) => editor.IsFocused
         ? editor.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault(presenter => presenter.PreeditText is { Length: > 0 })
         : null;

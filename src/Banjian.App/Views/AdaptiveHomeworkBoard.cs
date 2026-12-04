@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Banjian.Views;
 
@@ -33,10 +34,15 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private readonly BoardInk _ink = new() { IsHitTestVisible = false };
     private readonly Canvas _surface = new() { ClipToBounds = true };
+    private readonly TextBlock _overflowHint = new()
+    {
+        Text = "一页放不下", VerticalAlignment = VerticalAlignment.Center, Foreground = Muted,
+        FontFamily = Sans, FontSize = 13, IsVisible = false
+    };
     private readonly TextBlock _pageStatus = new()
     {
-        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Muted,
-        FontFamily = Sans, FontSize = 14, FontWeight = FontWeight.Medium, MinWidth = 96, Margin = new(10, 0),
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Ink,
+        FontFamily = Sans, FontSize = 14, FontWeight = FontWeight.SemiBold, MinWidth = 96, Margin = new(8, 0),
         TextAlignment = TextAlignment.Center
     };
     private readonly Button _previous = PageButton(true, "PreviousBoardPage");
@@ -64,10 +70,21 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         pageControls.Children.Add(_previous);
         pageControls.Children.Add(_pageStatus);
         pageControls.Children.Add(_next);
+        var pagerGroup = new Border
+        {
+            Classes = { "board-pager-group" },
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = pageControls
+        };
+        var pagerRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center,
+            Children = { _overflowHint, pagerGroup }
+        };
         _pager = new Border
         {
-            Height = PageBarHeight, Child = pageControls,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+            Height = PageBarHeight, Child = pagerRow,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false
         };
         AutomationProperties.SetAutomationId(_pager, "HomeworkPager");
@@ -121,10 +138,27 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             SettleBoardMotion();
         if (UseLeafFlow && args.PropertyName == nameof(BoardViewModel.BoardDateText))
             QueueRefresh();
-        if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDistanceActive) or
-            nameof(BoardViewModel.OnePageLayoutReplay) or nameof(BoardViewModel.BoardEmptyText))
+        if (args.PropertyName == nameof(BoardViewModel.Notices) && _model?.ShowSchoolNoticeBoard == true)
         {
-            if ((!UseLeafFlow && args.PropertyName != nameof(BoardViewModel.BoardEmptyText)) || args.PropertyName == nameof(BoardViewModel.BoardDistanceActive))
+            UpdateInlineNotice();
+            return;
+        }
+        if (args.PropertyName == nameof(BoardViewModel.BoardEmptyText))
+        {
+            if (_model is { AllCards.Count: 0 }) QueueRefresh();
+            return;
+        }
+        if (args.PropertyName is nameof(BoardViewModel.HomeworkHistoryAvailabilityVersion) or
+            nameof(BoardViewModel.SchoolEditAvailabilityVersion))
+        {
+            _lastReplayKey = null;
+            QueueRefresh();
+            return;
+        }
+        if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDistanceActive) or
+            nameof(BoardViewModel.OnePageLayoutReplay))
+        {
+            if (!UseLeafFlow || args.PropertyName == nameof(BoardViewModel.BoardDistanceActive))
                 _page = 0;
             QueueRefresh();
         }
@@ -132,6 +166,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private void QueueRefresh()
     {
+        _lastPageTurn = null;
         SettleBoardMotion();
         if (_queued) return;
         _queued = true;
@@ -160,36 +195,48 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         _renderedPage = _page;
         _renderedPrimaryMode = _model.BoardPrimaryTabActive;
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button;
-        var focusedCard = focused is not null && _surface.Children.Contains(focused)
+        var focusedCard = focused is not null && focused.GetVisualAncestors().Contains(_surface)
             ? focused.CommandParameter as BoardCard : null;
         _surface.Children.Clear();
-        _ink.SetZones(pages[_page].Cards);
+        var layout = pages[_page];
+        _ink.SetZones(layout.Notice is { } notice ? [.. layout.Cards, new(notice.Button, notice.Bounds)] : layout.Cards);
         _pager.IsVisible = pages.Count > 1;
         _previous.IsEnabled = _page > 0;
         _next.IsEnabled = _page + 1 < pages.Count;
-        string pageNumber = $"第 {_page + 1} / {pages.Count} 页";
-        _pageStatus.Text = _onePageOutcome == "overflow-pages" ? $"一页放不下 · {pageNumber}" : pageNumber;
-        if (cards.Count == 0)
+        _pageStatus.Text = $"作业 {_page + 1} / {pages.Count}";
+        _overflowHint.IsVisible = _onePageOutcome == "overflow-pages";
+        if (cards.Count == 0 && (layout.Notice is null || !_model.HasBoardForSelectedDate))
         {
-            var empty = Label(_model.BoardEmptyText, 22, Muted, FontWeight.Medium);
-            Canvas.SetLeft(empty, 22);
-            Canvas.SetTop(empty, Math.Max(20, height * .20));
+            double statusTop = layout.Notice?.Bounds.Bottom ?? 0;
+            var empty = new BoardEmptyState(_model.BoardEmptyText, _model.BoardDistanceActive && statusTop == 0)
+                { Width = width, Height = height - statusTop };
+            Canvas.SetTop(empty, statusTop);
             _surface.Children.Add(empty);
-            return;
         }
-        foreach (var item in pages[_page].Cards)
+        foreach (var item in layout.Cards)
         {
             item.Button.Width = item.Bounds.Width;
             item.Button.Height = item.Bounds.Height;
-            Canvas.SetLeft(item.Button, item.Bounds.X);
-            Canvas.SetTop(item.Button, item.Bounds.Y);
-            _surface.Children.Add(item.Button);
+            var cardSurface = AttachCardActions(item.Button);
+            Canvas.SetLeft(cardSurface, item.Bounds.X);
+            Canvas.SetTop(cardSurface, item.Bounds.Y);
+            _surface.Children.Add(cardSurface);
         }
-        if (sameScope && focusedCard is not null)
+        if (layout.Notice is { } inline)
         {
-            string targetId = anchorId ?? focusedCard.SubjectId;
-            var visibleCards = _surface.Children.OfType<Button>();
-            (visibleCards.FirstOrDefault(b => b.CommandParameter is BoardCard card && card.SubjectId == targetId) ??
+            Canvas.SetLeft(inline.Region, inline.Bounds.X);
+            Canvas.SetTop(inline.Region, inline.Bounds.Y);
+            _surface.Children.Add(inline.Region);
+        }
+        RestoreInlineNoticeFocus(focused, layout.Notice);
+        bool pagerLostFocusTarget = !_pager.IsVisible &&
+            (ReferenceEquals(focused, _previous) || ReferenceEquals(focused, _next));
+        if ((sameScope && focusedCard is not null) || pagerLostFocusTarget)
+        {
+            string? targetId = anchorId ?? focusedCard?.SubjectId;
+            var visibleCards = _surface.GetVisualDescendants().OfType<Button>().Where(b => b.CommandParameter is BoardCard).ToArray();
+            (visibleCards.FirstOrDefault(b => b.Command == focused?.Command && b.CommandParameter is BoardCard card && card.SubjectId == targetId) ??
+                visibleCards.FirstOrDefault(b => b.CommandParameter is BoardCard card && card.SubjectId == targetId) ??
                 visibleCards.FirstOrDefault())?.Focus();
         }
         else if (ReferenceEquals(focused, _next) && !_next.IsEnabled) _previous.Focus();
@@ -338,32 +385,49 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     }
 
     private Measured MeasureCard(BoardCard card, Density density, bool preview, double width, bool featureRail = false,
-        double readingWidth = double.PositiveInfinity, int previewLines = 2)
+        double readingWidth = double.PositiveInfinity, int previewLines = 2, FittedPreview? fittedPreview = null)
     {
         var key = new MeasureKey(card, density, preview, width, featureRail, readingWidth, previewLines);
-        if (_leafMeasures?.TryGetValue(key, out var cached) == true) return cached;
+        if (fittedPreview is null && _leafMeasures?.TryGetValue(key, out var cached) == true) return cached;
         double inset = featureRail ? 0 : density.Inset * 2;
         double contentWidth = Math.Max(20, width - inset - 4);
         var button = MakeCard(card, density, preview, linkOnly: preview && previewLines == 0,
-            featureRail: featureRail, readingWidth: readingWidth, previewLines: previewLines, availableWidth: contentWidth);
+            featureRail: featureRail, readingWidth: readingWidth, previewLines: previewLines, availableWidth: contentWidth,
+            fittedPreview: fittedPreview);
         var content = (Control)button.Content!;
         content.Measure(new Size(contentWidth, double.PositiveInfinity));
         var result = new Measured(button, Math.Ceiling(content.DesiredSize.Height + (featureRail ? 0 : density.Vertical * 2) + 4));
-        _leafMeasures?.Add(key, result);
+        if (fittedPreview is null) _leafMeasures?.Add(key, result);
         return result;
     }
 
     private Button MakeCard(BoardCard card, Density density, bool preview, bool linkOnly = false, bool featureRail = false,
-        double readingWidth = double.PositiveInfinity, int previewLines = 2, double availableWidth = double.PositiveInfinity)
+        double readingWidth = double.PositiveInfinity, int previewLines = 2, double availableWidth = double.PositiveInfinity,
+        FittedPreview? fittedPreview = null)
     {
         var content = new StackPanel { Spacing = density.Gap, VerticalAlignment = VerticalAlignment.Top };
         if (double.IsFinite(readingWidth))
         {
             content.MaxWidth = readingWidth;
             content.HorizontalAlignment = HorizontalAlignment.Left;
+            if (density.FillReadingColumn)
+            {
+                double columnWidth = featureRail ? availableWidth - 50 - density.Inset * 2 : availableWidth;
+                content.MinWidth = Math.Clamp(columnWidth, 0, readingWidth);
+            }
         }
         double effectiveWidth = double.IsFinite(readingWidth) ? Math.Min(availableWidth, readingWidth) : availableWidth;
-        bool narrowHeader = !featureRail && effectiveWidth < 260;
+        if (featureRail) effectiveWidth -= 50 + density.Inset * 2;
+        var tools = new CardActions(!linkOnly && _model!.CanEditBoardCard(card), _model!.CanOpenHomeworkHistory(card),
+            density.Inset);
+        bool separateActions = tools.Width > 0 && effectiveWidth < tools.Width + 78;
+        double inlineActionsWidth = separateActions ? 0 : tools.Width;
+        // The quiet glyph occupies the middle of its touch target. Reserve its visible ink
+        // above the first body line, or the whole target when the controls need their own row.
+        double inlineActionsHeight = Math.Max(0, 34 - density.Vertical - density.Gap);
+        bool narrowHeader = (!featureRail && effectiveWidth < 260) || effectiveWidth - inlineActionsWidth < 174;
+
+        if (separateActions) content.Children.Add(new Border { Height = CardActionSize - density.Vertical });
 
         var heading = Label(card.Subject, density.Body * 1.18, HeadingInk, FontWeight.Black);
         heading.TextWrapping = TextWrapping.NoWrap;
@@ -399,7 +463,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             if (narrowHeader)
             {
                 var stackedHeader = new StackPanel { Spacing = 4 };
-                stackedHeader.Children.Add(head);
+                if (!featureRail) stackedHeader.Children.Add(ReserveCardActions(head, inlineActionsWidth, inlineActionsHeight));
+                // A left-aligned deadline may share the row with the right-aligned tools.
+                else if (inlineActionsWidth > 0) stackedHeader.MinHeight = inlineActionsHeight;
                 stackedHeader.Children.Add(deadline);
                 content.Children.Add(stackedHeader);
             }
@@ -409,24 +475,29 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 if (!featureRail) header.Children.Add(head);
                 SetColumn(deadline, 1);
                 header.Children.Add(deadline);
-                content.Children.Add(header);
+                content.Children.Add(ReserveCardActions(header, inlineActionsWidth, inlineActionsHeight));
             }
             if (featureRail) content.Children.Add(new Border { Height = 1, Background = Rule });
         }
-        else if (!featureRail) content.Children.Add(head);
+        else if (!featureRail || inlineActionsWidth > 0)
+            content.Children.Add(ReserveCardActions(featureRail ? null : head, inlineActionsWidth, inlineActionsHeight));
+
+        if (fittedPreview?.Carry == PreviewCarry.Items)
+            AddField(content, card.BringLabel, card.Bring, density, Brush.Parse("#A7B9AD"), highlighted: true, maxLines: 1);
 
         if (!linkOnly)
         {
-            if (!string.IsNullOrWhiteSpace(card.Title))
+            if (fittedPreview?.ShowTitle != false && !string.IsNullOrWhiteSpace(card.Title))
                 content.Children.Add(Label(preview ? FirstTextElements(card.Title, 110) : card.Title, density.Body - 2, Muted,
-                    FontWeight.Medium, preview ? previewLines : 0));
-            if (!string.IsNullOrWhiteSpace(card.Body))
+                    FontWeight.Medium, fittedPreview is not null ? 1 : preview ? previewLines : 0));
+            string body = fittedPreview?.Body ?? card.Body;
+            if (!string.IsNullOrWhiteSpace(body))
             {
                 double bodySize = density.Body * (featureRail ? 1.06 : 1);
-                string[] paragraphs = preview ? [FirstTextElements(card.Body, 180)] : card.Body.Split("\n\n");
+                string[] paragraphs = preview && fittedPreview is null ? [FirstTextElements(body, 180)] : body.Split("\n\n");
                 foreach (string paragraph in paragraphs)
                 {
-                    var text = Label(paragraph, bodySize, Ink, FontWeight.Normal, preview ? previewLines : 0);
+                    var text = Label(paragraph, bodySize, Ink, FontWeight.Normal, preview && fittedPreview is null ? previewLines : 0);
                     text.Classes.Add("homework-paragraph");
                     content.Children.Add(text);
                 }
@@ -438,7 +509,10 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 AddField(content, "提交", card.Submission, density, Gold);
             }
         }
-        if (preview || linkOnly)
+        if (fittedPreview is not null)
+            content.Children.Add(Label(fittedPreview.Carry == PreviewCarry.InReader ? "阅读全文 · 需带 →" : "阅读全文 →",
+                13, Muted, FontWeight.Medium));
+        else if (preview || linkOnly)
             content.Children.Add(Label(linkOnly && density.MetadataFloor > 0 ? "阅读全文 →" : "预览 · 阅读全文 →",
                 14, Gold, FontWeight.Medium));
         Control frame = content;
@@ -463,20 +537,24 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             }
             layout.Children.Add(new Border { Background = Rail, Padding = new Thickness(0, 4), Child = tag });
             content.Margin = new(density.Inset, density.Vertical, density.Inset, density.Vertical);
-            content.VerticalAlignment = VerticalAlignment.Center;
+            if (!UseLeafFlow) content.VerticalAlignment = VerticalAlignment.Center;
             SetColumn(content, 1);
             layout.Children.Add(content);
             frame = layout;
         }
-        var button = new Button
+        bool opensEditor = !preview && !linkOnly && _model!.CanEditBoardCard(card);
+        var button = new HomeworkCardButton(tools)
         {
             Content = frame, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = featureRail ? VerticalAlignment.Stretch : VerticalAlignment.Top,
             Padding = featureRail ? default : new(density.Inset, density.Vertical),
-            Command = _model!.OpenDetailCommand, CommandParameter = card, Cursor = new(StandardCursorType.Hand),
+            Command = opensEditor ? _model!.OpenCardCommand : _model!.OpenDetailCommand,
+            CommandParameter = card, Cursor = new(StandardCursorType.Hand),
             Template = InkTarget, Background = Brushes.Transparent, BorderThickness = new(0)
         };
-        AutomationProperties.SetName(button, preview ? $"{card.Subject}，预览，阅读全文" : $"{card.Subject}，打开全文");
+        AutomationProperties.SetName(button, opensEditor
+            ? $"修改作业，{card.Subject}{(string.IsNullOrWhiteSpace(card.Group) ? "" : $"，{card.Group}")}"
+            : preview ? $"{card.Subject}，预览，阅读全文" : $"{card.Subject}，打开全文");
         return button;
     }
 
@@ -496,10 +574,12 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         return text;
     }
 
-    private static void AddField(Panel content, string label, string value, Density density, IBrush accent, bool highlighted = false)
+    private static void AddField(Panel content, string label, string value, Density density, IBrush accent, bool highlighted = false,
+        int maxLines = 0)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        var text = Label("", density.Body * .72, Ink, FontWeight.Normal);
+        var text = Label("", density.Body * .72, Ink, FontWeight.Normal, maxLines);
+        if (maxLines > 0) text.Classes.Add("preview-carry");
         text.Inlines!.Add(new Avalonia.Controls.Documents.Run { Text = label + "  ", Foreground = accent, FontWeight = FontWeight.Medium });
         text.Inlines.Add(new Avalonia.Controls.Documents.Run { Text = value });
         content.Children.Add(new Border
@@ -514,11 +594,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private static Button PageButton(bool previous, string id)
     {
         string name = previous ? "上一页" : "下一页";
-        var chevron = new Avalonia.Controls.Shapes.Path
+        var chevron = new ClassroomIcon
         {
-            Data = Geometry.Parse(previous ? "M15,18 L9,12 L15,6" : "M9,18 L15,12 L9,6"),
-            StrokeThickness = 1.8, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
-            Width = 16, Height = 16, Stretch = Stretch.Uniform
+            Data = previous ? ClassroomIcon.Previous : ClassroomIcon.Next
         };
         var button = new Button
         {
@@ -526,7 +604,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             Width = 44, Height = 44, Padding = new(0), VerticalAlignment = VerticalAlignment.Center,
             Classes = { "classroom-action", "board-pager-button" }
         };
-        chevron.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, button.GetObservable(Button.ForegroundProperty));
+        chevron.Bind(ClassroomIcon.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, name);
         AutomationProperties.SetAutomationId(button, id);
@@ -576,8 +654,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         }
     }
 
-    private readonly record struct Density(double Body, double Inset, double Vertical, double Gap, double MetadataFloor = 0);
+    private readonly record struct Density(double Body, double Inset, double Vertical, double Gap, double MetadataFloor = 0,
+        bool FillReadingColumn = false);
     private readonly record struct Measured(Button Button, double Height);
     private readonly record struct Placement(Button Button, Rect Bounds);
-    private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current");
+    private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current", InlineNoticePlacement? Notice = null);
 }

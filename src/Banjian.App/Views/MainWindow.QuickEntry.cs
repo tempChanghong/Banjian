@@ -12,6 +12,7 @@ internal sealed partial class MainWindow
 {
     private const uint GetClientAreaAnimation = 0x1042;
     private readonly PanelMotion _quickEntryMotion;
+    private OverlayOpener? _entryCardOpener;
     private int _entryFocusVersion;
     private bool _entryMotionWaitingForLayout;
 
@@ -20,6 +21,11 @@ internal sealed partial class MainWindow
 
     private void OnEntryChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(BoardViewModel.SchoolEditDiscardConfirmationOpen))
+        {
+            LiveComposer.FocusSchoolEditDiscardAction();
+            return;
+        }
         if (args.PropertyName != nameof(BoardViewModel.EntryOpen)) return;
         int version = ++_entryFocusVersion;
         bool open = Model.ShowLiveComposer;
@@ -37,6 +43,8 @@ internal sealed partial class MainWindow
         }
         else
         {
+            var opener = _entryCardOpener;
+            _entryCardOpener = null;
             _quickEntryMotion.UsePanel(QuickEntryExit);
             QuickEntryScrim.IsHitTestVisible = false;
             LiveComposer.Close();
@@ -44,12 +52,22 @@ internal sealed partial class MainWindow
             LiveComposer.IsVisible = false;
             Dispatcher.UIThread.Post(() =>
             {
-                if (version != _entryFocusVersion || !IsVisible || Model.EntryOpen || Model.NoticeCenterOpen || Model.HasDetail)
+                if (version != _entryFocusVersion || !IsVisible || Model.EntryOpen || Model.NoticeCenterOpen || Model.HasDetail || Model.HistoryOpen)
                     return;
-                BoardSurface.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
-                    button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
-                    AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
-            }, DispatcherPriority.Loaded);
+                var buttons = BoardSurface.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
+                if (Model.SchoolEditFocusPublicationId is { } publicationId)
+                {
+                    string? fromId = opener is { } source ? AutomationProperties.GetAutomationId(source.Button) : null;
+                    var result = buttons.Where(button => button.CommandParameter is BoardCard item && item.SubjectId == publicationId);
+                    if ((result.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == fromId) ??
+                        result.FirstOrDefault(button => !button.Classes.Contains("homework-card-action")))?.Focus() == true) return;
+                }
+                if (opener is { } card && buttons.FirstOrDefault(button => button.Command == card.Command &&
+                    AutomationProperties.GetAutomationId(button) == AutomationProperties.GetAutomationId(card.Button) &&
+                    SameBoardItem(button.CommandParameter, card.Item))?.Focus() == true) return;
+                buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
+            }, DispatcherPriority.ContextIdle);
         }
 
         if (!AnimationPreference())

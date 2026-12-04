@@ -15,14 +15,15 @@ internal sealed partial class MainWindow
     private int _readingMotionVersion;
     private bool _readingMotionWaitingForLayout;
     private BoardReadingScope _readingExitScope;
-    private bool _readingExitIsNotice;
+    private BoardOverlay _readingExitKind;
 
     internal bool IsReadingOverlayAnimating => _readingMotionWaitingForLayout || _readingMotion.IsRunning;
 
     private Control? ReadingPanel(BoardOverlay overlay) => overlay switch
     {
         BoardOverlay.Detail => DetailOverlay,
-        BoardOverlay.Notices or BoardOverlay.Connection => NoticePanel.MotionPanel,
+        BoardOverlay.History => HistoryPanel,
+        BoardOverlay.Notices or BoardOverlay.Connection or BoardOverlay.DisconnectConfirmation => NoticePanel.MotionPanel,
         _ => null
     };
 
@@ -35,13 +36,14 @@ internal sealed partial class MainWindow
         _readingMotionWaitingForLayout = false;
         bool open = panel is not null;
         bool detail = next == BoardOverlay.Detail;
-        bool notice = open && !detail;
-        bool reversing = open && ReadingExit.Source is not null && _readingExitIsNotice == notice;
+        bool history = next == BoardOverlay.History;
+        bool notice = open && !detail && !history;
+        bool reversing = open && ReadingExit.Source is not null && _readingExitKind == next;
         if (panel is not null)
         {
             if (!reversing) _readingMotion.Snap(false);
             PanelMotion.ClearFrame(ReadingExit);
-            ReadingScrim.Background = detail ? DetailDim : NoticeDim;
+            ReadingScrim.Background = notice ? NoticeDim : DetailDim;
             ReadingScrim.IsVisible = true;
             _readingMotion.UsePanel(panel);
         }
@@ -53,6 +55,8 @@ internal sealed partial class MainWindow
         ReadingScrim.IsHitTestVisible = open;
         DetailOverlay.IsEnabled = detail;
         DetailOverlay.IsVisible = detail;
+        HistoryPanel.IsEnabled = history;
+        HistoryPanel.IsVisible = history;
         NoticePanel.IsEnabled = notice;
         NoticePanel.IsVisible = notice;
 
@@ -98,18 +102,22 @@ internal sealed partial class MainWindow
     private void CaptureReadingExit()
     {
         if (!AnimationPreference() || _inputPane?.State == InputPaneState.Open ||
-            _boardOverlay is not (BoardOverlay.Detail or BoardOverlay.Notices) ||
+            _boardOverlay is not (BoardOverlay.Detail or BoardOverlay.History or BoardOverlay.Notices) ||
             ReadingPanel(_boardOverlay) is not { IsEffectivelyVisible: true } panel ||
             panel.GetVisualParent() is not { } parent ||
             parent.TranslatePoint(panel.Bounds.Position, OverlayHost) is not { } position)
             return;
 
-        bool detail = _boardOverlay == BoardOverlay.Detail;
-        var source = detail ? DetailFrame : NoticePanel.Frame;
+        var source = _boardOverlay switch
+        {
+            BoardOverlay.Detail => (Control)DetailFrame,
+            BoardOverlay.History => HistoryPanel,
+            _ => NoticePanel.Frame
+        };
         if (PanelMotion.CaptureFrame(source) is not { } frame) return;
 
         _readingExitScope = Model.ReadingScope;
-        _readingExitIsNotice = !detail;
+        _readingExitKind = _boardOverlay;
         ReadingExit.Margin = new Thickness(position.X, position.Y, 0, 0);
         ReadingExit.Width = source.Bounds.Width;
         ReadingExit.Height = source.Bounds.Height;
@@ -121,7 +129,7 @@ internal sealed partial class MainWindow
     {
         if (ReadingExit.Source is null) return;
         if (Model.EntryOpen || _readingExitScope != Model.ReadingScope ||
-            (_readingExitIsNotice && property is nameof(BoardViewModel.Notices) or nameof(BoardViewModel.SelectedNotice)))
+            (_readingExitKind == BoardOverlay.Notices && property is nameof(BoardViewModel.Notices) or nameof(BoardViewModel.SelectedNotice)))
             SettleReadingMotion(_boardOverlay != BoardOverlay.None);
     }
 }

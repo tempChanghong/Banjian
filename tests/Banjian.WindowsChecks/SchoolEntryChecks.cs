@@ -635,12 +635,10 @@ internal static partial class DesktopChecks
 
         async Task AssertDisconnectReturnsLocalDraft(MainWindow window, BoardViewModel model, string localDraft)
         {
-            await Invoke(Named<Button>(window, "DockNotices"));
-            var disconnect = window.GetVisualDescendants().OfType<Button>().Single(button =>
-                button.IsEffectivelyVisible && ReferenceEquals(button.Command, model.DisconnectNoticesCommand));
-            await Invoke(disconnect);
-            await WaitForNotice(() => !model.ShowSchoolNoticeBoard && model.AllCards.Count == 6);
-            await Invoke(Named<Button>(window, "CloseNotices"));
+            await OpenSchoolSettingsFromTools(window);
+            await Invoke(Named<Button>(window, "RequestNoticeDisconnect"));
+            await Invoke(Named<Button>(window, "ConfirmNoticeDisconnect"));
+            await WaitForNotice(() => !model.ShowSchoolNoticeBoard && !model.NoticeCenterOpen && model.AllCards.Count == 6);
             await Invoke(Named<Button>(window, "OpenEntry"));
             await Invoke(SubjectButton(window, "数学"));
             Require(model.ShowLiveComposer && model.EditorText == localDraft && !model.HasLiveRecovery && !model.CanPublishLive,
@@ -650,8 +648,15 @@ internal static partial class DesktopChecks
 
         async Task ConnectSchool(MainWindow current, string code)
         {
-            await Invoke(Named<Button>(current, "DockNotices"));
-            await Invoke(Named<Button>(current, "OpenNoticeConnection"));
+            if (current.DataContext is BoardViewModel { NoticeConnectionActive: true })
+            {
+                await OpenSchoolSettingsFromTools(current);
+            }
+            else
+            {
+                await Invoke(Named<Button>(current, "DockNotices"));
+                await Invoke(Named<Button>(current, "OpenNoticeConnection"));
+            }
             Named<TextBox>(current, "NoticeServer").Text = fixture.Origin;
             Named<TextBox>(current, "NoticeSchoolCode").Text = fixture.SchoolCode;
             Named<TextBox>(current, "NoticeLoginCode").Text = code;

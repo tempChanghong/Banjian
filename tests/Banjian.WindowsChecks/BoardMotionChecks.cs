@@ -73,7 +73,13 @@ internal static partial class DesktopChecks
                     var onePage = Named<Button>(window, "BoardModeOnePage");
                     var distance = Named<Button>(window, "BoardModeDistance");
                     var nextDate = Named<Button>(window, "BoardNextDate");
+                    var dock = Named<Control>(window, "BoardDock");
+                    await WaitForLayout();
+                    Rect firstDock = BoundsInWindow(dock);
+                    Rect firstDateButton = BoundsInWindow(nextDate);
+                    Rect initialViewport = BoundsInWindow(viewport);
                     string originalDate = model.BoardDateText;
+                    string firstPage = status.Text ?? "";
                     string originalTitle = model.AllCards[0].Title;
                     string first = VisibleCard().SubjectId;
                     Require(Settled() && !model.BoardDistanceActive && next.IsEnabled && !previous.IsEnabled &&
@@ -109,13 +115,57 @@ internal static partial class DesktopChecks
                         previous.Focus(NavigationMethod.Tab);
                         Mark("quick-reversal-prev-trigger");
                         await TriggerBoardButton(previous);
-                        await WaitForFrame(() => board.IsBoardAnimating && X() < -.1);
+                        Require(Settled() && status.Text == firstPage && VisibleCard().SubjectId == first &&
+                                !previous.IsEnabled && (CloakWindows || next.IsFocused),
+                            $"{size}: rapid reversal immediately lands on page one and returns focus to the enabled arrow", checks);
                     });
-                    Require(reversed.Any(ForwardInFlight) &&
-                            reversed.Any(frame => frame.X < -.1) && VisibleCard().SubjectId == first &&
-                            !previous.IsEnabled && (CloakWindows || next.IsFocused),
-                        $"{size}: rapid reversal keeps the newest page and transfers focus to the enabled arrow", checks);
+                    Require(reversed.Any(ForwardInFlight) && reversed.Where(frame => frame.Page == firstPage).All(IsStatic),
+                        $"{size}: no later callback replays the cancelled direction", checks);
 
+                    await Task.Delay(250, stop.Token);
+                    var repeated = await Record("quick-repeat", async () =>
+                    {
+                        Mark("quick-repeat-first-trigger");
+                        await TriggerBoardButton(next);
+                        string secondPage = status.Text ?? "";
+                        await WaitForForwardFrame("quick-repeat");
+                        Mark("quick-repeat-second-trigger");
+                        await TriggerBoardButton(next);
+                        string thirdPage = status.Text ?? "";
+                        Require(Settled() && PageNumber() == 3,
+                            $"{size}: a second same-direction tap commits page three with no animation", checks);
+                        Mark("quick-repeat-third-trigger");
+                        await TriggerBoardButton(next);
+                        Require(Settled() && PageNumber() == 4 &&
+                                VisibleCard().SubjectId != first && model.BoardDateText == originalDate,
+                            $"{size}: a third tap within the burst commits page four without replaying motion", checks);
+                        Require(secondPage != thirdPage && secondPage != status.Text,
+                            $"{size}: the same-day pager exposes each committed page", checks);
+                    });
+                    Require(repeated.Any(ForwardInFlight) &&
+                            repeated.Where(frame => frame.Page == status.Text).All(IsStatic),
+                        $"{size}: the last page of the burst has no stale displacement", checks);
+                    window.AnimationPreference = () => false;
+                    for (int remaining = PageNumber() - 1; remaining > 0; remaining--)
+                        await TriggerBoardButton(previous);
+                    Require(status.Text == firstPage && VisibleCard().SubjectId == first,
+                        $"{size}: the following tests start from the original page", checks);
+                    window.AnimationPreference = () => true;
+
+                    Rect pagerBounds = BoundsInWindow(pager);
+                    Require(Math.Abs(pagerBounds.Right - initialViewport.Right) <= 1 &&
+                            pagerBounds.Top >= initialViewport.Bottom - 1 &&
+                            pagerBounds.Bottom <= firstDock.Top + 1 &&
+                            pagerBounds.Left > initialViewport.Left + initialViewport.Width / 2 &&
+                            next.Bounds.Width >= 44 && next.Bounds.Height >= 44 &&
+                            previous.Bounds.Width >= 44 && previous.Bounds.Height >= 44 &&
+                            status.Text == $"作业 1 / {PageCount()}",
+                        $"{size}: homework pagination is distinct at the bottom right with full touch targets", checks);
+                    Require(BoundsInWindow(dock) == firstDock && BoundsInWindow(nextDate) == firstDateButton,
+                        $"{size}: paging keeps the date dock and its buttons fixed", checks);
+                    await Snapshot(window, output, $"{size}-homework-pager.png");
+
+                    await Task.Delay(250, stop.Token);
                     var switchedDate = await Record("date-change", async () =>
                     {
                         Mark("date-change-next-trigger");
@@ -166,6 +216,42 @@ internal static partial class DesktopChecks
                     Require(reduced.All(IsStatic) && model.BoardDistanceActive && VisibleCard().SubjectId == model.AllCards[0].SubjectId,
                         $"{size}: reduced motion switches layouts directly", checks);
 
+                    await TriggerBoardButton(onePage);
+                    await WaitForLayout();
+                    Require(!model.BoardDistanceActive && !previous.IsEnabled && PageNumber() == 1 && next.IsEnabled,
+                        $"{size}: returning to one-page mode arranges the pagination before measuring it", checks);
+                    int lastPage = PageCount();
+                    for (int page = 1; page < lastPage - 1; page++)
+                        await TriggerBoardButton(next);
+                    next.Focus(NavigationMethod.Tab);
+                    await TriggerBoardButton(next);
+                    Require(PageNumber() == lastPage && !next.IsEnabled && previous.IsEnabled &&
+                            (CloakWindows || previous.IsFocused) && Settled(),
+                        $"{size}: the last page disables its forward button and moves focus back", checks);
+                    await Snapshot(window, output, $"{size}-homework-last-page.png");
+
+                    if (width == 840)
+                    {
+                        for (int remaining = PageNumber() - 1; remaining > 0; remaining--)
+                            await TriggerBoardButton(previous);
+                        await WaitForLayout();
+                    }
+                    var focusedArrow = width == 840 ? next : previous;
+                    Require(focusedArrow.Focus(NavigationMethod.Tab) && focusedArrow.IsFocused,
+                        $"{size}: a paging arrow holds keyboard focus before the school feed shrinks", checks);
+                    double multiPageHeight = BoundsInWindow(viewport).Height;
+                    double pageBarHeight = BoundsInWindow(pager).Height;
+                    feed.Remove(model.AllCards.Skip(1).Select(card => card.SubjectId).ToArray());
+                    await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+                    model.RefreshNoticesCommand.Execute(null);
+                    await WaitForNotice(() => model.AllCards.Count == 1 && !pager.IsVisible);
+                    await WaitForLayout();
+                    Require(Math.Abs(BoundsInWindow(viewport).Height - multiPageHeight - pageBarHeight) <= 1 && Settled(),
+                        $"{size}: a single page gives the entire pagination row back to the board", checks);
+                    Require(CardButtons(window).Single().IsFocused,
+                        $"{size}: the disappearing pager transfers keyboard focus to the surviving homework card", checks);
+                    await Snapshot(window, output, $"{size}-homework-single-page.png");
+
                     if (desktopCapture)
                     {
                         File.WriteAllText(Path.Combine(output, $"capture-done-{size}.ok"), "");
@@ -178,6 +264,16 @@ internal static partial class DesktopChecks
                     bool CardsContainNewFirst() => CardButtons(window).FirstOrDefault()?.CommandParameter is BoardCard card && card.SubjectId != first;
                     double X() => plane.RenderTransform?.Value.M31 ?? 0;
                     double Y() => plane.RenderTransform?.Value.M32 ?? 0;
+                    Rect BoundsInWindow(Control control) =>
+                        new(control.TranslatePoint(default, window) ?? throw new InvalidOperationException("Control has no window coordinates."),
+                            control.Bounds.Size);
+                    int PageNumber() => PageValue(1);
+                    int PageCount() => PageValue(2);
+                    int PageValue(int group)
+                    {
+                        var match = System.Text.RegularExpressions.Regex.Match(status.Text ?? "", @"([0-9]+)\s*/\s*([0-9]+)");
+                        return int.Parse(match.Groups[group].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    }
                     Task WaitForForwardFrame(string action) => WaitForFrame(() => board.IsBoardAnimating &&
                         traces[$"{size}/{action}"].Any(ForwardInFlight));
                     bool Settled() => !board.IsBoardAnimating && Math.Abs(X()) < .1 && Math.Abs(Y()) < .1 && Math.Abs(plane.Opacity - 1) < .001;
@@ -275,7 +371,7 @@ internal static partial class DesktopChecks
         static bool IsStatic(BoardMotionFrame frame) => !frame.Animating && Math.Abs(frame.X) < .1 &&
             Math.Abs(frame.Y) < .1 && Math.Abs(frame.Opacity - 1) < .001;
 
-        static bool ForwardInFlight(BoardMotionFrame frame) => frame.Animating && frame.X is > .1 and < 19.75;
+        static bool ForwardInFlight(BoardMotionFrame frame) => frame.Animating && frame.X > .1;
 
         static bool ModeEntrance(IEnumerable<BoardMotionFrame> frames) =>
             frames.Any(frame => frame.Animating && (Math.Abs(frame.Y) > .1 || frame.Opacity < .999)) &&

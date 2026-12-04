@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -10,6 +11,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private enum BoardNavigation { None, Previous, Next, Mode }
 
     private const double IncomingOpacity = .84;
+    private const int PageMotionMilliseconds = 170;
     private readonly Grid _motionPlane = new();
     private readonly TranslateTransform _motionOffset = new();
     private readonly MotionProgress _boardMotion;
@@ -19,6 +21,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private bool _motionWaitingForLayout;
     private int _motionVersion;
     private int _renderedPage;
+    private long? _lastPageTurn;
     private bool _renderedPrimaryMode;
 
     internal bool IsBoardAnimating => _motionWaitingForLayout || _boardMotion.IsRunning;
@@ -34,8 +37,14 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private void MovePage(int delta)
     {
+        long now = Stopwatch.GetTimestamp();
+        // Keep a fast sequence still even after the second turn has canceled its predecessor.
+        bool rapid = IsBoardAnimating || (_lastPageTurn is { } previous &&
+            Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds < PageMotionMilliseconds);
+        _lastPageTurn = now;
         _page += delta;
-        Refresh(delta > 0 ? BoardNavigation.Next : BoardNavigation.Previous);
+        var navigation = delta > 0 ? BoardNavigation.Next : BoardNavigation.Previous;
+        Refresh(rapid ? BoardNavigation.None : navigation);
     }
 
     private void StartBoardMotion(BoardNavigation navigation)
@@ -61,7 +70,7 @@ internal sealed partial class AdaptiveHomeworkBoard
                 return;
             }
             _motionWaitingForLayout = false;
-            _ = _boardMotion.MoveAsync(1, navigation == BoardNavigation.Mode ? 190 : 170);
+            _ = _boardMotion.MoveAsync(1, navigation == BoardNavigation.Mode ? 190 : PageMotionMilliseconds);
         }, DispatcherPriority.Loaded);
     }
 

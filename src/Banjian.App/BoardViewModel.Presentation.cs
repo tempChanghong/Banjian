@@ -23,7 +23,10 @@ internal sealed partial class BoardViewModel
     private DateOnly SchoolToday => DateOnly.FromDateTime(_schoolClock.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).DateTime);
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
     public bool ShowBoardDateNavigation => !_schoolNotices || _noticeScreen is not null;
-    public string BoardEmptyText => _schoolNotices && _noticeSnapshot?.Date != _boardDate
+    public bool CanOpenBoardSchoolConnection => !_entryPreview;
+    internal bool UsesClassroomLayout => _entryPreview || _schoolNotices;
+    internal bool HasBoardForSelectedDate => !_schoolNotices || _noticeSnapshot?.Date == _boardDate;
+    public string BoardEmptyText => !HasBoardForSelectedDate
         ? (_noticeScreen is null ? "连接学校后查看作业" : "尚未取得这一天的作业")
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
     internal BoardReadingScope ReadingScope => new(_boardDate, _schoolNotices, _noticeScreen?.Origin,
@@ -60,8 +63,8 @@ internal sealed partial class BoardViewModel
         OpenBoardSchoolConnectionCommand = Command(_ =>
         {
             OpenNoticesCommand.Execute(null);
-            OpenNoticeConnectionCommand.Execute(null);
-        });
+            SetNoticeConnection(true, fromBoard: true);
+        }, _ => CanOpenBoardSchoolConnection);
     }
 
     private void SelectBoardDate(DateOnly date, bool followToday)
@@ -102,7 +105,7 @@ internal sealed partial class BoardViewModel
         {
             CancelNoticeRequest();
             if (!_noticeRateLimited) _noticeNextRead = DateTimeOffset.UtcNow;
-            SetNoticeStatus("正在读取所选日期的作业");
+            SetNoticeStatus("正在读取所选日期的作业", "读取中…");
             if (CanRefreshNotices()) _ = ReadNoticesAsync();
         }
         RaiseCommandStates();

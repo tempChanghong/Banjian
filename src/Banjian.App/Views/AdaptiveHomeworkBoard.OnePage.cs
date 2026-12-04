@@ -1,3 +1,8 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+
 namespace Banjian.Views;
 
 internal sealed partial class AdaptiveHomeworkBoard
@@ -10,17 +15,41 @@ internal sealed partial class AdaptiveHomeworkBoard
         new(18, 9, 6, 3, 12), new(18, 8, 4, 2, 12)
     ];
 
-    private Layout? FindOnePage(IReadOnlyList<BoardCard> cards, double width, double height, double reserve)
+    private Layout? FindOnePage(IReadOnlyList<BoardCard> cards, double width, double height, double reserve, bool sharesWithNotice = false)
     {
         // A readable subject heading needs at least 18 DIP, even before its margin or deadline.
         if (height < 64 || width < 120 || cards.Count > 3 * Math.Floor(height / 18)) return null;
+        bool distance = _model!.BoardDistanceActive;
         int longest = LongestIndex(cards);
-        var templates = LeafTemplates.Get(cards.Count, width, longest).ToArray();
-        var densities = _model!.BoardDistanceActive
+        string? previous = _lastReplayKey is { OnePage: true } key && key.Distance == distance &&
+            _lastReplayPages is { Count: 1 } previousPages ? previousPages[0].Template : null;
+        var templates = LeafTemplates.Get(cards.Count, width, longest)
+            .Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previous))
+            .DistinctBy(t => t.Id)
+            .OrderBy(t => t.Id != previous)
+            .ToArray();
+        var densities = distance
             ? LeafDistance.Select(d => d with { MetadataFloor = 12 }).ToArray() : OnePageDensities;
         bool canMeasureReference = cards.Count == 6 && cards.All(c => c.Body.Length <= 4096) && width >= 940;
 
-        foreach (var density in densities)
+        if (!distance && cards.Count <= 2 && width >= 680 && !cards.Any(IsOverMeasureBudget))
+        {
+            var sparseDensity = cards.Count == 1
+                ? new Density(28, 26, 14, 8, 14, FillReadingColumn: true)
+                : new Density(25, 22, 12, 7, 13);
+            double textHeight = sharesWithNotice ? double.PositiveInfinity : Math.Min(height * .42, cards.Count == 1 ? 172 : 150);
+            foreach (var size in GrowType([sparseDensity], width, height, cards.Count))
+            {
+                var sparse = TryOnePageRows(cards, templates[0], size, width, height, reserve,
+                    OnePageDetail.Full, 690, textHeight);
+                if (sparse is null) continue;
+                _onePageOutcome = "full";
+                return sparse.Layout;
+            }
+        }
+
+        var widerRow = PickWiderRow(cards, templates.Max(t => t.RowSizes.Max()), width, densities[0]);
+        foreach (var density in GrowType(densities, width, height, cards.Count))
         {
             // Preserve the approved six-subject composition if the complete content fits.
             if (canMeasureReference && Place(cards, density, [], width, height - reserve, referenceOnly: true) is { } reference)
@@ -30,41 +59,95 @@ internal sealed partial class AdaptiveHomeworkBoard
                     ? slot with { Bounds = new(slot.Bounds.X, slot.Bounds.Y, slot.Bounds.Width, slot.Bounds.Height + reserve) }
                     : slot).ToArray() };
             }
+            OnePageCandidate? full = null;
             foreach (var template in templates)
             {
-                var full = TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, 810);
+                full = TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, 810);
                 full ??= TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, double.PositiveInfinity);
-                if (full is not null)
+                if (full is not null) break;
+            }
+            if (widerRow is not null)
+            {
+                var wider = TryOnePageRows(cards, widerRow, density, width, height, reserve, OnePageDetail.Full, 810);
+                if (wider is null && full is null && !distance && density == densities[^1])
                 {
-                    _onePageOutcome = "full";
-                    return full.Value.Layout;
+                    // Let a slim margin recover a complete page before falling back to previews.
+                    var compact = density with { Vertical = Math.Max(2, density.Vertical - 2) };
+                    wider = TryOnePageRows(cards, widerRow, compact, width, height, reserve, OnePageDetail.Full, 810);
                 }
+                if (wider is not null && (full is null || PreferWiderRow(full.Layout, wider.Layout, previous)))
+                    full = wider;
+            }
+            if (full is not null)
+            {
+                _onePageOutcome = "full";
+                return full.Layout;
             }
         }
 
         foreach (var detail in new[] { OnePageDetail.TwoLinePreview, OnePageDetail.OneLinePreview, OnePageDetail.SubjectAndDeadline })
         {
-            (Layout Layout, int Cut)? best = null;
+            OnePageCandidate? best = null;
             foreach (var density in densities)
             {
                 foreach (var template in templates)
                 {
                     var option = TryOnePageRows(cards, template, density, width, height, reserve, detail, double.PositiveInfinity);
-                    if (option is not null && (best is null || option.Value.Cut < best.Value.Cut))
+                    if (option is not null && (best is null || option.Cut < best.Cut))
                         best = option;
                 }
             }
             if (best is not null)
             {
                 _onePageOutcome = detail == OnePageDetail.SubjectAndDeadline ? "overview" : "preview";
-                return best.Value.Layout;
+                return FillOnePagePreviews(cards, best, reserve);
             }
         }
         return null;
     }
 
-    private (Layout Layout, int Cut)? TryOnePageRows(IReadOnlyList<BoardCard> cards, LeafTemplate template,
-        Density density, double width, double height, double reserve, OnePageDetail detail, double readingWidth)
+    private LeafTemplate? PickWiderRow(IReadOnlyList<BoardCard> cards, int columns, double width, Density density)
+    {
+        if (cards.Count is < 4 or > 8 || columns < 2 ||
+            FindSingleOutlier(cards, Math.Floor(width / columns), density) is not { } longest ||
+            IsOverMeasureBudget(longest)) return null;
+
+        for (int i = 1; i < cards.Count - 1; i++)
+            if (ReferenceEquals(cards[i], longest)) return LeafTemplates.WidenMiddleRow(cards.Count, columns, i);
+        return null;
+    }
+
+    private static bool PreferWiderRow(Layout standard, Layout wider, string? previous)
+    {
+        int standardTails = CountShortSoftWraps(standard);
+        int widerTails = CountShortSoftWraps(wider);
+        if (previous == wider.Template) return widerTails <= standardTails + 1;
+        return widerTails + (previous == standard.Template ? 1 : 0) < standardTails;
+    }
+
+    private static int CountShortSoftWraps(Layout layout)
+    {
+        int count = 0;
+        foreach (var slot in layout.Cards)
+        {
+            // The wider-row comparison is only used for multi-subject cards, which have no vertical subject rail.
+            if (slot.Button.Content is not StackPanel content) continue;
+            foreach (var paragraph in content.Children.OfType<TextBlock>())
+            {
+                if (!paragraph.Classes.Contains("homework-paragraph") || paragraph.Text is not { } text ||
+                    paragraph.TextLayout.TextLines is not [.., var before, var last]) continue;
+                int start = last.FirstTextSourceIndex;
+                if (start > 0 && start < text.Length && text[start - 1] is not ('\n' or '\r') &&
+                    last.Width < Math.Min(paragraph.FontSize * 3, before.Width / 4))
+                    count++;
+            }
+        }
+        return count;
+    }
+
+    private OnePageCandidate? TryOnePageRows(IReadOnlyList<BoardCard> cards, LeafTemplate template,
+        Density density, double width, double height, double reserve, OnePageDetail detail, double readingWidth,
+        double maximumCardHeight = double.PositiveInfinity)
     {
         var fullRows = new List<Measured?[]>();
         var shorterRows = new List<Measured[]>();
@@ -77,7 +160,8 @@ internal sealed partial class AdaptiveHomeworkBoard
             var row = cards.Skip(offset).Take(columns).ToArray();
             bool rail = cards.Count == 1 && cards[0].IsFeatured && width >= 690;
             double maxWidth = columns == 1 ? readingWidth : double.PositiveInfinity;
-            var complete = row.Select(c => MeasureCompleteSlot(c, density, slotWidth, rail, maxWidth, height - reserve)).ToArray();
+            var complete = row.Select(c => MeasureCompleteSlot(c, density, slotWidth, rail, maxWidth,
+                Math.Min(height - reserve, maximumCardHeight))).ToArray();
             if (detail == OnePageDetail.Full && complete.Any(c => !c.HasValue)) return null;
             var shorter = detail == OnePageDetail.Full ? [] : row.Select(c =>
                 MeasureCard(c, density, true, slotWidth, rail, maxWidth, previewLines)).ToArray();
@@ -101,21 +185,114 @@ internal sealed partial class AdaptiveHomeworkBoard
         }
         var layout = ArrangeLeafRows(chosen, template, cards.Count, width, height, reserve);
         if (layout is null) return null;
-        int cutCount = useShorter.Count(cut => cut);
-        if (cutCount == 0) return (layout, 0);
+        return new(layout, density, useShorter, useShorter.Count(cut => cut));
+    }
 
-        // Fill the space already granted to a preview. Other subjects and dividers stay in place.
-        return (layout with { Cards = layout.Cards.Select((slot, i) =>
+    private Layout FillOnePagePreviews(IReadOnlyList<BoardCard> cards, OnePageCandidate selected, double reserve) =>
+        selected.Layout with { Cards = selected.Layout.Cards.Select((slot, i) =>
         {
-            if (!useShorter[i]) return slot;
-            bool rail = cards.Count == 1 && cards[0].IsFeatured && width >= 690;
-            for (int lines = 3; lines > previewLines; lines--)
+            if (!selected.Shortened[i]) return slot;
+            bool rail = cards.Count == 1 && cards[0].IsFeatured && slot.Bounds.Width >= 690;
+            return FitPreviewInSlot(cards[i], selected.Density, slot, rail, reserve);
+        }).ToArray() };
+
+    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, bool rail, double reserve)
+    {
+        double width = Math.Floor(slot.Bounds.Width);
+        double height = slot.Bounds.Height - reserve;
+        if (MeasureCompleteSlot(card, density, width, rail, double.PositiveInfinity, height) is { } complete)
+            return slot with { Button = complete.Button };
+
+        var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items);
+        Measured Measure(FittedPreview preview) => MeasureCard(card, density, true, width, rail, fittedPreview: preview);
+        Measured minimum = Measure(copy);
+        if (minimum.Height > height && copy.Carry == PreviewCarry.Items)
+        {
+            copy = copy with { Carry = PreviewCarry.InReader };
+            minimum = Measure(copy);
+        }
+        if (minimum.Height > height) return slot;
+
+        if (!string.IsNullOrWhiteSpace(card.Title))
+        {
+            var withTitle = copy with { ShowTitle = true };
+            var measured = Measure(withTitle);
+            if (measured.Height <= height)
             {
-                var longer = MeasureCard(cards[i], density, true, Math.Floor(slot.Bounds.Width), rail, readingWidth, lines);
-                if (longer.Height <= slot.Bounds.Height - reserve) return slot with { Button = longer.Button };
+                copy = withTitle;
+                minimum = measured;
             }
-            return slot;
-        }).ToArray() }, cutCount);
+        }
+
+        double bodySize = density.Body * (rail ? 1.06 : 1);
+        double lineHeight = Math.Ceiling(bodySize * 1.34);
+        double bodyHeight = height - minimum.Height - density.Gap;
+        if (bodyHeight < lineHeight || string.IsNullOrWhiteSpace(card.Body))
+            return slot with { Button = minimum.Button };
+
+        // Spend the assigned height once, after the choice of template and density is final.
+        double bodyWidth = Math.Max(20, width - density.Inset * 2 - (rail ? 54 : 4));
+        string source = FirstTextElements(card.Body, 4096);
+        var ends = MeasurePreviewLineEnds(source, bodySize, bodyWidth, bodyHeight, density.Gap);
+
+        if (ends.Count == 0) return slot with { Button = minimum.Button };
+        int[] elements = StringInfo.ParseCombiningCharacters(source);
+        // Adding the omission mark can wrap the last line. Retry once at the previous measured line.
+        foreach (int end in ends.TakeLast(2).Reverse())
+        {
+            int cutoff = end == source.Length ? end : PreferSentenceEnding(source, end);
+            int index = Array.BinarySearch(elements, cutoff);
+            if (index < 0 && cutoff < source.Length) cutoff = elements[~index - 1];
+            string excerpt = source[..cutoff].TrimEnd();
+            if (excerpt.Length == 0) continue;
+            if ((cutoff < source.Length || source != card.Body) && !excerpt.EndsWith('…')) excerpt += "…";
+            var fitted = Measure(copy with { Body = excerpt });
+            if (fitted.Height <= height) return slot with { Button = fitted.Button };
+        }
+        return slot with { Button = minimum.Button };
+    }
+
+    private static List<int> MeasurePreviewLineEnds(string source, double size, double width, double budget, double gap)
+    {
+        var ends = new List<int>();
+        for (int start = 0; start < source.Length && budget > 0;)
+        {
+            int boundary = source.IndexOf("\n\n", start, StringComparison.Ordinal);
+            int end = boundary < 0 ? source.Length : boundary;
+            var paragraph = Label(source[start..end], size, Ink, FontWeight.Normal);
+            paragraph.Measure(new Size(width, double.PositiveInfinity));
+            foreach (var line in paragraph.TextLayout.TextLines)
+            {
+                budget -= line.Height;
+                if (budget < -.01 || line.HasOverflowed) return ends;
+                int lineEnd = Math.Min(end, start + line.FirstTextSourceIndex + line.Length - line.NewLineLength);
+                if (lineEnd > start) ends.Add(lineEnd);
+            }
+            if (boundary < 0) break;
+            start = boundary + 2;
+            budget -= gap;
+        }
+        return ends;
+    }
+
+    private static int PreferSentenceEnding(string text, int end)
+    {
+        for (int i = end - 1; i >= Math.Max(0, end - 80); i--)
+        {
+            char current = text[i];
+            if (current is '。' or '！' or '？' or '\n' ||
+                ((current is '.' or ';' or '!' or '?') &&
+                 (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1]) || ClosesSentence(text[i + 1]))))
+            {
+                int boundary = i + 1;
+                while (boundary < end && ClosesSentence(text[boundary]))
+                    boundary++;
+                return boundary;
+            }
+        }
+        return end;
+
+        static bool ClosesSentence(char value) => value is '”' or '’' or '」' or '』' or '）' or '】' or '"' or ')';
     }
 
     private Measured? MeasureCompleteSlot(BoardCard card, Density density, double width, bool rail,
@@ -136,4 +313,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private enum OnePageDetail { Full = -1, SubjectAndDeadline = 0, OneLinePreview = 1, TwoLinePreview = 2 }
+    private enum PreviewCarry { None, Items, InReader }
+    private sealed record FittedPreview(string Body, bool ShowTitle, PreviewCarry Carry);
+    private sealed record OnePageCandidate(Layout Layout, Density Density, bool[] Shortened, int Cut);
 }

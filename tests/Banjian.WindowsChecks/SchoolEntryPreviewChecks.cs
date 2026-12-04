@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
@@ -95,6 +96,63 @@ internal static partial class DesktopChecks
                 await Snapshot(wide, output, $"01-{scenario}-1280x720.png");
                 await Invoke(Named<Button>(wide, "LiveCloseEditor"));
                 Require(!model.ShowLiveComposer, "The composer can be collapsed in the same window", checks);
+
+                var physics = model.AllCards.Single(card => card.SubjectId == "physics");
+                Button PhysicsCard() => wide.GetVisualDescendants().OfType<Button>().First(button =>
+                    button.Command == model.OpenCardCommand && button.CommandParameter is BoardCard card &&
+                    card.SubjectId == physics.SubjectId && button.IsEffectivelyVisible);
+                await Invoke(PhysicsCard());
+                Require(model.IsEditingBoardCard && model.LiveComposerHeading == "修改作业 · 物理" &&
+                    model.SingleLiveTargetLabel == "物理 A 组" && !model.ShowLiveSubjectPicker && !model.ShowLiveTargetPicker &&
+                    editor.Text == physics.Body && model.BringDateText == "2026-12-01",
+                    "The homework card opens the shared editor with its original body and fixed course group", checks);
+                const string corrected = "更新实验记录，并保留图表中的原始读数。";
+                editor.Text = corrected;
+                await Invoke(Named<Button>(wide, "LiveCloseEditor"));
+                Require(model.AllCards.Single(card => card.SubjectId == "physics") == physics,
+                    "Collapsing the card editor keeps the original on the board", checks);
+                Require(ReferenceEquals(wide.FocusManager?.GetFocusedElement(), PhysicsCard()),
+                    "Closing the editor returns focus to the same board card", checks);
+                await Invoke(PhysicsCard());
+                Require(editor.Text == corrected && model.CanPublishLive && model.LivePublishLabel == "保存修改",
+                    "Reopening the same card resumes its own draft", checks);
+                await Snapshot(wide, output, $"04-{scenario}-card-edit.png");
+                await Invoke(Named<Button>(wide, "LivePublish"));
+                var savedPhysics = model.AllCards.Single(card => card.SubjectId == "physics");
+                Require(!model.ShowLiveComposer && savedPhysics == (physics with { Body = corrected }),
+                    "Saving replaces the existing board item while preserving its original metadata", checks);
+                Require(ReferenceEquals(wide.FocusManager?.GetFocusedElement(), PhysicsCard()),
+                    "Saving returns focus to the replacement card even after the board rebuilds", checks);
+                var recreated = preview ? SchoolEntryPreview.CreateBoard(profile) : new BoardViewModel(profile);
+                var separate = preview ? new BoardViewModel(profile) : SchoolEntryPreview.CreateBoard(profile);
+                Require(recreated.AllCards.Single(card => card.SubjectId == "physics") == savedPhysics &&
+                    separate.AllCards.Single(card => card.SubjectId == "physics").Body != corrected,
+                    "The edit persists on reopen and stays in its original local or preview profile mode", checks);
+
+                Button PhysicsAction(string id) => wide.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == id &&
+                    button.CommandParameter is BoardCard card && card.SubjectId == physics.SubjectId);
+                var history = PhysicsAction("HomeworkHistoryAction");
+                var pencil = PhysicsAction("HomeworkEditAction");
+                Require(history.Bounds.Width >= 44 && history.Bounds.Height >= 44 &&
+                    pencil.Bounds.Width >= 44 && pencil.Bounds.Height >= 44 &&
+                    pencil.GetVisualParent() == history.GetVisualParent(),
+                    "Edit and history are separate sibling touch targets in the assignment header", checks);
+                await Invoke(history);
+                Require(model.HistoryOpen && !model.ShowLiveComposer && model.HistoryRows is [{ IsCurrent: true }] &&
+                    model.HistoryBody.Contains(corrected, StringComparison.Ordinal) &&
+                    model.HistoryStatus.Contains("只保留当前版本", StringComparison.Ordinal),
+                    "Local history opens the saved assignment current version and discloses the absence of earlier records", checks);
+                await Snapshot(wide, output, $"05-{scenario}-card-history.png");
+                await Invoke(Named<Button>(wide, "CloseHomeworkHistory"));
+                Require(!model.HistoryOpen && ReferenceEquals(wide.FocusManager?.GetFocusedElement(), PhysicsAction("HomeworkHistoryAction")),
+                    "Closing history returns focus to its exact assignment history action", checks);
+                await Invoke(PhysicsAction("HomeworkEditAction"));
+                Require(model.ShowLiveComposer && model.IsEditingBoardCard && !model.HistoryOpen && editor.Text == corrected,
+                    "The pencil and the card body open the same prefilled assignment editor", checks);
+                await Invoke(Named<Button>(wide, "LiveCloseEditor"));
+                Require(ReferenceEquals(wide.FocusManager?.GetFocusedElement(), PhysicsAction("HomeworkEditAction")),
+                    "Closing a session opened by the pencil returns focus to the pencil", checks);
                 wide.Close();
 
                 var narrow = await OpenPreview(840, 600);

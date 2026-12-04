@@ -19,7 +19,7 @@ internal enum BoardPresentation { Spread, Ledger }
 
 internal sealed partial class MainWindow : Window
 {
-    private enum BoardOverlay { None, Detail, Notices, Connection }
+    private enum BoardOverlay { None, Detail, History, Notices, Connection, DisconnectConfirmation }
     private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
 
     private IInputPane? _inputPane;
@@ -145,8 +145,10 @@ internal sealed partial class MainWindow : Window
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
     {
         if (args.Source is not Button { Command: { } command } button || DataContext is not BoardViewModel model) return;
+        if (command == model.OpenCardCommand && !model.EntryOpen)
+            RememberQuickEntryOpener(button);
         if (command == model.OpenNoticesCommand || command == model.OpenNoticeFromBoardCommand ||
-            command == model.OpenDetailCommand)
+            command == model.OpenDetailCommand || command == model.OpenHomeworkHistoryCommand)
             RememberBoardOverlayOpener(button);
     }
 
@@ -156,13 +158,18 @@ internal sealed partial class MainWindow : Window
             _boardOverlayOpener = new(button, button.Command, button.CommandParameter);
     }
 
+    internal void RememberQuickEntryOpener(Button button) => _entryCardOpener = new(button, button.Command, button.CommandParameter);
+
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
         DiscardOutdatedReadingExit(args.PropertyName);
         if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
             SyncDetailScroll();
+        if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
+            HistoryPanel.ResetReader();
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
-            nameof(BoardViewModel.NoticeConnectionOpen))
+            nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
+            nameof(BoardViewModel.HistoryOpen))
             UpdateBoardOverlayFocus();
     }
 
@@ -184,9 +191,15 @@ internal sealed partial class MainWindow : Window
 
     private void UpdateBoardOverlayFocus()
     {
-        BoardOverlay next = Model.NoticeCenterOpen
-            ? Model.NoticeConnectionOpen ? BoardOverlay.Connection : BoardOverlay.Notices
-            : Model.HasDetail ? BoardOverlay.Detail : BoardOverlay.None;
+        BoardOverlay next = Model switch
+        {
+            { HistoryOpen: true } => BoardOverlay.History,
+            { NoticeCenterOpen: true, NoticeDisconnectConfirmationOpen: true } => BoardOverlay.DisconnectConfirmation,
+            { NoticeCenterOpen: true, NoticeConnectionOpen: true } => BoardOverlay.Connection,
+            { NoticeCenterOpen: true } => BoardOverlay.Notices,
+            { HasDetail: true } => BoardOverlay.Detail,
+            _ => BoardOverlay.None
+        };
         BoardOverlay previous = _boardOverlay;
         if (previous == next) return;
         _boardOverlay = next;
@@ -199,17 +212,19 @@ internal sealed partial class MainWindow : Window
         {
             if (version != _overlayFocusVersion || !IsVisible) return;
             if (next == BoardOverlay.None) RestoreBoardFocus(opener, previous);
-            else FocusBoardOverlay(previous == BoardOverlay.Connection);
+            else FocusBoardOverlay(previous);
         }, next == BoardOverlay.None ? DispatcherPriority.ContextIdle : DispatcherPriority.Loaded);
     }
 
-    private void FocusBoardOverlay(bool returningFromConnection = false)
+    private void FocusBoardOverlay(BoardOverlay previous = BoardOverlay.None)
     {
         switch (_boardOverlay)
         {
             case BoardOverlay.Detail: DetailReader.Focus(); break;
-            case BoardOverlay.Connection: NoticePanel.FocusConnection(); break;
-            case BoardOverlay.Notices: NoticePanel.FocusNotices(returningFromConnection); break;
+            case BoardOverlay.History: HistoryPanel.FocusInitial(); break;
+            case BoardOverlay.Connection: NoticePanel.FocusConnection(previous == BoardOverlay.DisconnectConfirmation); break;
+            case BoardOverlay.DisconnectConfirmation: NoticePanel.FocusDisconnectConfirmation(); break;
+            case BoardOverlay.Notices: NoticePanel.FocusNotices(previous == BoardOverlay.Connection); break;
         }
     }
 
@@ -225,10 +240,13 @@ internal sealed partial class MainWindow : Window
             buttons.FirstOrDefault(button => button.Command == candidate.Command &&
                 SameBoardItem(candidate.Item, button.CommandParameter))?.Focus() == true) return;
 
-        Button? fallback = previous == BoardOverlay.Detail
-            ? buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand)
-            : buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
-              buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand);
+        Button? fallback = previous switch
+        {
+            BoardOverlay.Detail => buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand),
+            BoardOverlay.History => buttons.FirstOrDefault(button => button.Command == Model.OpenHomeworkHistoryCommand),
+            _ => buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
+                 buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand)
+        };
         (fallback ?? buttons.FirstOrDefault())?.Focus();
     }
 
@@ -253,6 +271,12 @@ internal sealed partial class MainWindow : Window
             return;
         }
         if (_boardOverlay == BoardOverlay.None) return;
+        if (args.Key == Key.Escape && _boardOverlay == BoardOverlay.History)
+        {
+            Model.CloseHomeworkHistoryCommand.Execute(null);
+            args.Handled = true;
+            return;
+        }
         if (args.Key == Key.Escape && _boardOverlay == BoardOverlay.Connection && focused is TextBox editor &&
             IsComposing(editor))
         {
@@ -261,7 +285,12 @@ internal sealed partial class MainWindow : Window
         }
 
         if (args.Key != Key.Tab) return;
-        Control surface = _boardOverlay == BoardOverlay.Detail ? DetailOverlay : NoticePanel;
+        Control surface = _boardOverlay switch
+        {
+            BoardOverlay.Detail => DetailOverlay,
+            BoardOverlay.History => HistoryPanel,
+            _ => NoticePanel
+        };
         if (focused is not null && focused.GetSelfAndVisualAncestors().Contains(surface)) return;
         FocusBoardOverlay();
         args.Handled = true;

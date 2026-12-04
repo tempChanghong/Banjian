@@ -154,6 +154,7 @@
                             <Binding Path="!EntryOpen" />
                             <Binding Path="!HasDetail" />
                             <Binding Path="!NoticeCenterOpen" />
+                            <Binding Path="!HistoryOpen" />
                         </MultiBinding>
                     </ContentControl.IsEnabled>
                 </ContentControl>
@@ -274,6 +275,9 @@
                     </Border>
                 </Grid>
 
+                <views:HomeworkHistoryView x:Name="HistoryPanel" IsVisible="False" IsEnabled="False"
+                                           Margin="36,24" MaxWidth="1040"
+                                           KeyboardNavigation.TabNavigation="Cycle" />
                 <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="False" IsEnabled="False"
                                        KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>

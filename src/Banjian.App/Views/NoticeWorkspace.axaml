@@ -8,6 +8,14 @@
     <system:Double x:Key="TextControlPlaceholderOpacity">1</system:Double>
   </UserControl.Resources>
   <UserControl.Styles>
+    <Style Selector="Grid#NoticeMotionPanel">
+      <Setter Property="MaxWidth" Value="1000"/>
+      <Setter Property="MaxHeight" Value="700"/>
+    </Style>
+    <Style Selector="Grid#NoticeMotionPanel.disconnect-confirmation">
+      <Setter Property="MaxWidth" Value="600"/>
+      <Setter Property="MaxHeight" Value="265"/>
+    </Style>
     <Style Selector="Button.classroom-action.notice-row">
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -37,6 +45,28 @@
     <Style Selector="Button.classroom-action.notice-disconnect">
       <Setter Property="Foreground" Value="#E7AA94"/>
     </Style>
+    <Style Selector="Button.classroom-action.notice-disconnect:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2D221F"/>
+      <Setter Property="BorderBrush" Value="#5C3A33"/>
+    </Style>
+    <Style Selector="Button.classroom-action.notice-disconnect-confirm">
+      <Setter Property="Background" Value="#3A2622"/>
+      <Setter Property="BorderBrush" Value="#8C4E42"/>
+      <Setter Property="Foreground" Value="#F2C6B6"/>
+    </Style>
+    <Style Selector="Button.classroom-action.notice-disconnect-confirm:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#472E29"/>
+      <Setter Property="BorderBrush" Value="#A65E50"/>
+    </Style>
+    <Style Selector="Button.classroom-action.notice-disconnect-confirm:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2E1E1B"/>
+    </Style>
+    <Style Selector="TextBlock#ConnectionFeedback">
+      <Setter Property="Foreground" Value="{DynamicResource NoticeInk}"/>
+    </Style>
+    <Style Selector="TextBlock#ConnectionFeedback.disconnect-failed">
+      <Setter Property="Foreground" Value="#E7AA94"/>
+    </Style>
     <Style Selector="Border#NoticeArticle">
       <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
     </Style>
@@ -45,17 +75,39 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid x:Name="NoticeMotionPanel" MaxWidth="1000" MaxHeight="700" Margin="24">
+  <Grid x:Name="NoticeMotionPanel" Margin="24"
+        Classes.disconnect-confirmation="{Binding NoticeDisconnectConfirmationOpen}">
     <Border x:Name="NoticeFrame" Background="{DynamicResource ClassroomControlSurface}"
             BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1" CornerRadius="14">
       <Grid RowDefinitions="Auto,*,Auto" Margin="18">
-        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,12">
           <StackPanel VerticalAlignment="Center" Spacing="4">
-            <TextBlock Text="通知中心" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource ClassroomControlText}" />
-            <TextBlock Text="{Binding NoticeHeading}" Foreground="{DynamicResource NoticeInk}" FontSize="14" />
+            <TextBlock Text="通知中心" IsVisible="{Binding NoticeListOpen}" FontSize="24" FontWeight="SemiBold"
+                       Foreground="{DynamicResource ClassroomControlText}" />
+            <TextBlock Text="学校接入" IsVisible="{Binding NoticeConnectionFormOpen}" FontSize="24" FontWeight="SemiBold"
+                       Foreground="{DynamicResource ClassroomControlText}" />
+            <TextBlock Text="断开学校接入" IsVisible="{Binding NoticeDisconnectConfirmationOpen}" FontSize="24" FontWeight="SemiBold"
+                       Foreground="{DynamicResource ClassroomControlText}" />
+            <TextBlock Text="{Binding NoticeHeading}" IsVisible="{Binding NoticeListOpen}"
+                       Foreground="{DynamicResource NoticeInk}" FontSize="14" />
+            <TextBlock x:Name="PlaceNoticeFeedback" IsVisible="False" Text="这一页暂放不下这条通知"
+                       Foreground="{DynamicResource NoticeInk}" FontSize="14" AutomationProperties.LiveSetting="Polite" />
           </StackPanel>
-          <Button x:Name="ReturnToBoard" Grid.Column="1" Content="返回板面" Classes="classroom-action quiet" VerticalAlignment="Center" TabIndex="10"
-                  AutomationProperties.AutomationId="CloseNotices" Command="{Binding CloseNoticesCommand}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                      IsVisible="{Binding !NoticeDisconnectConfirmationOpen}">
+            <Panel IsVisible="{Binding NoticeListOpen}">
+              <Button x:Name="RefreshNoticesButton" Content="刷新通知" Classes="classroom-action quiet"
+                      IsVisible="{Binding NoticeConnectionActive}" TabIndex="9"
+                      AutomationProperties.AutomationId="RefreshNotices" Command="{Binding RefreshNoticesCommand}" />
+            </Panel>
+            <Panel IsVisible="{Binding NoticeListOpen}">
+              <Button Content="放到板面" Classes="classroom-action quiet" IsVisible="{Binding ShowSchoolNoticeBoard}"
+                      IsEnabled="{Binding HasSelectedNotice}" TabIndex="9" Click="PlaceNoticeOnBoard"
+                      AutomationProperties.AutomationId="PlaceNoticeOnBoard" />
+            </Panel>
+            <Button x:Name="ReturnToBoard" Content="返回板面" Classes="classroom-action quiet" TabIndex="10"
+                    AutomationProperties.AutomationId="CloseNotices" Command="{Binding CloseNoticesCommand}" />
+          </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1" IsVisible="{Binding NoticeListOpen}" ColumnDefinitions="0.9*,1.4*" ColumnSpacing="14">
@@ -113,11 +165,11 @@
           </Border>
         </Grid>
 
-        <ScrollViewer Grid.Row="1" IsVisible="{Binding NoticeConnectionOpen}" VerticalScrollBarVisibility="Auto"
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding NoticeConnectionFormOpen}" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel MaxWidth="530" HorizontalAlignment="Stretch" Spacing="8">
-            <TextBlock x:Name="ConnectionHeading" Text="连接学校通知" Foreground="{DynamicResource ClassroomControlText}" FontSize="21" FontWeight="SemiBold"
-                       Focusable="True" IsTabStop="False" AutomationProperties.Name="连接学校通知"
+            <TextBlock x:Name="ConnectionHeading" Text="学校大屏账号" Foreground="{DynamicResource ClassroomControlText}" FontSize="21" FontWeight="SemiBold"
+                       Focusable="True" IsTabStop="False" AutomationProperties.Name="学校大屏账号"
                        AutomationProperties.AutomationId="NoticeConnectionHeading" />
             <TextBlock Text="请使用分配给班笺的独立大屏账号。已有网页大屏可继续使用原账号。"
                        Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
@@ -138,22 +190,51 @@
           </StackPanel>
         </ScrollViewer>
 
-        <StackPanel Grid.Row="2" Spacing="7" Margin="0,10,0,0">
-          <TextBlock Text="{Binding NoticeConnectionFeedback}" TextWrapping="Wrap" Foreground="{DynamicResource NoticeInk}" AutomationProperties.LiveSetting="Polite" />
-          <WrapPanel IsVisible="{Binding NoticeListOpen}" Orientation="Horizontal" ItemSpacing="8" LineSpacing="5">
-            <Button x:Name="OpenConnection" Content="连接学校" Classes="classroom-action" Classes.primary="{Binding !NoticeConnectionActive}"
-                    Classes.quiet="{Binding NoticeConnectionActive}" AutomationProperties.AutomationId="OpenNoticeConnection"
-                    Command="{Binding OpenNoticeConnectionCommand}" />
-            <Button Content="刷新通知" Classes="classroom-action primary" AutomationProperties.AutomationId="RefreshNotices"
-                    IsVisible="{Binding NoticeConnectionActive}" Command="{Binding RefreshNoticesCommand}" />
-            <Button Content="断开并返回演示" Classes="classroom-action notice-disconnect" IsVisible="{Binding ShowSchoolNoticeBoard}"
-                    Command="{Binding DisconnectNoticesCommand}" />
-          </WrapPanel>
-          <StackPanel IsVisible="{Binding NoticeConnectionOpen}" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-            <Button Content="取消" Classes="classroom-action quiet" AutomationProperties.AutomationId="CloseNoticeConnection"
-                    Command="{Binding CloseNoticeConnectionCommand}" />
-            <Button Content="连接" Classes="classroom-action primary" Command="{Binding ConnectNoticesCommand}"
-                    AutomationProperties.AutomationId="ConnectNotices" />
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding NoticeDisconnectConfirmationOpen}" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <Border VerticalAlignment="Top" Padding="16" Background="#2B211E" BorderBrush="#6E433B"
+                  BorderThickness="1" CornerRadius="12">
+            <StackPanel Spacing="10">
+              <TextBlock Text="将清除当前 Windows 用户保存的学校登录，并返回演示板。"
+                         AutomationProperties.AutomationId="NoticeDisconnectExplanation"
+                         FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                         Foreground="{DynamicResource ClassroomControlText}" />
+              <TextBlock Text="本机草稿和待核实记录会保留。再次接入学校需要重新输入 PIN。"
+                         TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlMuted}" />
+            </StackPanel>
+          </Border>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Spacing="8">
+          <TextBlock x:Name="ConnectionFeedback" Text="{Binding NoticeConnectionFeedback}" TextWrapping="Wrap" Margin="0,10,0,0"
+                     IsVisible="{Binding HasNoticeConnectionFeedback}"
+                     Classes.disconnect-failed="{Binding NoticeDisconnectConfirmationOpen}"
+                     AutomationProperties.AutomationId="NoticeConnectionFeedback" AutomationProperties.LiveSetting="Polite" />
+          <Panel IsVisible="{Binding NoticeListOpen}">
+            <Button x:Name="OpenConnection" Content="连接学校" Classes="classroom-action primary"
+                    HorizontalAlignment="Left" Margin="0,10,0,0" IsVisible="{Binding !NoticeConnectionActive}"
+                    AutomationProperties.AutomationId="OpenNoticeConnection" Command="{Binding OpenNoticeConnectionCommand}" />
+          </Panel>
+
+          <Grid IsVisible="{Binding NoticeConnectionFormOpen}" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,10,0,0">
+            <Button x:Name="DisconnectRequest" HorizontalAlignment="Left"
+                    Content="断开并返回演示…" Classes="classroom-action notice-disconnect"
+                    IsVisible="{Binding ShowSchoolNoticeBoard}"
+                    AutomationProperties.AutomationId="RequestNoticeDisconnect" Command="{Binding RequestNoticeDisconnectCommand}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Content="取消" Classes="classroom-action quiet" AutomationProperties.AutomationId="CloseNoticeConnection"
+                      Command="{Binding CloseNoticeConnectionCommand}" />
+              <Button Content="连接" Classes="classroom-action primary" AutomationProperties.AutomationId="ConnectNotices"
+                      Command="{Binding ConnectNoticesCommand}" />
+            </StackPanel>
+          </Grid>
+
+          <StackPanel IsVisible="{Binding NoticeDisconnectConfirmationOpen}" Orientation="Horizontal"
+                      Spacing="8" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button x:Name="CancelDisconnect" Content="取消" Classes="classroom-action quiet"
+                    AutomationProperties.AutomationId="CancelNoticeDisconnect" Command="{Binding CancelNoticeDisconnectCommand}" />
+            <Button Content="断开并返回演示" Classes="classroom-action notice-disconnect-confirm"
+                    AutomationProperties.AutomationId="ConfirmNoticeDisconnect" Command="{Binding DisconnectNoticesCommand}" />
           </StackPanel>
         </StackPanel>
       </Grid>

@@ -78,9 +78,10 @@ internal static partial class DesktopChecks
                 Require(model.Notices[0].Title.Contains("交周练", StringComparison.Ordinal) &&
                     Named<TextBlock>(window, "NoticeBody").Text?.Contains("\n\n课代表", StringComparison.Ordinal) == true,
                     "Normal notification center shows publisher text verbatim", checks);
-                Require(Named<Button>(window, "RefreshNotices").Classes.Contains("primary") &&
-                    !Named<Button>(window, "OpenNoticeConnection").Classes.Contains("primary"),
-                    "Refresh becomes the only emphasized action when a school is connected", checks);
+                Require(Named<Button>(window, "RefreshNotices").Classes.Contains("quiet") &&
+                    !window.GetVisualDescendants().OfType<Button>().Any(button =>
+                        button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "OpenNoticeConnection"),
+                    "Linked notification reading keeps refresh and moves school setup to the board tools", checks);
                 AssertCurrentNotice(window, model.SelectedNotice, checks);
                 var otherNotice = Named<ItemsControl>(window, "NoticeList").GetVisualDescendants().OfType<Button>()
                     .Single(row => row.CommandParameter is SchoolNotice item && item.Id != model.SelectedNotice?.Id);
@@ -154,7 +155,8 @@ internal static partial class DesktopChecks
                 await Snapshot(window, output, "04-notice-center-narrow.png");
                 model.Back();
                 await WaitForLayout();
-                var noticeButton = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                var noticeStrip = window.GetVisualDescendants().OfType<NoticeStrip>().Single(strip => strip.IsEffectivelyVisible);
+                var noticeButton = noticeStrip.GetVisualDescendants().OfType<Button>().Single(button =>
                     button.IsEffectivelyVisible && button.CommandParameter is SchoolNotice notice &&
                     notice.Title.Contains("交周练", StringComparison.Ordinal));
                 await Invoke(noticeButton);

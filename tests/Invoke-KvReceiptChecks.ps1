@@ -4,7 +4,10 @@ param(
     [Parameter(Mandatory)] [string] $KvPath,
     [Parameter(Mandatory)] [ValidatePattern('^[0-9a-fA-F]{40}$')] [string] $KvCommit,
     [Parameter(Mandatory)] [string] $EvidenceDirectory,
-    [string] $PostgresBin = $env:PGBIN
+    [string] $PostgresBin = $env:PGBIN,
+    [switch] $HomeworkHistory,
+    [switch] $HomeworkEdit,
+    [switch] $AllowWorkingTree
 )
 
 Set-StrictMode -Version Latest
@@ -15,6 +18,9 @@ if (!$IsWindows -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) 
 }
 if ([string]::IsNullOrWhiteSpace($PostgresBin)) {
     throw 'Set PGBIN or pass the directory containing the PostgreSQL executables.'
+}
+if (($HomeworkHistory -and $HomeworkEdit) -or ($AllowWorkingTree -and !$HomeworkEdit)) {
+    throw 'Choose a single test mode. AllowWorkingTree is explicit local opt-in for HomeworkEdit only.'
 }
 $kv = (Resolve-Path -LiteralPath $KvPath).ProviderPath
 $pg = (Resolve-Path -LiteralPath $PostgresBin).ProviderPath
@@ -27,8 +33,8 @@ $head = git -C $kv rev-parse --verify HEAD
 if ($LASTEXITCODE -ne 0 -or $head -cne $KvCommit.ToLowerInvariant()) {
     throw 'The KV checkout does not match the supplied full commit SHA.'
 }
-$changes = git -C $kv status --porcelain=v1 --untracked-files=normal
-if ($LASTEXITCODE -ne 0 -or $changes) {
+$changes = @(git -C $kv status --porcelain=v1 --untracked-files=normal)
+if ($LASTEXITCODE -ne 0 -or ($changes.Count -gt 0 -and !$AllowWorkingTree)) {
     throw 'Use a clean KV checkout with its locked dependencies installed.'
 }
 
@@ -55,6 +61,7 @@ $fixtureJson = Join-Path $fixturePath 'fixture.json'
 $runPath = Join-Path $private 'run'
 $reportPath = Join-Path $evidence 'report'
 $report = [ordered]@{ status = 'FAILED'; kvCommit = $head; stage = 'setup'; checks = [ordered]@{} }
+if ($HomeworkEdit) { $report.kvWorkingTree = $changes.Count -gt 0 }
 $fixture = $null
 $failure = $null
 $cleanupErrors = [Collections.Generic.List[string]]::new()
@@ -140,11 +147,13 @@ try {
     [void] [IO.Directory]::CreateDirectory($childEnv.TEMP)
     [IO.File]::WriteAllText($childEnv.DOTENV_CONFIG_PATH, '')
 
+    $windowsProject = Join-Path $PSScriptRoot 'Banjian.WindowsChecks/Banjian.WindowsChecks.csproj'
+    $windowsBuildOutput = if ($HomeworkHistory -or $HomeworkEdit) { '--artifacts-path' } else { '--output' }
     [void] (Invoke-Isolated 'windows-build' $dotnet $appRoot @(
-        'build', (Join-Path $PSScriptRoot 'Banjian.WindowsChecks/Banjian.WindowsChecks.csproj'),
-        '--configuration', 'Release', '--output', $build, '--nologo'
+        'build', $windowsProject, '--configuration', 'Release', $windowsBuildOutput, $build, '--nologo'
     ) -TimeoutSeconds 240)
-    $checkExe = Join-Path $build 'Banjian.WindowsChecks.exe'
+    $checkExecutable = if ($HomeworkHistory -or $HomeworkEdit) { 'bin/Banjian.WindowsChecks/release/Banjian.WindowsChecks.exe' } else { 'Banjian.WindowsChecks.exe' }
+    $checkExe = Join-Path $build $checkExecutable
 
     $report.stage = 'postgres-prepare'
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -191,8 +200,9 @@ try {
     } finally { $key.Dispose() }
 
     $report.stage = 'kv-fixture'
+    $fixtureMode = if ($HomeworkHistory) { '--homework-history' } elseif ($HomeworkEdit) { '--homework-edit' } else { '--expanded-board' }
     $fixture = Start-IsolatedProcess $node $kv @(
-        (Join-Path $PSScriptRoot 'serve-kv-notices.mjs'), $kv, $fixturePath, '--entry', '--expanded-board'
+        (Join-Path $PSScriptRoot 'serve-kv-notices.mjs'), $kv, $fixturePath, '--entry', $fixtureMode
     ) $true
     $ready = $null
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -210,36 +220,78 @@ try {
         throw 'KV fixture reported an unexpected origin.'
     }
 
-    foreach ($phase in @('seed', 'recover')) {
-        [void] (Invoke-Isolated "receipt-$phase" $checkExe $private @($runPath, '--receipt-process', $fixtureJson, $phase))
-    }
+    if ($HomeworkEdit) {
+        try {
+            foreach ($phase in @('seed', 'recover')) {
+                [void] (Invoke-Isolated "homework-edit-$phase" $checkExe $private @($runPath, '--homework-edit-process', $fixtureJson, $phase))
+            }
+        } finally {
+            foreach ($artifact in @('edit-seed-result.json', 'edit-recover-result.json', '01-edit-pending.png',
+                    '02-edit-reopened-offline.png', '03-edit-original-receipt.png', '04-edit-version-conflict.png',
+                    '05-edit-rebased-saved.png', '06-edit-pending-picker.png', '07-edit-unsent-offline.png',
+                    '08-edit-unsent-withdrawn.png', '09-edit-discard-confirmation.png')) {
+                $source = Join-Path $runPath $artifact
+                if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $reportPath }
+            }
+        }
+        $seed = Get-Content -LiteralPath (Join-Path $reportPath 'edit-seed-result.json') -Raw | ConvertFrom-Json
+        $recovery = Get-Content -LiteralPath (Join-Path $reportPath 'edit-recover-result.json') -Raw | ConvertFrom-Json
+        if ($seed.status -cne 'PASSED' -or $recovery.status -cne 'PASSED' -or $seed.processId -eq $recovery.processId -or
+            $seed.outcome.requestId -cne $recovery.outcome.requestId -or $seed.outcome.resultId -cne $recovery.outcome.resultId -or
+            $seed.outcome.otherRequestId -cne $recovery.outcome.otherRequestId -or
+            $recovery.outcome.otherRequestId -ceq $recovery.outcome.requestId -or
+            $recovery.outcome.recoveryWrites -ne 0 -or $recovery.outcome.recoveryReads -ne 2 -or
+            $recovery.outcome.receipts -ne 2 -or !$recovery.outcome.otherTargetIntact -or
+            !$recovery.outcome.unsentRecovered -or !$recovery.outcome.withdrawnDraftReadable -or !$recovery.outcome.unsentDiscarded) {
+            throw 'The edit outcomes did not prove independent original lookups, an intact group split, and local recovery and discard of a withdrawn draft.'
+        }
+        $report.edit = $recovery.outcome
+    } elseif ($HomeworkHistory) {
+        try {
+            [void] (Invoke-Isolated 'homework-history' $checkExe $private @($runPath, '--homework-history', $fixtureJson))
+        } finally {
+            foreach ($artifact in @('history-result.json', '01-history-card.png', '02-history-current.png', '03-history-older.png')) {
+                $source = Join-Path $runPath $artifact
+                if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $reportPath }
+            }
+        }
+        $historyResult = Get-Content -LiteralPath (Join-Path $reportPath 'history-result.json') -Raw | ConvertFrom-Json
+        if ($historyResult.status -cne 'PASSED' -or $historyResult.outcome.versions -ne 2 -or $historyResult.outcome.writes -ne 0) {
+            throw 'Homework history did not preserve both original versions in the isolated database.'
+        }
+        $report.history = $historyResult.outcome
+    } else {
+        foreach ($phase in @('seed', 'recover')) {
+            [void] (Invoke-Isolated "receipt-$phase" $checkExe $private @($runPath, '--receipt-process', $fixtureJson, $phase))
+        }
 
-    $report.stage = 'receipt-evidence'
-    $seed = Get-Content -LiteralPath (Join-Path $runPath 'seed-result.json') -Raw | ConvertFrom-Json
-    $recovery = Get-Content -LiteralPath (Join-Path $runPath 'result.json') -Raw | ConvertFrom-Json
-    $seedOutcome = $seed.outcome
-    $result = $recovery.outcome
-    if ($seed.status -cne 'PASSED' -or $recovery.status -cne 'PASSED' -or
-        [guid] $seedOutcome.requestId -eq [guid]::Empty -or $seedOutcome.requestId -cne $result.requestId -or
-        $seed.processId -le 0 -or $recovery.processId -le 0 -or $seed.processId -eq $recovery.processId -or
-        $seed.processId -ne $result.priorPid -or $recovery.processId -ne $result.recoveryPid -or
-        $seedOutcome.workspaces -lt 21 -or $seedOutcome.assignments -le 2 -or
-        $seedOutcome.posts -ne 1 -or $seedOutcome.reads -ne 0 -or
-        $result.readDelta -ne 1 -or $result.postDelta -ne 0 -or $result.committedRows -ne 1 -or
-        $result.oldTargetLinked -isnot [bool] -or $result.oldTargetLinked) {
-        throw 'The receipt outcomes did not prove one read, zero new writes and one original row after restart.'
-    }
-    $report.receipt = [ordered]@{
-        requestId = [guid] $result.requestId
-        workspaces = [int] $seedOutcome.workspaces
-        assignments = [int] $seedOutcome.assignments
-        seedProcess = [int] $seed.processId
-        recoveryProcess = [int] $recovery.processId
-        originalPosts = [int] $seedOutcome.posts
-        receiptReads = [int] $result.readDelta
-        recoveryPosts = [int] $result.postDelta
-        committedRows = [int] $result.committedRows
-        oldTargetLinked = [bool] $result.oldTargetLinked
+        $report.stage = 'receipt-evidence'
+        $seed = Get-Content -LiteralPath (Join-Path $runPath 'seed-result.json') -Raw | ConvertFrom-Json
+        $recovery = Get-Content -LiteralPath (Join-Path $runPath 'result.json') -Raw | ConvertFrom-Json
+        $seedOutcome = $seed.outcome
+        $result = $recovery.outcome
+        if ($seed.status -cne 'PASSED' -or $recovery.status -cne 'PASSED' -or
+            [guid] $seedOutcome.requestId -eq [guid]::Empty -or $seedOutcome.requestId -cne $result.requestId -or
+            $seed.processId -le 0 -or $recovery.processId -le 0 -or $seed.processId -eq $recovery.processId -or
+            $seed.processId -ne $result.priorPid -or $recovery.processId -ne $result.recoveryPid -or
+            $seedOutcome.workspaces -lt 21 -or $seedOutcome.assignments -le 2 -or
+            $seedOutcome.posts -ne 1 -or $seedOutcome.reads -ne 0 -or
+            $result.readDelta -ne 1 -or $result.postDelta -ne 0 -or $result.committedRows -ne 1 -or
+            $result.oldTargetLinked -isnot [bool] -or $result.oldTargetLinked) {
+            throw 'The receipt outcomes did not prove one read, zero new writes and one original row after restart.'
+        }
+        $report.receipt = [ordered]@{
+            requestId = [guid] $result.requestId
+            workspaces = [int] $seedOutcome.workspaces
+            assignments = [int] $seedOutcome.assignments
+            seedProcess = [int] $seed.processId
+            recoveryProcess = [int] $recovery.processId
+            originalPosts = [int] $seedOutcome.posts
+            receiptReads = [int] $result.readDelta
+            recoveryPosts = [int] $result.postDelta
+            committedRows = [int] $result.committedRows
+            oldTargetLinked = [bool] $result.oldTargetLinked
+        }
     }
     $report.status = 'PASSED'
     $report.stage = 'complete'

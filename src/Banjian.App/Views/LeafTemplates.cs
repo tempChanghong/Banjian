@@ -43,6 +43,9 @@ internal static class LeafTemplates
             yield return item;
     }
 
+    internal static LeafTemplate WidenMiddleRow(int count, int columns, int index) =>
+        new($"wide-middle-{index}", [..Pack(index, columns), 1, ..Pack(count - index - 1, columns)]);
+
     private static int[] Pack(int total, int cols)
     {
         int rows = (total + cols - 1) / cols;

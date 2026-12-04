@@ -1,0 +1,588 @@
+using System.Globalization;
+using System.Net;
+using System.Windows.Input;
+using Banjian.Core;
+
+namespace Banjian;
+
+internal sealed partial class BoardViewModel
+{
+    private sealed record SchoolCardEdit(SavedNoticeScreen Screen, SchoolPublicationEditWorkspace Workspace,
+        SchoolPublicationIdentity Original, SchoolEntryChoice Choice);
+    private enum SchoolEditAccess { Unchecked, Available, Unavailable }
+    internal sealed record SchoolEditEntry(SchoolEntryScope Scope, string PublicationId, string TargetId,
+        Guid? RequestId, string SubjectLabel, string TargetLabel)
+    {
+        public string DateLabel => Scope.Date.ToString("M月d日", CultureInfo.InvariantCulture);
+        public bool IsPending => RequestId is not null;
+        public string StatusLabel => IsPending ? "待核对" : "未发送";
+        public string AutomationId => IsPending ? $"SchoolEditPendingEntry-{RequestId:N}" : $"SchoolEditDraftEntry-{PublicationId}-{TargetId}";
+        public string AccessibleLabel => $"{DateLabel}，{SubjectLabel}，{TargetLabel}，{StatusLabel}";
+    }
+    private sealed class SchoolEditScopeChangedException(SchoolEntryContext context) : Exception
+    {
+        public SchoolEntryContext Context { get; } = context;
+    }
+
+    private SchoolPublicationEditWorkspace? _schoolEditWorkspace;
+    private IReadOnlyList<SchoolPublicationEditWorkspace> _otherSchoolEditWorkspaces = [];
+    private SchoolCardEdit? _schoolCardEdit;
+    private SchoolPublicationVersion? _schoolEditBaseline;
+    private SchoolEditReview? _schoolEditReview;
+    private CancellationTokenSource? _schoolEditJob;
+    private SchoolEditAccess _schoolEditAccess;
+    private bool _schoolEditConflictReviewed;
+    private bool _schoolEditScopeExpired;
+    private bool _schoolEditDiscardConfirmationOpen;
+    private string _schoolEditDiscardError = "";
+    private string _schoolEditMessage = "";
+    private (SchoolEntryScope? Scope, bool Capability, string Targets) _schoolEditAvailability;
+
+    internal int SchoolEditAvailabilityVersion { get; private set; }
+    public bool IsSchoolCardEditing => _schoolCardEdit is not null;
+    public bool SchoolEditLoading => _schoolEditJob is not null;
+    public IReadOnlyList<SchoolEditEntry> SchoolEditEntries { get; private set; } = [];
+    public bool HasPendingSchoolEdit => SchoolEditEntries.Any(item => item.IsPending);
+    public bool HasSchoolEditEntries => SchoolEditEntries.Count > 0;
+    public bool CanOpenSchoolEditEntries => HasSchoolEditEntries && !EntryOpen && !NoticeCenterOpen && !HistoryOpen && !HasLiveJob;
+    public string SchoolEditEntriesLabel
+    {
+        get
+        {
+            string label = HasPendingSchoolEdit
+                ? SchoolEditEntries.All(item => item.IsPending) ? "核对修改" : "待处理修改"
+                : "修改草稿";
+            return SchoolEditEntries.Count > 1 ? $"{label} · {SchoolEditEntries.Count}" : label;
+        }
+    }
+    public bool SchoolEditDraftUnavailable => CurrentSchoolEditScope && !ShowSchoolEditRecovery && _schoolEditAccess == SchoolEditAccess.Unavailable;
+    public bool ShowSchoolEditRecovery => CurrentSchoolEditScope && IsPendingSchoolEdit(CurrentSchoolEditResult);
+    public bool HasSchoolEditStatus => SchoolEditStatus.Length > 0;
+    public string SchoolEditStatus => _schoolEditMessage.Length > 0 ? _schoolEditMessage : CurrentSchoolEditResult?.State switch
+    {
+        SchoolPublicationEditState.Pending => "修改结果待核实。请按原编号查询。",
+        SchoolPublicationEditState.NotFound => "学校暂未找到原回执，可以按原编号再发。",
+        SchoolPublicationEditState.Rejected when SchoolEditConflictNeedsReview => CurrentSchoolEditResult?.Error ?? "",
+        _ => ""
+    };
+    public string SchoolEditRequestNumber => ShowSchoolEditRecovery ? CurrentSchoolEditResult!.Operation.RequestId.ToString("N") : "";
+    public bool CanVerifySchoolEdit => ShowSchoolEditRecovery && !SchoolEditLoading && CurrentSchoolEditScope;
+    public bool CanRetrySchoolEdit => CanVerifySchoolEdit && CurrentSchoolEditResult?.State == SchoolPublicationEditState.NotFound &&
+        _schoolCardEdit is { } edit && IsLiveDestinationAvailable(edit.Choice);
+    public bool CanReloadSchoolEditVersion => IsSchoolCardEditing && !SchoolEditLoading && !ShowSchoolEditRecovery &&
+        !SchoolEditDiscardConfirmationOpen && CurrentSchoolEditScope &&
+        (_schoolEditReview?.IsResolved ?? (_schoolEditAccess != SchoolEditAccess.Available || SchoolEditConflictNeedsReview));
+    public bool ShowSchoolEditReload => ShowSchoolEditReview || CanReloadSchoolEditVersion;
+    public string SchoolEditReloadLabel => _schoolEditReview is null ? "刷新原作业" : "应用到草稿";
+    public bool ShowSchoolEditReview => CurrentSchoolEditScope && _schoolEditReview is not null;
+    public SchoolEditReviewField[] SchoolEditReviewFields => ShowSchoolEditReview ? _schoolEditReview!.Fields : [];
+    public string? SchoolEditFocusPublicationId { get; private set; }
+    public bool SchoolEditDiscardConfirmationOpen => _schoolEditDiscardConfirmationOpen;
+    public string SchoolEditDiscardError => _schoolEditDiscardError;
+    public bool CanDiscardSchoolEditDraft => EntryOpen && CurrentSchoolEditScope && !SchoolEditLoading && _schoolCardEdit is { } edit &&
+        edit.Workspace.UnsentDrafts.Any(draft => draft.Baseline.EditIdentity?.PublicationId == edit.Original.PublicationId &&
+            draft.Draft.TargetId == edit.Choice.TargetId);
+
+    public ICommand OpenSchoolEditEntryCommand { get; private set; } = null!;
+    public ICommand VerifySchoolEditCommand { get; private set; } = null!;
+    public ICommand RetrySchoolEditCommand { get; private set; } = null!;
+    public ICommand ReloadSchoolEditVersionCommand { get; private set; } = null!;
+    public ICommand KeepSchoolEditDraftFieldCommand { get; private set; } = null!;
+    public ICommand UseSchoolEditLatestFieldCommand { get; private set; } = null!;
+    public ICommand RequestSchoolEditDiscardCommand { get; private set; } = null!;
+    public ICommand CancelSchoolEditDiscardCommand { get; private set; } = null!;
+    public ICommand ConfirmSchoolEditDiscardCommand { get; private set; } = null!;
+
+    private SchoolPublicationEditDraft? PersistedSchoolCardDraft => _schoolCardEdit is { } edit
+        ? edit.Workspace.FindDraft(edit.Original.PublicationId, edit.Choice.TargetId) : null;
+    private SchoolEntryDraft? SchoolCardDraft => PersistedSchoolCardDraft?.Draft ??
+        (_schoolCardEdit is { } edit && _schoolEditBaseline is { } baseline ? DraftFromSchoolVersion(baseline, edit.Choice) : null);
+    private SchoolPublicationEditResult? CurrentSchoolEditResult => _schoolCardEdit is { } edit
+        ? edit.Workspace.FindResult(edit.Original.PublicationId, edit.Choice.TargetId) : null;
+    private bool CurrentSchoolEditScope => _schoolCardEdit is { } edit && SchoolEditScopeIsCurrent(edit);
+    private SchoolEntryDraft? ReadableSchoolCardDraft => CurrentSchoolEditScope ? SchoolCardDraft : null;
+    private bool CanReadSchoolCardDraft => ReadableSchoolCardDraft is not null;
+    private bool CanEditSchoolCardDraft => CanReadSchoolCardDraft && !SchoolEditLoading && !SchoolEditDraftUnavailable &&
+        !ShowSchoolEditRecovery && !ShowSchoolEditReview && !SchoolEditDiscardConfirmationOpen;
+    private bool SchoolEditConflictNeedsReview => !_schoolEditConflictReviewed && CurrentSchoolEditResult is
+        { State: SchoolPublicationEditState.Rejected } rejected &&
+        (_schoolEditBaseline is null || _schoolEditBaseline.Revision <= rejected.Operation.Original.Revision);
+    private bool CanSaveSchoolCardDraft => CanEditSchoolCardDraft && _schoolEditAccess == SchoolEditAccess.Available && !SchoolEditConflictNeedsReview &&
+        _schoolCardEdit is { } edit && _schoolEditBaseline is { } baseline && SchoolCardDraft is { IsValid: true } draft &&
+        draft != DraftFromSchoolVersion(baseline, edit.Choice);
+
+    private void InitializeSchoolCardEdit()
+    {
+        OpenSchoolEditEntryCommand = Command(item => OpenSchoolEditEntry((SchoolEditEntry)item!),
+            item => CanOpenSchoolEditEntries && item is SchoolEditEntry row && SchoolEditEntries.Contains(row));
+        VerifySchoolEditCommand = Command(_ => _ = VerifySchoolEditAsync(), _ => CanVerifySchoolEdit);
+        RetrySchoolEditCommand = Command(_ => _ = SaveSchoolCardEditAsync(retry: true), _ => CanRetrySchoolEdit);
+        ReloadSchoolEditVersionCommand = Command(_ => ReloadSchoolEditVersion(), _ => CanReloadSchoolEditVersion);
+        KeepSchoolEditDraftFieldCommand = Command(value => ChooseSchoolEditField((SchoolEditReviewField)value!, true), CanChooseSchoolEditField);
+        UseSchoolEditLatestFieldCommand = Command(value => ChooseSchoolEditField((SchoolEditReviewField)value!, false), CanChooseSchoolEditField);
+        RequestSchoolEditDiscardCommand = Command(_ => SetSchoolEditDiscardConfirmation(true),
+            _ => !SchoolEditDiscardConfirmationOpen && CanDiscardSchoolEditDraft);
+        CancelSchoolEditDiscardCommand = Command(_ => SetSchoolEditDiscardConfirmation(false), _ => SchoolEditDiscardConfirmationOpen);
+        ConfirmSchoolEditDiscardCommand = Command(_ => DiscardSchoolEditDraft(),
+            _ => SchoolEditDiscardConfirmationOpen && CanDiscardSchoolEditDraft);
+    }
+
+    private bool CanChooseSchoolEditField(object? value) => !SchoolEditLoading && !SchoolEditDiscardConfirmationOpen &&
+        value is SchoolEditReviewField { NeedsChoice: true } field && SchoolEditReviewFields.Contains(field);
+
+    private void ChooseSchoolEditField(SchoolEditReviewField field, bool keepDraft)
+    {
+        field.Choose(keepDraft);
+        if (_schoolEditReview?.IsResolved == true)
+            _schoolEditMessage = "选择已就绪。应用到草稿后再保存。";
+        UpdateLiveEntry();
+    }
+
+    private void SetSchoolEditDiscardConfirmation(bool open)
+    {
+        if (_schoolEditDiscardConfirmationOpen == open) return;
+        _schoolEditDiscardConfirmationOpen = open;
+        _schoolEditDiscardError = "";
+        Changed(nameof(SchoolEditDiscardConfirmationOpen));
+        Changed(nameof(SchoolEditDiscardError));
+        UpdateLiveEntry();
+    }
+
+    private void DiscardSchoolEditDraft()
+    {
+        if (_schoolCardEdit is not { } edit) return;
+        try
+        {
+            if (!edit.Workspace.DiscardUnsentDraft(edit.Original.PublicationId, edit.Choice.TargetId))
+            {
+                SetSchoolEditDiscardConfirmation(false);
+                return;
+            }
+        }
+        catch (Exception error) when (IsStorageError(error))
+        {
+            _schoolEditDiscardError = "本机暂时无法删除，草稿仍保留。";
+            Changed(nameof(SchoolEditDiscardError));
+            return;
+        }
+
+        CloseEntry();
+        SetLiveSaveNotice("已放弃本机修改草稿");
+    }
+
+    private static bool IsPendingSchoolEdit(SchoolPublicationEditResult? result) =>
+        result?.State is SchoolPublicationEditState.Pending or SchoolPublicationEditState.NotFound;
+
+    private SchoolEntryScope? ActiveSchoolEditScope => !_schoolEditScopeExpired && _schoolNotices &&
+        _noticeScreen is { Session: not null } screen && _liveScreen == screen && _liveContext is { } context
+            ? context.Scope(new Uri(screen.Origin), _boardDate) : null;
+
+    private bool TrySchoolCardTarget(BoardCard card, out SchoolPublicationIdentity? publication, out SchoolEntryChoice? choice)
+    {
+        publication = ResolveSchoolPublication(card.SubjectId);
+        choice = null;
+        if (publication is null || ActiveSchoolEditScope is not { } scope || _schoolEditWorkspace?.Scope != scope ||
+            _liveContext is not { SupportsPublicationEditReceiptLookup: true })
+            return false;
+        var subjectId = publication.SubjectId;
+        var originalWorkspaces = publication.WorkspaceIds;
+        var matches = _liveContext.Choices.Where(item => item.SubjectId == subjectId &&
+            originalWorkspaces.Contains(item.TargetId, StringComparer.Ordinal)).ToArray();
+        choice = matches.Length == 1 ? matches[0] : null;
+        return choice is not null;
+    }
+
+    private bool CanOpenSchoolCardEdit(BoardCard card) => TrySchoolCardTarget(card, out _, out _);
+
+    private void OpenSchoolCardEdit(BoardCard card)
+    {
+        if (_noticeScreen is not { } screen || _schoolEditWorkspace is not { } workspace ||
+            !TrySchoolCardTarget(card, out var publication, out var choice))
+        {
+            OpenDetailCommand.Execute(card);
+            return;
+        }
+        var target = choice!;
+        if (workspace.FindResult(publication!.PublicationId, target.TargetId) is { } pending && IsPendingSchoolEdit(pending))
+        {
+            ShowSchoolCardEditor(new(screen, workspace, pending.Operation.Original, target));
+            return;
+        }
+        ShowSchoolCardEditor(new(screen, workspace, publication, target));
+        _ = ReadSchoolEditBaselineAsync();
+    }
+
+    private void OpenSchoolEditEntry(SchoolEditEntry item)
+    {
+        if (_noticeScreen is not { } screen) return;
+        if (item.Scope.Date != _boardDate) SelectBoardDate(item.Scope.Date, followToday: false);
+        if (_schoolEditWorkspace is not { } workspace || workspace.Scope != ActiveSchoolEditScope ||
+            workspace.Scope != item.Scope || screen != _noticeScreen) return;
+        SchoolPublicationIdentity? original;
+        if (item.RequestId is { } requestId)
+        {
+            var pending = workspace.FindResult(item.PublicationId, item.TargetId);
+            if (pending is null || pending.Operation.RequestId != requestId || !IsPendingSchoolEdit(pending)) return;
+            original = pending.Operation.Original;
+        }
+        else
+        {
+            original = workspace.UnsentDrafts.FirstOrDefault(draft => draft.Baseline.EditIdentity?.PublicationId == item.PublicationId &&
+                draft.Draft.TargetId == item.TargetId)?.Baseline.EditIdentity;
+        }
+        if (original is null) return;
+
+        var choice = _liveContext?.Choices.FirstOrDefault(candidate => candidate.SubjectId == original.SubjectId &&
+            candidate.TargetId == item.TargetId) ?? new(original.SubjectId, item.SubjectLabel, item.TargetId,
+            item.TargetLabel, item.TargetId != item.Scope.ClassId);
+        ShowSchoolCardEditor(new(screen, workspace, original, choice));
+        if (!item.IsPending) _ = ReadSchoolEditBaselineAsync();
+    }
+
+    private void ShowSchoolCardEditor(SchoolCardEdit edit)
+    {
+        SetSchoolEditDiscardConfirmation(false);
+        _schoolCardEdit = edit;
+        var draft = PersistedSchoolCardDraft;
+        _schoolEditBaseline = draft?.Baseline;
+        _schoolEditReview = null;
+        _schoolEditConflictReviewed = draft is null;
+        _schoolEditAccess = SchoolEditAccess.Unchecked;
+        _schoolEditMessage = "";
+        SetFeedback("");
+        OpenEntry();
+    }
+
+    private bool SchoolEditScopeIsCurrent(SchoolCardEdit edit) => !_schoolEditScopeExpired && _schoolNotices && _noticeScreen == edit.Screen &&
+        edit.Screen.Session is { } session && _liveContext is { } context &&
+        context.Scope(edit.Original.Origin, _boardDate) == edit.Workspace.Scope &&
+        session.BindingId == edit.Workspace.Scope.BindingId && session.SchoolId == edit.Workspace.Scope.SchoolId;
+
+    private void ExpireSchoolCardEditScope()
+    {
+        if (!IsSchoolCardEditing || _schoolEditScopeExpired) return;
+        _schoolEditScopeExpired = true;
+        SetSchoolEditDiscardConfirmation(false);
+        _schoolEditReview = null;
+        _schoolEditMessage = "学校或日期范围已变化。原草稿留在原范围内。";
+        _schoolEditJob?.Cancel();
+        NotifySchoolEditAvailability();
+        UpdateLiveEntry();
+    }
+
+    private void SyncSchoolEditWorkspace()
+    {
+        SchoolEntryScope? scope = _schoolNotices && _noticeScreen is { Session: not null } screen && _liveScreen == screen &&
+            _liveContext is { } context ? context.Scope(new Uri(screen.Origin), _boardDate) : null;
+        if (_schoolCardEdit is { } edit && edit.Workspace.Scope != scope)
+        {
+            ExpireSchoolCardEditScope();
+            if (!FlushDrafts()) return;
+            ResetSchoolCardEditor();
+            if (Editing) ChangeSection(Section.Board);
+        }
+        if (_schoolEditWorkspace?.Scope != scope)
+        {
+            _schoolEditWorkspace = _otherSchoolEditWorkspaces.FirstOrDefault(workspace => workspace.Scope == scope);
+            if (scope is not null && _schoolEditWorkspace is null)
+                RunLocal(() => _schoolEditWorkspace = new(_entryProfile, scope), clearFeedback: false);
+            _otherSchoolEditWorkspaces = [];
+            if (scope is not null)
+                RunLocal(() => _otherSchoolEditWorkspaces = SchoolPublicationEditWorkspace.FindRecoverableWorkspaces(_entryProfile, scope)
+                    .Where(workspace => workspace.Scope != scope).ToArray(), clearFeedback: false);
+        }
+        NotifySchoolEditAvailability();
+    }
+
+    private void UpdateSchoolEditEntries()
+    {
+        SchoolEditEntry[] items = ActiveSchoolEditScope is { } scope && _schoolEditWorkspace is { } current && current.Scope == scope
+            ? _otherSchoolEditWorkspaces.Prepend(current)
+                .Where(workspace => (workspace.Scope with { Date = scope.Date }) == scope)
+                .SelectMany(ListSchoolEditEntries)
+                .OrderByDescending(item => item.IsPending).ThenByDescending(item => item.Scope.Date)
+                .ThenBy(item => item.SubjectLabel, StringComparer.CurrentCulture)
+                .ThenBy(item => item.TargetLabel, StringComparer.CurrentCulture).ThenBy(item => item.PublicationId, StringComparer.Ordinal).ToArray()
+            : [];
+        if (SchoolEditEntries.SequenceEqual(items)) return;
+        SchoolEditEntries = items;
+        Changed(nameof(SchoolEditEntries));
+        Changed(nameof(HasPendingSchoolEdit));
+        Changed(nameof(HasSchoolEditEntries));
+        Changed(nameof(CanOpenSchoolEditEntries));
+        Changed(nameof(SchoolEditEntriesLabel));
+    }
+
+    private static IEnumerable<SchoolEditEntry> ListSchoolEditEntries(SchoolPublicationEditWorkspace workspace)
+    {
+        foreach (var result in workspace.Results.Where(IsPendingSchoolEdit))
+            yield return Row(result.Operation.Original.PublicationId, result.Operation.TargetWorkspaceId,
+                result.Operation.RequestId, result.SubjectLabel, result.TargetLabel);
+        foreach (var draft in workspace.UnsentDrafts)
+            yield return Row(draft.Baseline.EditIdentity!.PublicationId, draft.Draft.TargetId, null, draft.SubjectLabel, draft.TargetLabel);
+
+        SchoolEditEntry Row(string publicationId, string targetId, Guid? requestId, string subject, string target) =>
+            new(workspace.Scope, publicationId, targetId, requestId,
+                string.IsNullOrWhiteSpace(subject) ? "原作业" : subject, string.IsNullOrWhiteSpace(target) ? "原班组" : target);
+    }
+
+    private void NotifySchoolEditAvailability()
+    {
+        UpdateSchoolEditEntries();
+        var availability = (ActiveSchoolEditScope, _liveContext?.SupportsPublicationEditReceiptLookup == true,
+            string.Join('\n', (_liveContext?.Choices ?? []).Select(item => $"{item.SubjectId}\t{item.TargetId}").Order(StringComparer.Ordinal)));
+        if (availability == _schoolEditAvailability) return;
+        _schoolEditAvailability = availability;
+        SchoolEditAvailabilityVersion++;
+        Changed(nameof(SchoolEditAvailabilityVersion));
+    }
+
+    private void ResetSchoolCardEditor()
+    {
+        var previous = _schoolEditJob;
+        _schoolEditJob = null;
+        _schoolCardEdit = null;
+        _schoolEditBaseline = null;
+        _schoolEditReview = null;
+        _schoolEditConflictReviewed = false;
+        _schoolEditAccess = SchoolEditAccess.Unchecked;
+        _schoolEditScopeExpired = false;
+        _schoolEditMessage = "";
+        previous?.Cancel();
+        SetSchoolEditDiscardConfirmation(false);
+        UpdateSchoolEditEntries();
+    }
+
+    private static SchoolEntryDraft DraftFromSchoolVersion(SchoolPublicationVersion version, SchoolEntryChoice choice) =>
+        new(choice.SubjectId, choice.TargetId, version.Content, version.Optional, version.Bring,
+            version.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+
+    private void StageSchoolCardDraft(SchoolEntryDraft draft)
+    {
+        if (!CanEditSchoolCardDraft || SchoolCardDraft == draft || _schoolCardEdit is not { } edit || _schoolEditBaseline is not { } baseline)
+            return;
+        edit.Workspace.Stage(baseline, draft, edit.Choice.Subject, edit.Choice.Target);
+        _draftTimer.Stop();
+        _draftTimer.Start();
+        UpdateLiveEntry();
+    }
+
+    private async Task ReadSchoolEditBaselineAsync()
+    {
+        if (_schoolCardEdit is not { } edit || ShowSchoolEditRecovery) return;
+        string offline = SchoolCardDraft is null ? "暂时读不到原作业，请稍后刷新。" : "离线草稿可继续编辑。联网后点「刷新原作业」。";
+        await RunSchoolEditNetworkAsync(edit, "正在读取原作业…", offline,
+            async (session, request) =>
+            {
+                var context = await ReadFreshSchoolEditContextAsync(edit, session, request.Token);
+                if (!SchoolEditRequestIsCurrent(edit, request)) return;
+                if (!context.Choices.Any(choice => SameLiveDestination(edit.Choice, choice)))
+                {
+                    MarkSchoolEditUnavailable("原班组暂不可修改。可选中复制草稿。");
+                    return;
+                }
+                var current = await _noticeClient.ReadPublicationCurrentAsync(edit.Original.Origin, session, edit.Original, request.Token);
+                if (!SchoolEditRequestIsCurrent(edit, request)) return;
+                ReplaceOrCompareSchoolBaseline(edit, current);
+            });
+    }
+
+    private void ReplaceOrCompareSchoolBaseline(SchoolCardEdit edit, SchoolPublicationVersion current)
+    {
+        _schoolEditAccess = SchoolEditAccess.Available;
+        if (PersistedSchoolCardDraft is { } saved && (saved.Baseline.Revision != current.Revision || SchoolEditConflictNeedsReview))
+        {
+            _schoolEditBaseline = saved.Baseline;
+            _schoolEditReview = new(current, DraftFromSchoolVersion(saved.Baseline, edit.Choice), saved.Draft,
+                DraftFromSchoolVersion(current, edit.Choice));
+            _schoolEditMessage = _schoolEditReview.IsResolved ? "可将学校的改动合入草稿。" : "请为双方都改过的项目选一个版本。";
+            return;
+        }
+        _schoolEditBaseline = current;
+        _schoolEditReview = null;
+        _schoolEditMessage = "";
+    }
+
+    private void MarkSchoolEditUnavailable(string message)
+    {
+        _schoolEditAccess = SchoolEditAccess.Unavailable;
+        _schoolEditReview = null;
+        _schoolEditMessage = SchoolCardDraft is null ? "原作业或班组已不可修改。" : message;
+    }
+
+    private void ReloadSchoolEditVersion()
+    {
+        if (_schoolCardEdit is not { } edit) return;
+        if (_schoolEditReview is not { IsResolved: true } review)
+        {
+            _ = ReadSchoolEditBaselineAsync();
+            return;
+        }
+        var merged = review.ResolvedDraft();
+        if (!RunLocal(() => edit.Workspace.Stage(review.Latest, merged, edit.Choice.Subject, edit.Choice.Target,
+            persistImmediately: true)))
+        {
+            _schoolEditMessage = "合并未能保存到本机。原草稿和所选版本已保留，请重试。";
+            UpdateLiveEntry();
+            return;
+        }
+        _schoolEditBaseline = review.Latest;
+        _schoolEditReview = null;
+        _schoolEditConflictReviewed = true;
+        _schoolEditMessage = merged == DraftFromSchoolVersion(review.Latest, edit.Choice)
+            ? "已采用学校最新版，当前没有待保存的修改。"
+            : "已合入草稿。点「保存修改」即可提交。";
+        UpdateLiveEntry();
+    }
+
+    private async Task SaveSchoolCardEditAsync(bool retry = false)
+    {
+        if (_schoolCardEdit is not { } edit || (retry ? !CanRetrySchoolEdit : !CanSaveSchoolCardDraft) || !FlushDrafts()) return;
+        var draft = SchoolCardDraft;
+        var previous = retry ? CurrentSchoolEditResult : null;
+        await RunSchoolEditNetworkAsync(edit, "正在保存作业修改…", "修改结果待核实，请按原编号查询。",
+            async (session, request) =>
+            {
+                var context = await ReadFreshSchoolEditContextAsync(edit, session, request.Token);
+                if (!SchoolEditRequestIsCurrent(edit, request)) return;
+                if (!context.Choices.Any(choice => SameLiveDestination(choice, edit.Choice)))
+                {
+                    if (ShowSchoolEditRecovery) _schoolEditMessage = "原班组已不可修改。仍可查原回执。";
+                    else MarkSchoolEditUnavailable("原班组暂不可修改。可选中复制草稿。");
+                    return;
+                }
+                var operation = previous is { } frozen ? edit.Workspace.BeginRetry(frozen.Operation.RequestId).Operation
+                    : edit.Workspace.Queue(SchoolNoticeClient.PreparePublicationEdit(context, _schoolEditBaseline!, draft!, Guid.NewGuid())).Operation;
+                _schoolEditConflictReviewed = false;
+                NotifySchoolEditAvailability();
+                UpdateLiveEntry();
+                try
+                {
+                    var receipt = await _noticeClient.SubmitPublicationEditAsync(edit.Original.Origin, session, context, operation, request.Token);
+                    if (SchoolEditRequestIsCurrent(edit, request)) FinishSchoolCardEdit(edit, operation.RequestId, receipt, recovered: false);
+                }
+                catch (SchoolNoticeException error) when (error.IsKvFailure && IsSchoolEditRejected(error) && SchoolEditRequestIsCurrent(edit, request))
+                {
+                    string message = error.Code switch
+                    {
+                        "PUBLICATION_VALIDATION_FAILED" => "学校无法保存这份内容。请检查正文、选做和需带，草稿已保留。",
+                        "DUPLICATE_ASSIGNMENT_SUSPECTED" => "学校发现相似作业，请核对板面。原编辑草稿已保留。",
+                        _ => "学校版本或去向已变化，原编辑草稿已保留。"
+                    };
+                    edit.Workspace.Reject(operation.RequestId, message);
+                    _schoolEditConflictReviewed = error.Code is "PUBLICATION_VALIDATION_FAILED" or "DUPLICATE_ASSIGNMENT_SUSPECTED";
+                    NotifySchoolEditAvailability();
+                    _schoolEditMessage = message;
+                    if (error.Code is "PUBLICATION_REVISION_CONFLICT" or "SCREEN_PUBLICATION_EDIT_SCOPE_CHANGED")
+                    {
+                        _schoolEditAccess = SchoolEditAccess.Unchecked;
+                        var latest = await _noticeClient.ReadPublicationCurrentAsync(edit.Original.Origin, session, edit.Original, request.Token);
+                        if (SchoolEditRequestIsCurrent(edit, request)) ReplaceOrCompareSchoolBaseline(edit, latest);
+                    }
+                    else if (IsUnavailableSchoolPublication(error))
+                        MarkSchoolEditUnavailable("原作业已不可修改。可选中复制草稿。");
+                }
+            });
+    }
+
+    private static bool IsSchoolEditRejected(SchoolNoticeException error) => error.Code is "PUBLICATION_REVISION_CONFLICT" or
+        "PUBLICATION_VALIDATION_FAILED" or "SCREEN_PUBLICATION_EDIT_SCOPE_CHANGED" or "SCREEN_PUBLICATION_EDIT_SCOPE_REQUIRED" or
+        "PUBLICATION_NOT_FOUND" or "SCREEN_PUBLICATION_NOT_EDITABLE" or "SCREEN_TARGET_FORBIDDEN" or "SCREEN_TARGET_CHANGE_FORBIDDEN" or
+        "DUPLICATE_ASSIGNMENT_SUSPECTED" or "PUBLICATION_COURSE_GROUP_CHANGED";
+
+    private static bool IsUnavailableSchoolPublication(SchoolNoticeException error) => error.IsKvFailure &&
+        error.Code is "PUBLICATION_NOT_FOUND" or "SCREEN_PUBLICATION_NOT_EDITABLE" or "SCREEN_TARGET_FORBIDDEN";
+
+    private async Task VerifySchoolEditAsync()
+    {
+        if (_schoolCardEdit is not { } edit || CurrentSchoolEditResult is not { } pending || !CanVerifySchoolEdit) return;
+        await RunSchoolEditNetworkAsync(edit, "正在查原修改回执…", "暂时无法查询原修改，请稍后重试。",
+            async (session, request) =>
+            {
+                var context = await ReadFreshSchoolEditContextAsync(edit, session, request.Token);
+                if (!SchoolEditRequestIsCurrent(edit, request)) return;
+                var receipt = await _noticeClient.FindPublicationEditAsync(edit.Original.Origin, session, context, pending.Operation, request.Token);
+                if (!SchoolEditRequestIsCurrent(edit, request)) return;
+                if (receipt is null)
+                {
+                    edit.Workspace.MarkNotFound(pending.Operation.RequestId);
+                    _schoolEditMessage = "";
+                    return;
+                }
+                FinishSchoolCardEdit(edit, pending.Operation.RequestId, receipt, recovered: true);
+            });
+    }
+
+    private async Task<SchoolEntryContext> ReadFreshSchoolEditContextAsync(SchoolCardEdit edit, SchoolScreenSession session, CancellationToken cancellation)
+    {
+        var context = await _noticeClient.ReadEntryContextAsync(edit.Original.Origin, session, cancellation);
+        if (context.Scope(edit.Original.Origin, edit.Workspace.Scope.Date) != edit.Workspace.Scope)
+            throw new SchoolEditScopeChangedException(context);
+        if (!context.SupportsPublicationEditReceiptLookup)
+            throw new InvalidDataException("学校当前不支持作业修改回执。");
+        return context;
+    }
+
+    private bool SchoolEditRequestIsCurrent(SchoolCardEdit edit, CancellationTokenSource request) =>
+        ReferenceEquals(_schoolEditJob, request) && ReferenceEquals(_schoolCardEdit, edit) && SchoolEditScopeIsCurrent(edit);
+
+    private async Task RunSchoolEditNetworkAsync(SchoolCardEdit edit, string busy, string unavailable,
+        Func<SchoolScreenSession, CancellationTokenSource, Task> work)
+    {
+        if (SchoolEditLoading || !SchoolEditScopeIsCurrent(edit) || edit.Screen.Session is not { } session) return;
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        _schoolEditJob = request;
+        _schoolEditMessage = busy;
+        UpdateLiveEntry();
+        try { await work(session, request); }
+        catch (SchoolEditScopeChangedException error)
+        {
+            if (!SchoolEditRequestIsCurrent(edit, request)) return;
+            ExpireSchoolCardEditScope();
+            ApplyVerifiedLiveContext(edit.Screen, session, error.Context);
+            SetLiveSaveNotice("学校已切换班级或学期。原草稿仍保留在原范围内。");
+        }
+        catch (SchoolNoticeException error) when (error.IsBindingRevoked)
+        {
+            if (!SchoolEditRequestIsCurrent(edit, request)) return;
+            ExpireSchoolCardEditScope();
+            InvalidateNoticeScreen(edit.Screen);
+            _noticeTimer.Stop();
+            SetNoticeStatus("学校大屏绑定已失效，请重新连接");
+            ApplySchoolNoticeBoard();
+        }
+        catch (SchoolNoticeException error) when (IsUnavailableSchoolPublication(error) && !ShowSchoolEditRecovery)
+        {
+            if (SchoolEditRequestIsCurrent(edit, request))
+                MarkSchoolEditUnavailable("原作业已不可修改。可选中复制草稿。");
+        }
+        catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
+        {
+            if (SchoolEditRequestIsCurrent(edit, request))
+                _schoolEditMessage = SchoolEditDraftUnavailable ? "暂时无法刷新。草稿仍可查看和复制。"
+                    : SchoolEditConflictNeedsReview ? CurrentSchoolEditResult?.Error ?? ""
+                    : ShowSchoolEditRecovery || _schoolEditAccess == SchoolEditAccess.Unchecked ? unavailable
+                    : error is InvalidOperationException && error.Message.StartsWith("请先将“今日无作业”", StringComparison.Ordinal)
+                        ? error.Message : "未完成本次修改，草稿已保留。";
+        }
+        finally
+        {
+            if (ReferenceEquals(_schoolEditJob, request))
+            {
+                _schoolEditJob = null;
+                UpdateLiveEntry();
+            }
+        }
+    }
+
+    private void FinishSchoolCardEdit(SchoolCardEdit edit, Guid requestId, SchoolPublicationEditReceipt receipt, bool recovered)
+    {
+        edit.Workspace.Accept(requestId, receipt, recovered);
+        NotifySchoolEditAvailability();
+        SchoolEditFocusPublicationId = receipt.PublicationId;
+        CloseEntry();
+        SetLiveSaveNotice(recovered ? $"{edit.Choice.Subject}修改已保存 · 原编号已查回" : $"{edit.Choice.Subject}修改已保存");
+        if (!_noticeConnectionOpen) CancelNoticeRequest();
+        RequestLiveBoardRefresh();
+    }
+}
