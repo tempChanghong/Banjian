@@ -8,9 +8,13 @@ permissions:
 
 jobs:
   receipt:
-    name: Original receipt with PostgreSQL
+    name: KV ${{ matrix.scenario }} with PostgreSQL
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [receipt, homework-history, homework-edit]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,15 +54,27 @@ jobs:
         run: |
           pnpm --dir $env:KV_PATH install --frozen-lockfile
           if ($LASTEXITCODE -ne 0) { throw "KV dependency installation failed with exit $LASTEXITCODE." }
-      - name: Read the board and recover the original receipt in separate processes
+      - name: Run the isolated KV check
         shell: pwsh
+        env:
+          KV_SCENARIO: ${{ matrix.scenario }}
         run: |
-          ./tests/Invoke-KvReceiptChecks.ps1 -KvPath $env:KV_PATH -KvCommit $env:KV_COMMIT `
-            -EvidenceDirectory (Join-Path $env:RUNNER_TEMP 'banjian-kv-receipt')
-      - name: Save sanitized receipt results
+          $check = @{
+            KvPath = $env:KV_PATH
+            KvCommit = $env:KV_COMMIT
+            EvidenceDirectory = Join-Path $env:RUNNER_TEMP "banjian-kv-$env:KV_SCENARIO"
+          }
+          switch ($env:KV_SCENARIO) {
+            'receipt' { }
+            'homework-history' { $check.HomeworkHistory = $true }
+            'homework-edit' { $check.HomeworkEdit = $true }
+            default { throw "Unknown KV check: $env:KV_SCENARIO" }
+          }
+          ./tests/Invoke-KvReceiptChecks.ps1 @check
+      - name: Save sanitized KV results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: banjian-kv-receipt-results
-          path: ${{ runner.temp }}/banjian-kv-receipt/report/
+          name: banjian-kv-${{ matrix.scenario }}-results
+          path: ${{ runner.temp }}/banjian-kv-${{ matrix.scenario }}/report/
           if-no-files-found: ignore
