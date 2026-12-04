@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -42,28 +43,10 @@ internal static partial class DesktopChecks
                 await CheckReference(model, narrow, 840, 600);
                 await CheckBrandFallback(window, "brand-fallback-840x600");
 
-                window.Width = 1920;
-                window.Height = 1050;
-                await WaitForLayout();
-                var wide = await Capture(window, "preview-roomy");
-                Require(wide.OnePageOutcome == "full" && wide.Slots.Length == 6 && wide.Slots.All(slot => !slot.Preview) &&
-                        wide.Canvas.Height > compact.Canvas.Height && wide.BodySizes.Min() > compact.BodySizes.Min(),
-                    $"Six assignments remain complete and the roomy board grows its minimum body type ({compact.BodySizes.Min():g} → {wide.BodySizes.Min():g} DIP)", checks);
-                var math = CardButtons(window).Single(button => button.CommandParameter is BoardCard { IsFeatured: true });
-                var firstParagraph = math.GetVisualDescendants().OfType<TextBlock>()
-                    .First(text => text.IsEffectivelyVisible && text.Classes.Contains("homework-paragraph"));
-                Require(firstParagraph.TranslatePoint(default, math) is { } first && first.Y < math.Bounds.Height * .28,
-                    "The featured assignment starts near its header as the board grows", checks);
-                await CheckBrandFallback(window, "brand-fallback-roomy");
-
-                await Invoke(Named<Button>(window, "BoardModeDistance"));
-                var wideDistance = await Capture(window, "preview-roomy-distance");
+                await CheckRoomyViewports(window, model);
                 window.Width = 1280;
                 window.Height = 720;
                 await WaitForLayout();
-                var compactDistance = await Capture(window, "preview-1280x720-distance");
-                Require(wideDistance.BodySizes.Min() > compactDistance.BodySizes.Min(),
-                    $"Distance also grows when there is more space ({compactDistance.BodySizes.Min():g} → {wideDistance.BodySizes.Min():g} DIP)", checks);
 
                 await Invoke(Named<Button>(window, "BoardModeOnePage"));
                 await WaitForNotice(() => !window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().IsBoardAnimating);
@@ -100,6 +83,73 @@ internal static partial class DesktopChecks
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
 
+        async Task CheckRoomyViewports(MainWindow window, BoardViewModel model)
+        {
+            var surface = Named<ContentControl>(window, "BoardSurface");
+            var spread = (BoardSpread)surface.Content!;
+            var compactSize = new Size(1280, 720);
+            var roomySize = new Size(1920, 1050);
+            var client = window.ClientSize;
+            var chrome = new Size(client.Width - spread.Bounds.Width, client.Height - spread.Bounds.Height);
+
+            // A Canvas arranges its child at its desired size even when Win32 caps the enclosing HWND.
+            var viewport = new Canvas();
+            try
+            {
+                surface.Content = viewport;
+                viewport.Children.Add(spread);
+                var compact = await CaptureViewport(compactSize, "viewport-1280x720");
+                var shallow = await CaptureViewport(new Size(1920, 600), "viewport-1920x600");
+                var wide = await CaptureViewport(roomySize, "preview-roomy");
+                Require(wide.Canvas.Width >= compact.Canvas.Width + 500 && wide.Canvas.Height >= compact.Canvas.Height + 250,
+                    $"Roomy typography uses a genuinely larger board ({compact.Canvas.Width:g4}×{compact.Canvas.Height:g4} → " +
+                    $"{wide.Canvas.Width:g4}×{wide.Canvas.Height:g4} DIP) inside the same cloaked native window", checks);
+                Require(wide.OnePageOutcome == "full" && wide.Slots.Length == 6 && wide.Slots.All(slot => !slot.Preview) &&
+                        wide.BodySizes.Min() > compact.BodySizes.Min(),
+                    $"Six assignments remain complete and the roomy board grows its minimum body type ({compact.BodySizes.Min():g} → {wide.BodySizes.Min():g} DIP)", checks);
+                Require(shallow.Canvas.Width == wide.Canvas.Width && shallow.Canvas.Height <= wide.Canvas.Height - 300 &&
+                        shallow.Slots.Select(slot => slot.Subject).SequenceEqual(wide.Slots.Select(slot => slot.Subject)) &&
+                        shallow.BodySizes.Min() >= 18 && shallow.BodySizes.Min() <= wide.BodySizes.Min(),
+                    $"The wide but shallow board keeps all six subjects in order with readable body type ({shallow.BodySizes.Min():g} DIP)", checks);
+
+                var math = CardButtons(window).Single(button => button.CommandParameter is BoardCard { IsFeatured: true });
+                var firstParagraph = math.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.IsEffectivelyVisible && text.Classes.Contains("homework-paragraph"));
+                Require(firstParagraph.TranslatePoint(default, math) is { } first && first.Y < math.Bounds.Height * .28,
+                    "The featured assignment starts near its header as the board grows", checks);
+                await CheckBrandFallback(window, "brand-fallback-roomy", spread);
+
+                await Invoke(Named<Button>(window, "BoardModeDistance"));
+                var wideDistance = await CaptureViewport(roomySize, "preview-roomy-distance");
+                Require(wideDistance.Pages == 1 && wideDistance.Slots.Length == 6 && wideDistance.Slots.All(slot => !slot.Preview) &&
+                        wideDistance.BoardSurface == wide.BoardSurface,
+                    "Roomy distance mode keeps all six complete assignments on the same measured surface", checks);
+                var compactDistance = await CaptureViewport(compactSize, "preview-1280x720-distance");
+                Require(wideDistance.BodySizes.Min() > compactDistance.BodySizes.Min(),
+                    $"Distance also grows when there is more space ({compactDistance.BodySizes.Min():g} → {wideDistance.BodySizes.Min():g} DIP)", checks);
+            }
+            finally
+            {
+                viewport.Children.Remove(spread);
+                spread.ClearValue(Control.WidthProperty);
+                spread.ClearValue(Control.HeightProperty);
+                surface.Content = spread;
+                model.Resize(client.Width, client.Height, keyboardOpen: false, keyboardInset: 0);
+            }
+
+            async Task<BoardTypography> CaptureViewport(Size target, string name)
+            {
+                spread.Width = target.Width - chrome.Width;
+                spread.Height = target.Height - chrome.Height;
+                model.Resize(target.Width, target.Height, keyboardOpen: false, keyboardInset: 0);
+                await WaitForLayout();
+                Require(TopLevel.GetTopLevel(spread) == window && window.ClientSize == client &&
+                        Math.Abs(spread.Bounds.Width - spread.Width) <= 1 && Math.Abs(spread.Bounds.Height - spread.Height) <= 1,
+                    $"{name}: the board was arranged for {target.Width:g}×{target.Height:g} DIP without resizing the native window", checks);
+                return await Capture(window, name, spread);
+            }
+        }
+
         async Task CheckReference(BoardViewModel model, BoardTypography preview, int width, int height)
         {
             var reference = await Open(Path.Combine(profile, $"explicit-replay-{width}"), width, height, BoardPresentation.Spread,
@@ -114,10 +164,10 @@ internal static partial class DesktopChecks
             finally { reference.Window.Close(); }
         }
 
-        async Task<BoardTypography> Capture(Window window, string name)
+        async Task<BoardTypography> Capture(Window window, string name, BoardSpread? spread = null)
         {
             await WaitForNotice(() => !window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().IsBoardAnimating);
-            await Snapshot(window, output, name + ".png");
+            await CaptureFrame(window, name, spread);
             var typography = ReadTypography(window);
             Require(typography.InkFits, $"{name}: real paragraph glyph bounds fit without clipping", checks);
             CheckBrandInk(window);
@@ -125,7 +175,7 @@ internal static partial class DesktopChecks
             return typography;
         }
 
-        async Task CheckBrandFallback(Window window, string name)
+        async Task CheckBrandFallback(Window window, string name, BoardSpread? spread = null)
         {
             var brand = VisibleNamedText(window, "BoardBrand");
             var family = brand.FontFamily;
@@ -134,9 +184,25 @@ internal static partial class DesktopChecks
                 brand.FontFamily = new FontFamily("Segoe UI");
                 await WaitForLayout();
                 CheckBrandInk(window);
-                await Snapshot(window, output, name + ".png");
+                await CaptureFrame(window, name, spread);
             }
             finally { brand.FontFamily = family; }
+        }
+
+        async Task CaptureFrame(Window window, string name, BoardSpread? spread)
+        {
+            if (spread is null)
+            {
+                await Snapshot(window, output, name + ".png");
+                return;
+            }
+
+            double scale = window.RenderScaling;
+            var pixels = new PixelSize((int)Math.Ceiling(spread.Bounds.Width * scale),
+                (int)Math.Ceiling(spread.Bounds.Height * scale));
+            using var bitmap = new RenderTargetBitmap(pixels, new Vector(96 * scale, 96 * scale));
+            bitmap.Render(spread);
+            bitmap.Save(Path.Combine(output, name + ".png"), new PngBitmapEncoderOptions());
         }
 
         void CheckBrandInk(Window window)
@@ -173,11 +239,13 @@ internal static partial class DesktopChecks
         bool Fits((Button Card, TextBlock Text) item) => item.Text.TranslatePoint(default, item.Card) is { } origin &&
             origin.Y >= -1 && origin.Y + item.Text.TextLayout.Height <= item.Card.Bounds.Height + 1 &&
             item.Text.TextLayout.Height <= item.Text.Bounds.Height + 1 && item.Text.TextLayout.TextLines.All(line =>
-                !line.HasCollapsed && line.Width <= item.Text.Bounds.Width + 2);
+                !line.HasCollapsed && !line.HasOverflowed && line.Width <= item.Text.Bounds.Width + 2);
+        var surface = window.GetVisualDescendants().OfType<BoardSpread>().Single();
         return new(CanvasBounds(window), window.RenderScaling, replay.OnePageOutcome, replay.Pages[replay.CurrentPage].Slots,
-            paragraphs.Select(item => item.Text.FontSize).Distinct().Order().ToArray(), paragraphs.Length > 0 && paragraphs.All(Fits));
+            paragraphs.Select(item => item.Text.FontSize).Distinct().Order().ToArray(), paragraphs.Length > 0 && paragraphs.All(Fits),
+            surface.Bounds.Size, window.ClientSize, replay.Pages.Length);
     }
 
     private sealed record BoardTypography(Rect Canvas, double Scale, string? OnePageOutcome, ReplaySlot[] Slots,
-        double[] BodySizes, bool InkFits);
+        double[] BodySizes, bool InkFits, Size BoardSurface, Size NativeClient, int Pages);
 }
