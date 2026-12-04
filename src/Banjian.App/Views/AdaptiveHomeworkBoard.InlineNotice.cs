@@ -14,6 +14,7 @@ namespace Banjian.Views;
 internal sealed partial class AdaptiveHomeworkBoard
 {
     private const int NoticeMeasureLimit = 4096;
+    private const double MultiSubjectSideNoticeWidth = 1460;
     private static readonly IBrush NoticeUrgent = Brush.Parse("#E6998C");
     private static readonly IBrush NoticeUrgentSurface = Brush.Parse("#281C19");
     private static readonly IBrush NoticeSurface = Brush.Parse("#242018");
@@ -114,12 +115,15 @@ internal sealed partial class AdaptiveHomeworkBoard
         double width, double height, double reserve)
     {
         string? baselineOutcome = _onePageOutcome;
-        (Layout Page, string? Outcome, int VisibleLength)? best = null;
+        double baselineType = cards.Count is >= 4 and <= 6 && width >= MultiSubjectSideNoticeWidth
+            ? SmallestHomeworkBody(baseline) : 0;
+        (Layout Page, string? Outcome, (double Body, bool Complete, int Length) Score)? best = null;
         foreach (var (bounds, side) in NoticeRegions(cards.Count, width, height))
         {
             var placement = MakeNoticePlacement(notice, bounds, side, out int visibleLength, out bool complete);
             if (placement is null) continue;
-            if (best is { } current && !complete && visibleLength <= current.VisibleLength) continue;
+            if (best is { } current && current.Score.Body == baselineType &&
+                !complete && visibleLength <= current.Score.Length) continue;
 
             double workWidth = side ? bounds.X : width;
             double workHeight = side ? height : height - bounds.Height;
@@ -130,6 +134,11 @@ internal sealed partial class AdaptiveHomeworkBoard
                 continue;
             }
 
+            // Prefer preserving the current homework type before spending more space on the notice.
+            double body = baselineType == 0 ? 0 : Math.Min(baselineType, SmallestHomeworkBody(candidate));
+            var score = (Body: body, Complete: complete, Length: visibleLength);
+            if (best is { } previous && score.CompareTo(previous.Score) <= 0) continue;
+
             var page = candidate with
             {
                 Notice = placement,
@@ -138,12 +147,19 @@ internal sealed partial class AdaptiveHomeworkBoard
                     Bounds = item.Bounds.Translate(new Vector(0, bounds.Height))
                 }).ToArray()
             };
-            if (complete) return page;
-            best = (page, _onePageOutcome, visibleLength);
+            if (complete && body == baselineType) return page;
+            best = (page, _onePageOutcome, score);
         }
         _onePageOutcome = best is { } fitted ? fitted.Outcome : baselineOutcome;
         return best?.Page;
     }
+
+    private static double SmallestHomeworkBody(Layout layout) => layout.Cards
+        .SelectMany(slot => HomeworkLabels(slot.Button))
+        .Where(label => label.IsBody)
+        .Select(label => label.FontSize)
+        .DefaultIfEmpty(0)
+        .Min();
 
     private InlineNoticePlacement? MakeNoticePlacement(SchoolNotice notice, Rect bounds, bool side) =>
         MakeNoticePlacement(notice, bounds, side, out _, out _, allowReaderLink: true);
@@ -190,7 +206,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private static IEnumerable<(Rect Bounds, bool Side)> NoticeRegions(int count, double width, double height)
     {
-        if ((count <= 3 && width >= 980) || (count <= 6 && width >= 1460))
+        if ((count <= 3 && width >= 980) || (count <= 6 && width >= MultiSubjectSideNoticeWidth))
         {
             double noticeWidth = Math.Floor(Math.Clamp(width * .28, 300, 450));
             yield return (new(width - noticeWidth, 0, noticeWidth, height), true);
@@ -325,14 +341,14 @@ internal sealed partial class AdaptiveHomeworkBoard
         static bool IsPreview(Button button) => AutomationProperties.GetName(button)?.Contains("预览", StringComparison.Ordinal) == true;
     }
 
-    private static IEnumerable<(string Text, bool IsBody, bool Complete)> HomeworkLabels(Control control)
+    private static IEnumerable<(string Text, bool IsBody, bool Complete, double FontSize)> HomeworkLabels(Control control)
     {
         if (control is TextBlock label)
         {
             string? text = label.Inlines is { Count: > 0 } inlines ? inlines.Text : label.Text;
             bool isBody = label.Classes.Contains("homework-paragraph");
             if (!string.IsNullOrWhiteSpace(text) && (isBody || text is not ("阅读全文 →" or "阅读全文 · 需带 →" or "预览 · 阅读全文 →")))
-                yield return (text, isBody, label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed));
+                yield return (text, isBody, label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed), label.FontSize);
         }
         IEnumerable<Control> children = control switch
         {

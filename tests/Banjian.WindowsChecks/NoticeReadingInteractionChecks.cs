@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -35,6 +36,7 @@ internal static partial class DesktopChecks
                 await RunScenario("board-notice-band", CheckBoardNoticeBand);
                 await RunScenario("crowded-school-board", CheckCrowdedSchoolBoard);
                 await RunScenario("inline-school-notice", CheckInlineSchoolNotice);
+                await RunScenario("roomy-school-notice", CheckRoomySchoolNotice);
             }
             finally
             {
@@ -747,6 +749,131 @@ internal static partial class DesktopChecks
                 VisibleText(card).Any(label => Text(label).Contains(item.BringDate, StringComparison.Ordinal) &&
                     Text(label).Contains(item.Bring, StringComparison.Ordinal) &&
                     label.TextLayout.TextLines.Count > 0 && label.TextLayout.TextLines.All(line => !line.HasCollapsed));
+        }
+
+        async Task CheckRoomySchoolNotice(MainWindow window, BoardViewModel model, NoticeReadingFeed feed)
+        {
+            feed.Rows = [];
+            feed.Homework = TrialBoard.Cards.Select(card =>
+                new NoticeReadingFeed.HomeworkRow($"roomy-{card.SubjectId}", card.Subject, card.Body, true)).ToArray();
+            await Poll(model, () => model.Notices.Count == 0 && model.AllCards.Count == feed.Homework.Length);
+            await WaitForLayout();
+
+            var surface = Named<ContentControl>(window, "BoardSurface");
+            var spread = (BoardSpread)surface.Content!;
+            var client = window.ClientSize;
+            var target = new Size(1920, 1050);
+            var targetSurface = new Size(target.Width - (client.Width - spread.Bounds.Width),
+                target.Height - (client.Height - spread.Bounds.Height));
+            var viewport = new Canvas();
+            try
+            {
+                // Keep the original Win32 window size and measure the same production board at the target viewport.
+                surface.Content = viewport;
+                viewport.Children.Add(spread);
+                spread.Width = targetSurface.Width;
+                spread.Height = targetSurface.Height;
+                model.Resize(target.Width, target.Height, keyboardOpen: false, keyboardInset: 0);
+                var board = spread.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                await WaitForLayout();
+                await WaitForNotice(() => !board.IsBoardAnimating);
+                Require(TopLevel.GetTopLevel(spread) == window && window.ClientSize == client &&
+                        Math.Abs(spread.Bounds.Width - targetSurface.Width) <= 1 &&
+                        Math.Abs(spread.Bounds.Height - targetSurface.Height) <= 1 &&
+                        board.Bounds.Width >= 1800 && board.Bounds.Height >= 750,
+                    $"Wide notice fixture uses a {board.Bounds.Width:g}×{board.Bounds.Height:g} DIP board without resizing the native window", checks);
+
+                var (before, beforeSize) = ReadFullBoard("Before the long notice");
+                CaptureWideBoard("16-roomy-homework-baseline.png");
+
+                const string firstSentence = "请各班课代表把周练交到年级办公室。";
+                const string id = "roomy-urgent";
+                var urgent = new NoticeReadingFeed.NoticeRowData(id, "本周作业收交安排", firstSentence + "\n\n" +
+                    string.Join("\n\n", Enumerable.Range(1, 24)
+                        .Select(i => $"第 {i} 项，请按班级与科目分开整理补交的材料。")), "URGENT");
+                feed.Rows = [urgent];
+                await Poll(model, () => model.Notices is [{ Id: id }]);
+                await WaitForLayout();
+                await WaitForNotice(() => !board.IsBoardAnimating);
+
+                CaptureWideBoard("17-roomy-homework-with-notice.png");
+                var (after, afterSize) = ReadFullBoard("With the long notice");
+                Require(after.Select(slot => slot.Subject).SequenceEqual(before.Select(slot => slot.Subject)),
+                    "The long notice keeps the six wide-board assignments in their original order", checks);
+
+                var inline = Named<Control>(window, "InlineSchoolNotice");
+                var action = Named<Button>(window, "ReadInlineSchoolNotice");
+                windows["roomy-school-notice"] = new
+                {
+                    native = WindowSize(window), target, board = board.Bounds.Size,
+                    homeworkBodyBeforeDip = beforeSize, homeworkBodyWithNoticeDip = afterSize,
+                    notice = new Rect(inline.TranslatePoint(default, board)!.Value, inline.Bounds.Size)
+                };
+                Require(VisibleText(BoardNotice(window, model, id)).Any(label => IsCompleteText([label], urgent.Title)) &&
+                        VisibleText(inline).Any(label => Text(label).StartsWith(firstSentence, StringComparison.Ordinal) &&
+                            label.TextLayout.TextLines.Sum(line => line.Length) >= firstSentence.Length &&
+                            label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed)) &&
+                        action.CommandParameter is SchoolNotice item && item.Id == id && !model.NoticeCenterOpen,
+                    "The wide board shows the notice title and complete action sentence without opening a reader", checks);
+                Require(afterSize >= beforeSize,
+                    $"The long notice keeps the six full assignments at their original minimum body size ({beforeSize:g} → {afterSize:g} DIP)", checks);
+
+                Require(action.Focus(NavigationMethod.Tab), "The wide-board notice has a keyboard-focusable original reader action", checks);
+                await Invoke(action);
+                await WaitForNotice(() => model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
+                Require(model.SelectedNotice?.Id == id && GetReader(window).Body.Text == urgent.Body,
+                    "One action on the wide board opens the exact long notice", checks);
+                await Invoke(Named<Button>(window, "CloseNotices"));
+                await WaitForNotice(() => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
+                Require(FocusedNoticeId(window) == id &&
+                        board.CaptureLayoutReplay() is { CurrentPage: 0, Pages: [{ Slots: var returned }] } &&
+                        returned.SequenceEqual(after),
+                    "Closing the wide-board notice restores focus and the same six assignments", checks);
+
+                (ReplaySlot[] Slots, double MinimumBodyDip) ReadFullBoard(string context)
+                {
+                    var replay = board.CaptureLayoutReplay();
+                    var cards = CardButtons(window).ToArray();
+                    var sizes = new List<double>();
+                    Require(replay.CurrentPage == 0 && replay.Pages.Length == 1 && cards.Length == feed.Homework.Length &&
+                            replay.Pages[0].Slots.Length == cards.Length && replay.Pages[0].Slots.All(slot => !slot.Preview),
+                        $"{context}: all six wide-board assignments fit in full on one page", checks);
+                    foreach (var card in cards)
+                    {
+                        var assignment = (BoardCard)card.CommandParameter!;
+                        var labels = VisibleText(card).ToArray();
+                        var paragraphs = labels.Where(label => label.Classes.Contains("homework-paragraph")).ToArray();
+                        Require(paragraphs.Select(label => label.Text).SequenceEqual(assignment.Body.Split("\n\n")) &&
+                                IsCompleteText(labels, assignment.Deadline) &&
+                                labels.Any(label => Text(label) == $"{assignment.BringLabel}  {assignment.Bring}" &&
+                                    label.TextLayout.TextLines.Count > 0 &&
+                                    label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed)),
+                            $"{context}: {assignment.Subject} retains its full text, deadline and carry date", checks);
+                        sizes.AddRange(paragraphs.Select(label => label.FontSize));
+                    }
+                    Require(UnexpectedBodyBreaks(window) == 0 && sizes.Count > 0,
+                        $"{context}: measured wide-board paragraphs fit without clipping", checks);
+                    return (replay.Pages[0].Slots, sizes.Min());
+                }
+
+                void CaptureWideBoard(string filename)
+                {
+                    double scale = window.RenderScaling;
+                    var pixels = new PixelSize((int)Math.Ceiling(spread.Bounds.Width * scale),
+                        (int)Math.Ceiling(spread.Bounds.Height * scale));
+                    using var bitmap = new RenderTargetBitmap(pixels, new Vector(96 * scale, 96 * scale));
+                    bitmap.Render(spread);
+                    bitmap.Save(Path.Combine(output, filename), new PngBitmapEncoderOptions());
+                }
+            }
+            finally
+            {
+                viewport.Children.Remove(spread);
+                spread.ClearValue(Control.WidthProperty);
+                spread.ClearValue(Control.HeightProperty);
+                surface.Content = spread;
+                model.Resize(client.Width, client.Height, keyboardOpen: false, keyboardInset: 0);
+            }
         }
 
         static async Task OpenFromDock(Window window)
