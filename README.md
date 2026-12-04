@@ -83,7 +83,7 @@ dotnet run --project tests/Banjian.WindowsChecks -c Release -- .artifacts/window
 ```powershell
 $kv = 'D:/CodeProjects/NPEP/NPClassworksKV'
 $commit = (Get-Content tests/kv-receipt-baseline.txt -Raw).Trim()
-pnpm --dir $kv install --frozen-lockfile
+pnpm --dir $kv install --frozen-lockfile --config.node-linker=hoisted
 ./tests/Invoke-KvReceiptChecks.ps1 -KvPath $kv -KvCommit $commit `
   -PostgresBin 'C:/Program Files/PostgreSQL/17/bin' -EvidenceDirectory .artifacts/kv-ci
 ```

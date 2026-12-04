@@ -52,7 +52,8 @@ jobs:
       - name: Install locked KV dependencies
         shell: pwsh
         run: |
-          pnpm --dir $env:KV_PATH install --frozen-lockfile
+          # Keep Prisma resolution independent of Windows junctions.
+          pnpm --dir $env:KV_PATH install --frozen-lockfile --config.node-linker=hoisted
           if ($LASTEXITCODE -ne 0) { throw "KV dependency installation failed with exit $LASTEXITCODE." }
       - name: Run the isolated KV check
         shell: pwsh
