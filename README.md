@@ -22,6 +22,10 @@ dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --board-l
 
 首次启动点「录入作业」即可打开与学校共用的快速录入表单。样例板上，数学自动选中行政班，物理需选择走班 A 组或 B 组。样例只保存本机草稿。旧演示的草稿会在首次打开新版样例工作区时导入，原文件仍可留作备查。连接学校后，同一表单使用学校的去向和草稿。
 
+## Windows 发布候选
+
+[Windows 安装与打包](docs/windows-packaging.md)记录了自包含安装包、同源便携包、SHA-256、覆盖升级和回退的步骤。候选用同一 Windows 用户验学校绑定、草稿和待核对编号，配套 KV 由 `tests/kv-receipt-baseline.txt` 固定。
+
 ## Visual Studio 2026 调试
 
 安装 Visual Studio 的「.NET 桌面开发」工作负载和仓库所需的 .NET 10 SDK。以普通用户打开 `Banjian.sln`，在 Debug 配置下，从工具栏启动下拉菜单选择「班笺 · 本机调试」，按 F5 启动班笺。标题栏显示「录入预览」。点底栏「录入作业」即可打开学校录入使用的新版表单。数学只有一个行政班去向，物理要手动选走班 A 组或 B 组。调试入口可在 `src/Banjian.App/Program.cs` 的 `Main` 设断点。如果下拉菜单没有共享配置，在 Visual Studio 的选项里启用多项目启动配置。
