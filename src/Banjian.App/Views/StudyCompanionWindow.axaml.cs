@@ -63,7 +63,7 @@ internal sealed partial class StudyCompanionWindow : Window
             if (!IsVisible || DataContext is not BoardViewModel board) return;
             if (board.HasDetail) ReturnFromDetail.Focus();
             else if (board.NoticeCenterOpen) ReturnFromNotice.Focus();
-            else OnePage.Focus();
+            else (board.BoardPrimaryTabActive ? OnePage : Distance).Focus();
         }, DispatcherPriority.Loaded);
     }
 
@@ -71,8 +71,8 @@ internal sealed partial class StudyCompanionWindow : Window
     {
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.Escape) return;
-        Close();
         e.Handled = true;
+        if (DataContext is not BoardViewModel board || !board.Back()) Close();
     }
 
     private void ReturnToStudyClicked(object? sender, RoutedEventArgs e) => Close();

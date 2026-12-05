@@ -37,10 +37,10 @@
         <TextBlock Text="{Binding BoardDateText}" VerticalAlignment="Center" FontSize="15"
                    Foreground="#D3C7B5" TextTrimming="CharacterEllipsis"/>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-          <Button x:Name="OnePage" Classes="classroom-action" Classes.selected="{Binding BoardOnePageActive}"
-                  Command="{Binding BoardOnePageCommand}" Content="一页全文"/>
-          <Button Classes="classroom-action" Classes.selected="{Binding BoardDistanceActive}"
-                  Command="{Binding BoardDistanceCommand}" Content="远观"/>
+          <Button x:Name="OnePage" Classes="classroom-action" Classes.selected="{Binding BoardPrimaryTabActive}"
+                  Command="{Binding BoardPrimaryTabCommand}" Content="{Binding BoardPrimaryTabText}"/>
+          <Button x:Name="Distance" Classes="classroom-action" Classes.selected="{Binding BoardSecondaryTabActive}"
+                  Command="{Binding BoardSecondaryTabCommand}" Content="{Binding BoardSecondaryTabText}"/>
         </StackPanel>
       </Grid>
       <Grid Grid.Row="2" ClipToBounds="True">
