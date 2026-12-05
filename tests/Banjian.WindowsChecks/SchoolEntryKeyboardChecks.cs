@@ -7,6 +7,7 @@ using Avalonia.Controls.Platform;
 using Avalonia.Controls.Presenters;
 using Avalonia.VisualTree;
 using Banjian;
+using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
@@ -31,7 +32,8 @@ internal static partial class DesktopChecks
     private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extraInfo);
 
     [SupportedOSPlatform("windows")]
-    private static async Task CheckNativeEntryKeyboard(Window window, TextBox editor, List<string> checks, string output)
+    private static async Task CheckNativeEntryKeyboard(Window window, TextBox editor, List<string> checks, string output,
+        bool publishHomework = true, string screenshot = "02b-native-keyboard-docked.png")
     {
         IntPtr previous = GetKeyboardLayout(0);
         var keyboardExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
@@ -61,7 +63,7 @@ internal static partial class DesktopChecks
             Require(activeLanguage == 0x0804 && pane?.State == InputPaneState.Open && pane.OccludedRect.Height > 0,
                 "The real Windows touch keyboard opens in the Chinese input layout", checks);
             await WaitForLayout();
-            var publish = Named<Button>(window, "LivePublish");
+            var action = Named<Button>(window, publishHomework ? "LivePublish" : "LiveCloseEditor");
             Rect overlap = pane!.OccludedRect.Intersect(new Rect(window.ClientSize));
             var form = Named<ScrollViewer>(window, "LiveFormScroll");
             Require(editor.TranslatePoint(default, form) is {Y: >= -1} && editor.TranslatePoint(new(0, editor.Bounds.Height), form) is
@@ -70,9 +72,11 @@ internal static partial class DesktopChecks
             var footer = Named<Border>(window, "LiveFooter");
             Require(overlap.Height > 0 && footer.TranslatePoint(new(0, footer.Bounds.Height), window) is { Y: var footerBottom } &&
                     Math.Abs(footerBottom - overlap.Top) <= 1 &&
-                    publish.TranslatePoint(new Point(0, publish.Bounds.Height), window) is { Y: var actionBottom } &&
-                    actionBottom <= footerBottom && publish.Bounds.Height >= 44 && editor.IsFocused,
-                "The real docked keyboard meets the footer with no gap and leaves direct publish reachable", checks);
+                    action.TranslatePoint(new Point(0, action.Bounds.Height), window) is { Y: var actionBottom } &&
+                    actionBottom <= footerBottom && action.Bounds.Height >= 44 && editor.IsFocused,
+                publishHomework
+                    ? "The real docked keyboard meets the footer with no gap and leaves direct publish reachable"
+                    : "The real docked keyboard meets the footer with no gap and leaves Close reachable", checks);
             IntPtr handle = window.TryGetPlatformHandle()!.Handle;
             string savedDraft = editor.Text ?? "";
             const string before = "请第 5 题。";
@@ -119,11 +123,42 @@ internal static partial class DesktopChecks
                     !window.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                         label.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetAutomationId(label) == "LiveQuickInputHint"),
                 "After confirmation, the next tap inserts at the candidate's end and clears the hint", checks);
-            await Snapshot(window, output, "02b-native-keyboard-docked.png");
+            await Snapshot(window, output, screenshot);
             editor.Text = savedDraft;
-            await Invoke(publish);
-            await WaitForNotice(() => !model.HasLiveJob && model.LiveSaveNotice.Contains("已保存到", StringComparison.Ordinal));
-            Require(!model.EntryOpen && model.ShowLiveSaveNotice, "While the native keyboard is up, save succeeds and returns to the homework board", checks);
+            if (publishHomework)
+            {
+                await Invoke(action);
+                await WaitForNotice(() => !model.HasLiveJob && model.LiveSaveNotice.Contains("已保存到", StringComparison.Ordinal));
+                Require(!model.EntryOpen && model.ShowLiveSaveNotice, "While the native keyboard is up, save succeeds and returns to the homework board", checks);
+            }
+            else
+            {
+                await Invoke(action);
+                var dock = Named<Button>(window, "OpenEntry");
+                Require(!model.EntryOpen && !editor.IsEffectivelyVisible && dock.IsFocused &&
+                        string.IsNullOrEmpty(presenter.PreeditText) && !model.HasLiveJob,
+                    "Closing above the native keyboard returns focus to the dock without residual composition or publication", checks);
+                if (openedByTest)
+                {
+                    if (window.InputPane?.State == InputPaneState.Open) shell.Toggle(GetDesktopWindow());
+                    await WaitForNotice(() => window.InputPane?.State != InputPaneState.Open);
+                    openedByTest = false;
+                    Require(window.InputPane?.State != InputPaneState.Open,
+                        "The fixture releases its manually opened native keyboard before reopening the editor", checks);
+                }
+                else
+                {
+                    await WaitForNotice(() => window.InputPane?.State != InputPaneState.Open);
+                    Require(window.InputPane?.State != InputPaneState.Open,
+                        "The automatically opened native input pane closes naturally after leaving the editor", checks);
+                }
+                Require(window is MainWindow { IsQuickEntryAnimating: false } && dock.IsFocused,
+                    "The native input pane change leaves no pending sheet animation or lost dock focus", checks);
+                await Invoke(dock);
+                Require(editor.Text == savedDraft && !editor.IsFocused && window.InputPane?.State != InputPaneState.Open,
+                    "Reopening restores the draft without re-opening the native input pane", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+            }
 
             async Task StartPinyin()
             {

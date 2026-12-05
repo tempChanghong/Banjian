@@ -1,7 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:system="using:System"
+             xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.LiveHomeworkComposer"
              x:CompileBindings="False">
+    <UserControl.Resources>
+        <system:Double x:Key="TextControlPlaceholderOpacity">1</system:Double>
+    </UserControl.Resources>
     <UserControl.Styles>
         <Style Selector="TextBlock.form-section">
             <Setter Property="FontSize" Value="16"/>
@@ -9,25 +14,6 @@
             <Setter Property="LineHeight" Value="24"/>
             <Setter Property="Foreground" Value="#EEF0EC"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
-        </Style>
-        <Style Selector="Button.form-choice, Button.form-word">
-            <Setter Property="CornerRadius" Value="4"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="14,6"/>
-            <Setter Property="Background" Value="#393B39"/>
-            <Setter Property="Foreground" Value="#EEF0EC"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-        </Style>
-        <Style Selector="Button.form-choice">
-            <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="1"/>
-        </Style>
-        <Style Selector="Button.form-choice.selected">
-            <Setter Property="Background" Value="#413A2D"/>
-            <Setter Property="BorderBrush" Value="#C9A45C"/>
-            <Setter Property="Foreground" Value="#FFFDF7"/>
         </Style>
         <Style Selector="Button.form-word">
             <Setter Property="MinWidth" Value="88"/>
@@ -40,49 +26,11 @@
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Padding" Value="6,0"/>
         </Style>
-        <Style Selector="Button.form-word:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#464943"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-        </Style>
-        <Style Selector="Button.form-choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#434542"/>
-            <Setter Property="BorderBrush" Value="#5A5C57"/>
-            <Setter Property="Foreground" Value="#F6F7F4"/>
-        </Style>
-        <Style Selector="Button.form-choice:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#323432"/>
-            <Setter Property="BorderBrush" Value="#52544F"/>
-            <Setter Property="Foreground" Value="#E5E7E2"/>
-        </Style>
-        <Style Selector="Button.form-choice.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#4B4232"/>
-            <Setter Property="BorderBrush" Value="#D8B56F"/>
-            <Setter Property="Foreground" Value="#FFFFFF"/>
-        </Style>
-        <Style Selector="Button.form-choice.selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#383226"/>
-            <Setter Property="BorderBrush" Value="#B8934C"/>
-            <Setter Property="Foreground" Value="#F7F3E8"/>
-        </Style>
         <Style Selector="TextBox.form-field">
-            <Setter Property="Background" Value="#202320"/>
-            <Setter Property="Foreground" Value="#EEF0EC"/>
-            <Setter Property="BorderBrush" Value="#747672"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="4"/>
             <Setter Property="Padding" Value="14,12"/>
-            <Setter Property="FontSize" Value="16"/>
             <Setter Property="LineHeight" Value="26"/>
             <Setter Property="VerticalContentAlignment" Value="Top"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
-        </Style>
-        <Style Selector="TextBox.form-field:focus-within /template/ Border#PART_BorderElement">
-            <Setter Property="Background" Value="#202320"/>
-            <Setter Property="BorderBrush" Value="#F2B56B"/>
-        </Style>
-        <Style Selector="TextBox.form-field:disabled /template/ Border#PART_BorderElement">
-            <Setter Property="Background" Value="#202320"/>
-            <Setter Property="BorderBrush" Value="#50524F"/>
         </Style>
         <Style Selector="TextBox.homework-text">
             <Setter Property="FontSize" Value="18.4"/>
@@ -96,9 +44,6 @@
             <Setter Property="VerticalAlignment" Value="Top"/>
             <Setter Property="IsHitTestVisible" Value="False"/>
         </Style>
-        <Style Selector="TextBox.form-date.missing /template/ Border#PART_BorderElement">
-            <Setter Property="BorderBrush" Value="#F2B56B"/>
-        </Style>
         <Style Selector="StackPanel#ComposerHeading">
             <Setter Property="MinHeight" Value="64"/>
         </Style>
@@ -111,14 +56,14 @@
         <Style Selector="Grid.composer-compact StackPanel#ComposerFields">
             <Setter Property="Margin" Value="16,8"/>
         </Style>
-        <Style Selector="Border#RecoveryStrip">
+        <Style Selector="Border#RecoveryStrip, Border#SchoolEditRecoveryStrip">
             <Setter Property="Padding" Value="20,6"/>
         </Style>
         <Style Selector="Border#ComposerFooter">
             <Setter Property="MinHeight" Value="64"/>
             <Setter Property="Padding" Value="20,6"/>
         </Style>
-        <Style Selector="Grid.composer-compact Border#RecoveryStrip, Grid.composer-compact Border#ComposerFooter">
+        <Style Selector="Grid.composer-compact Border#RecoveryStrip, Grid.composer-compact Border#SchoolEditRecoveryStrip, Grid.composer-compact Border#ComposerFooter">
             <Setter Property="Padding" Value="16,0"/>
             <Setter Property="MinHeight" Value="44"/>
         </Style>
@@ -133,6 +78,21 @@
             <Setter Property="MaxLines" Value="1"/>
             <Setter Property="TextWrapping" Value="NoWrap"/>
         </Style>
+        <Style Selector="TextBlock#FooterDestination">
+            <Setter Property="MaxLines" Value="2"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="Grid.composer-compact TextBlock#FooterDestination">
+            <Setter Property="MaxLines" Value="1"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
+        </Style>
+        <Style Selector="WrapPanel#FooterWarnings">
+            <Setter Property="DockPanel.Dock" Value="Bottom"/>
+        </Style>
+        <Style Selector="Grid.composer-compact WrapPanel#FooterWarnings">
+            <Setter Property="DockPanel.Dock" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <Style Selector="TextBlock.compact-line">
             <Setter Property="IsVisible" Value="False"/>
         </Style>
@@ -145,29 +105,32 @@
             <Setter Property="Padding" Value="8,0"/>
             <Setter Property="FontSize" Value="15"/>
         </Style>
+        <Style Selector="Border.keyboard-close-only">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
     </UserControl.Styles>
 
-    <Border Background="#202320" CornerRadius="24,24,0,0" ClipToBounds="True"
+    <Border Background="{DynamicResource ClassroomControlSurface}" CornerRadius="14,14,0,0" ClipToBounds="True"
+            Classes.keyboard-close-only="{Binding ShowLiveKeyboardClose}"
             AutomationProperties.AutomationId="LiveEntrySurface">
         <Grid RowDefinitions="Auto,*,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
             <StackPanel x:Name="ComposerHeading" Orientation="Horizontal" Spacing="12" Margin="20,0"
-                        Focusable="True" IsTabStop="False" AutomationProperties.Name="快速录入作业"
+                        Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding LiveComposerHeading}"
                         AutomationProperties.AutomationId="LiveHeader">
-                <Viewbox Width="26" Height="26">
-                    <Canvas Width="26" Height="26">
-                        <Path Stroke="#F2B56B" StrokeThickness="2" StrokeJoin="Round"
-                              Data="M 2,3 H 24 V 19 H 2 Z M 13,19 V 23 M 8,23 H 18"/>
-                        <Path Fill="#F2B56B" Data="M 8,15 L 9,11 L 17,5 L 20,8 L 12,15 Z"/>
-                    </Canvas>
-                </Viewbox>
-                <TextBlock Text="快速录入作业" FontSize="20" FontWeight="Medium" Foreground="#EEF0EC" VerticalAlignment="Center"/>
+                <views:ClassroomIcon Width="26" Height="26" VerticalAlignment="Center"
+                                     Data="{x:Static views:ClassroomIcon.EditAssignment}"
+                                     Foreground="{DynamicResource ClassroomPrimaryFill}"/>
+                <TextBlock Text="{Binding LiveComposerHeading}" FontSize="20" FontWeight="Medium" Foreground="#EEF0EC" VerticalAlignment="Center"/>
             </StackPanel>
 
             <ScrollViewer x:Name="FormScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          IsEnabled="{Binding !SchoolEditDiscardConfirmationOpen}"
                           Focusable="True" IsTabStop="False"
                           AutomationProperties.AutomationId="LiveFormScroll">
                 <StackPanel x:Name="ComposerFields">
-                    <StackPanel Margin="0,0,0,20">
+                    <Border x:Name="KeyboardSpaceBefore" Height="0" IsHitTestVisible="False"/>
+                    <StackPanel Margin="0,0,0,20" IsVisible="{Binding ShowLiveSubjectPicker}">
                         <TextBlock Classes="form-section" Text="选择科目"/>
                         <ItemsControl ItemsSource="{Binding LiveSubjects}" Margin="-5,0,-5,-10">
                             <ItemsControl.ItemsPanel>
@@ -177,35 +140,52 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="form-choice" Classes.selected="{Binding IsSelected}" Height="62" Margin="5,0,5,10"
+                                    <Button Classes="classroom-action choice" Classes.selected="{Binding IsSelected}" Height="62" Margin="5,0,5,10"
                                             HorizontalAlignment="Stretch" AutomationProperties.AutomationId="LiveSubject"
                                             AutomationProperties.Name="{Binding Name}"
                                             Command="{Binding $parent[Window].DataContext.SelectLiveSubjectCommand}" CommandParameter="{Binding}">
-                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextAlignment="Center"/>
-                                            <Ellipse Width="5" Height="5" Fill="#E0AA63" VerticalAlignment="Center" IsVisible="{Binding HasDraft}"
+                                        <Grid ColumnDefinitions="16,*,7" ColumnSpacing="5" VerticalAlignment="Center">
+                                            <TextBlock Text="✓" Foreground="{DynamicResource ClassroomPrimaryFill}" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" IsVisible="{Binding IsSelected}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                            <Ellipse Grid.Column="2" Width="5" Height="5" Fill="#E0AA63" VerticalAlignment="Center" IsVisible="{Binding HasDraft}"
                                                      AutomationProperties.Name="有草稿"/>
-                                        </StackPanel>
+                                        </Grid>
                                     </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
 
-                    <Border IsVisible="{Binding HasSingleLiveTarget}" Margin="0,0,0,16"
-                            Background="#2F2D2A" BorderBrush="#45413B" BorderThickness="1"
+                    <Border IsVisible="{Binding LiveDestinationNeedsConfirmation}" Margin="0,0,0,12"
+                            Background="{DynamicResource ClassroomFieldSurface}" BorderBrush="#E0AA63" BorderThickness="1"
+                            Padding="12,10" CornerRadius="8" AutomationProperties.AutomationId="LiveDestinationReview"
+                            AutomationProperties.LiveSetting="Polite">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="发布去向已变更 · 原稿已保留" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="#F2B56B" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding LiveDestinationReview}" FontSize="14" LineHeight="20"
+                                       Foreground="#F7F5F0" TextWrapping="Wrap"/>
+                            <TextBlock IsVisible="{Binding ShowLiveDestinationReviewHint}" Text="{Binding LiveDestinationReviewHint}"
+                                       FontSize="13" LineHeight="19"
+                                       Foreground="#BCBFBA" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border IsVisible="{Binding ShowSingleLiveTarget}" Margin="0,0,0,16"
+                            Background="{DynamicResource ClassroomFieldSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1"
                             Padding="12,5" MinHeight="32" CornerRadius="8"
                             AutomationProperties.AutomationId="LiveSingleTarget">
                         <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14"
                                    LineHeight="20" Foreground="#A6A198">
-                            <Run Text="发布到&#160;&#160;"/>
+                            <Run Text="{Binding SingleLiveTargetPrefix}"/>
                             <Run Text="{Binding SingleLiveTargetLabel}" Foreground="#F7F5F0" FontWeight="SemiBold"/>
                             <Run Text=" · "/><Run Text="{Binding SingleLiveTargetDescription}" Foreground="#9E998F"/>
                         </TextBlock>
                     </Border>
 
-                    <StackPanel IsVisible="{Binding HasMultipleLiveTargets}" Margin="0,0,0,20">
-                        <TextBlock Classes="form-section" Text="发布到"/>
+                    <StackPanel IsVisible="{Binding ShowLiveTargetPicker}" Margin="0,0,0,20">
+                        <TextBlock Classes="form-section" Text="{Binding LiveDestinationPickerLabel}"/>
                         <ItemsControl ItemsSource="{Binding LiveTargets}" Margin="-5,0,-5,-10">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -214,38 +194,90 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Classes="form-choice" Classes.selected="{Binding IsSelected}" MinHeight="72" Margin="5,0,5,10"
-                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    <Button Classes="classroom-action choice" Classes.selected="{Binding IsSelected}"
+                                            MinHeight="{Binding $parent[Window].DataContext.LiveTargetMinHeight}" Margin="5,0,5,10"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                             AutomationProperties.AutomationId="LiveTarget" AutomationProperties.Name="{Binding Scope}"
                                             Command="{Binding $parent[Window].DataContext.SelectLiveChoiceCommand}" CommandParameter="{Binding}">
-                                        <StackPanel Spacing="4">
-                                            <TextBlock Text="{Binding LiveChoice.Target}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                            <TextBlock Text="走班教学班" FontSize="12" Opacity=".8"/>
-                                        </StackPanel>
+                                        <Grid ColumnDefinitions="*,16" ColumnSpacing="8">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="{Binding LiveChoice.Target}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding LiveTargetKind}" FontSize="12" Opacity=".8"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="✓" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                                       FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding IsSelected}"/>
+                                        </Grid>
                                     </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
 
-                    <StackPanel Margin="0,0,0,20">
-                        <TextBlock x:Name="BodyHeading" Classes="form-section" Text="输入作业"
+                    <Border Margin="0,0,0,14" Padding="12,10" BorderThickness="1" CornerRadius="8"
+                            BorderBrush="{DynamicResource ClassroomControlOutline}"
+                            Background="{DynamicResource ClassroomFieldSurface}"
+                            IsVisible="{Binding ShowSchoolEditReview}"
+                            AutomationProperties.AutomationId="SchoolEditLatestVersion">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="学校版本已更新" Foreground="{DynamicResource ClassroomPrimaryFill}" FontWeight="SemiBold"/>
+                            <ItemsControl ItemsSource="{Binding SchoolEditReviewFields}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,6" Padding="10,8" CornerRadius="6" BorderThickness="1"
+                                                Background="{DynamicResource ClassroomControlSurface}"
+                                                BorderBrush="{DynamicResource ClassroomControlOutline}">
+                                            <StackPanel Spacing="5">
+                                                <TextBlock Foreground="#F2B56B" FontWeight="SemiBold" Text="{Binding Label}"/>
+                                                <StackPanel Spacing="3">
+                                                    <TextBlock Text="学校版" IsVisible="{Binding NeedsChoice}" Foreground="#D6C8B4" FontSize="12"/>
+                                                    <TextBlock Text="将保留学校版" IsVisible="{Binding !NeedsChoice}" Foreground="#D6C8B4" FontSize="12"/>
+                                                    <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                        <TextBlock Text="{Binding SchoolText}" Foreground="#EEF0EC" TextWrapping="Wrap"/>
+                                                    </ScrollViewer>
+                                                </StackPanel>
+                                                <StackPanel IsVisible="{Binding NeedsChoice}" Spacing="3">
+                                                    <TextBlock Text="我的草稿" Foreground="#D6C8B4" FontSize="12"/>
+                                                    <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                        <TextBlock Text="{Binding DraftText}" Foreground="#EEF0EC" TextWrapping="Wrap"/>
+                                                    </ScrollViewer>
+                                                    <WrapPanel>
+                                                        <RadioButton GroupName="{Binding Key}" Content="用学校版" MinHeight="44" MinWidth="106"
+                                                                     IsChecked="{Binding UsesSchool, Mode=OneWay}"
+                                                                     Command="{Binding $parent[Window].DataContext.UseSchoolEditLatestFieldCommand}" CommandParameter="{Binding}"
+                                                                     AutomationProperties.AutomationId="{Binding UseSchoolId}" AutomationProperties.Name="{Binding UseSchoolName}"/>
+                                                        <RadioButton GroupName="{Binding Key}" Content="用我的草稿" MinHeight="44" MinWidth="106"
+                                                                     IsChecked="{Binding KeepsDraft, Mode=OneWay}"
+                                                                     Command="{Binding $parent[Window].DataContext.KeepSchoolEditDraftFieldCommand}" CommandParameter="{Binding}"
+                                                                     AutomationProperties.AutomationId="{Binding KeepDraftId}" AutomationProperties.Name="{Binding KeepDraftName}"/>
+                                                    </WrapPanel>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Margin="0,0,0,20" IsVisible="{Binding !ShowSchoolEditReview}">
+                        <TextBlock x:Name="BodyHeading" Classes="form-section" Text="{Binding LiveBodyHeading}"
                                    AutomationProperties.AutomationId="LiveBodyHeading"/>
                         <Grid>
-                            <TextBox x:Name="LiveAssignmentEditor" Classes="form-field homework-text"
+                            <TextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
                                      AutomationProperties.AutomationId="LiveAssignmentEditor" AutomationProperties.Name="作业内容"
                                      Text="{Binding EditorText, Mode=TwoWay}" PlaceholderText="作业内容"
                                      MinHeight="{Binding LiveEditorMinHeight}" MaxHeight="{Binding LiveEditorMaxHeight}"
-                                     AcceptsReturn="True" IsEnabled="{Binding CanEditLiveDraft}" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-                            <Border Classes="field-caption" IsVisible="{Binding HasLiveEditorText}">
+                                     AcceptsReturn="True" IsEnabled="{Binding CanReadLiveBody}"
+                                     IsReadOnly="{Binding !CanEditLiveDraft}" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                            <Border Classes="field-caption" IsVisible="{Binding ShowLiveBodyCaption}">
                                 <TextBlock Text="{Binding LiveBodyCaption}" Foreground="#BCBFBA" FontSize="12"/>
                             </Border>
                         </Grid>
 
-                        <StackPanel Margin="0,12,0,16" IsEnabled="{Binding CanEditLiveDraft}">
+                        <StackPanel Margin="0,12,0,16" IsEnabled="{Binding CanEditLiveDraft}" IsVisible="{Binding !SchoolEditDraftUnavailable}">
                             <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
-                                <Path Width="12" Height="16" Stretch="Uniform" VerticalAlignment="Center" Fill="#EEF0EC"
-                                      Data="M 7,0 L 0,10 H 5 L 4,18 L 12,7 H 7 Z"/>
+                                <views:ClassroomIcon Width="16" Height="16" VerticalAlignment="Center"
+                                                     Data="{x:Static views:ClassroomIcon.Bolt}" Foreground="#EEF0EC"/>
                                 <TextBlock Text="快捷输入" FontWeight="SemiBold" FontSize="16" Foreground="#EEF0EC"/>
                             </StackPanel>
                             <TextBlock x:Name="QuickInputHint" IsVisible="False" Margin="0,0,0,8"
@@ -261,7 +293,7 @@
                                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Button Classes="form-word" Content="{Binding Label}" Tag="{Binding Text}"
+                                                        <Button Classes="classroom-action choice form-word" Content="{Binding Label}" Tag="{Binding Text}"
                                                                 AutomationProperties.AutomationId="{Binding AutomationId}"
                                                                 Click="InsertWord"/>
                                                     </DataTemplate>
@@ -273,9 +305,9 @@
                             </ItemsControl>
                         </StackPanel>
                         <Grid>
-                            <TextBox Classes="form-field" AutomationProperties.AutomationId="LiveOptional"
+                            <TextBox Classes="classroom-field form-field" AutomationProperties.AutomationId="LiveOptional"
                                      AutomationProperties.Name="选做内容" MinHeight="80" MaxLength="6000"
-                                     AcceptsReturn="True" IsEnabled="{Binding CanEditLiveDraft}"
+                                     AcceptsReturn="True" IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
                                      Text="{Binding OptionalText, Mode=TwoWay}" PlaceholderText="选做内容（可选）"/>
                             <Border Classes="field-caption" IsVisible="{Binding HasLiveOptionalText}">
                                 <TextBlock Text="选做内容（可选）" Foreground="#BCBFBA" FontSize="12"/>
@@ -283,11 +315,12 @@
                         </Grid>
                     </StackPanel>
 
-                    <StackPanel Spacing="10" AutomationProperties.AutomationId="LivePreparation">
+                    <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}" AutomationProperties.AutomationId="LivePreparation">
                         <TextBlock Classes="form-section" Text="需带清单" Margin="0"/>
                         <Grid>
-                            <TextBox Classes="form-field" AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
-                                     MinHeight="80" MaxLength="500" AcceptsReturn="True" IsEnabled="{Binding CanEditLiveDraft}"
+                            <TextBox Classes="classroom-field form-field" AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
+                                     MinHeight="80" MaxLength="500" AcceptsReturn="True"
+                                     IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
                                      Text="{Binding BringText, Mode=TwoWay}" PlaceholderText="需带物品（可选）"/>
                             <Border Classes="field-caption" IsVisible="{Binding HasBringText}">
                                 <TextBlock Text="需带物品（可选）" Foreground="#BCBFBA" FontSize="12"/>
@@ -295,17 +328,68 @@
                         </Grid>
                         <StackPanel x:Name="CarryDateSection" Spacing="7">
                             <TextBlock Text="携带日期" FontSize="14" Foreground="#C3C6C1"/>
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsEnabled="{Binding CanChooseLiveBringDate}">
-                                <TextBox Classes="form-field form-date" Classes.missing="{Binding LiveNeedsBringDate}"
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBox Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
                                          AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
+                                         IsReadOnly="{Binding !CanEditLiveDraft}"
                                          Text="{Binding BringDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         MinHeight="48" Padding="14,6" PlaceholderText="YYYY-MM-DD" TextWrapping="NoWrap"/>
-                                <Button x:Name="BringCalendarButton" Grid.Column="1" Content="选日期" Classes="form-choice" MinHeight="48"
+                                         MinHeight="48" Padding="14,6" PlaceholderText="YYYY-MM-DD" TextWrapping="NoWrap">
+                                    <TextBox.IsEnabled>
+                                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                            <Binding Path="CanReadLiveDraftFields"/>
+                                            <Binding Path="HasBringText"/>
+                                        </MultiBinding>
+                                    </TextBox.IsEnabled>
+                                </TextBox>
+                                <Button x:Name="BringCalendarButton" Grid.Column="1" Content="选日期" Classes="classroom-action choice" MinHeight="48"
+                                        IsEnabled="{Binding CanChooseLiveBringDate}" IsVisible="{Binding !SchoolEditDraftUnavailable}"
                                         AutomationProperties.AutomationId="LiveBringCalendar" AutomationProperties.Name="从日历选择携带日期">
                                     <Button.Flyout>
-                                        <Flyout Placement="TopEdgeAlignedRight" Opening="OnCalendarOpening">
+                                        <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}"
+                                                Opening="OnCalendarOpening">
                                             <Calendar x:Name="BringCalendar" AutomationProperties.AutomationId="LiveBringCalendarPicker"
-                                                      SelectionMode="SingleDate" SelectedDatesChanged="OnCalendarDateSelected"/>
+                                                      MinWidth="320" SelectionMode="SingleDate" SelectedDatesChanged="OnCalendarDateSelected">
+                                                <Calendar.Resources>
+                                                    <SolidColorBrush x:Key="CalendarViewBackground" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="CalendarViewBorderBrush" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="CalendarViewForeground" Color="#F5EDE1"/>
+                                                    <SolidColorBrush x:Key="CalendarViewCalendarItemForeground" Color="#F5EDE1"/>
+                                                    <SolidColorBrush x:Key="CalendarViewCalendarItemRevealBackground" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="CalendarViewCalendarItemRevealBorderBrush" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="CalendarViewOutOfScopeBackground" Color="Transparent"/>
+                                                    <SolidColorBrush x:Key="CalendarViewOutOfScopeForeground" Color="#A89784"/>
+                                                    <Color x:Key="SystemAccentColor">#493827</Color>
+                                                    <Color x:Key="SystemAccentColorDark1">#977248</Color>
+                                                    <Color x:Key="SystemAccentColorDark2">#C49A64</Color>
+                                                    <SolidColorBrush x:Key="CalendarViewTodayForeground" Color="#F5CC91"/>
+                                                    <SolidColorBrush x:Key="CalendarViewHoverBorderBrush" Color="#8C755A"/>
+                                                    <SolidColorBrush x:Key="CalendarViewPressedBorderBrush" Color="#B69062"/>
+                                                    <SolidColorBrush x:Key="CalendarViewSelectedBorderBrush" Color="#E8BA78"/>
+                                                    <SolidColorBrush x:Key="CalendarViewSelectedHoverBorderBrush" Color="#F0CA94"/>
+                                                    <SolidColorBrush x:Key="CalendarViewSelectedPressedBorderBrush" Color="#D8AA6B"/>
+                                                    <SolidColorBrush x:Key="CalendarViewBlackoutForeground" Color="#9C8A75"/>
+                                                    <SolidColorBrush x:Key="CalendarViewWeekDayForegroundDisabled" Color="#9C8A75"/>
+                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonBackground" Color="#302920"/>
+                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonBorderBrush" Color="#514638"/>
+                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonBorderBrushPointerOver" Color="#8C755A"/>
+                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPointerOver" Color="#F5EDE1"/>
+                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPressed" Color="#F5CC91"/>
+                                                </Calendar.Resources>
+                                                <Calendar.Styles>
+                                                    <Style Selector="CalendarDayButton, CalendarButton">
+                                                        <Setter Property="MinWidth" Value="44"/>
+                                                        <Setter Property="MinHeight" Value="44"/>
+                                                        <Setter Property="CornerRadius" Value="8"/>
+                                                    </Style>
+                                                    <Style Selector="CalendarDayButton /template/ Border#Root, CalendarDayButton /template/ Border#Border">
+                                                        <Setter Property="CornerRadius" Value="8"/>
+                                                    </Style>
+                                                    <Style Selector="Button#PART_PreviousButton, Button#PART_HeaderButton, Button#PART_NextButton">
+                                                        <Setter Property="MinHeight" Value="44"/>
+                                                        <Setter Property="CornerRadius" Value="8"/>
+                                                    </Style>
+                                                </Calendar.Styles>
+                                            </Calendar>
                                         </Flyout>
                                     </Button.Flyout>
                                 </Button>
@@ -315,14 +399,16 @@
                                        FontSize="13" TextWrapping="Wrap" Foreground="#F2B56B"/>
                         </StackPanel>
                     </StackPanel>
+                    <Border x:Name="KeyboardSpaceAfter" Height="0" IsHitTestVisible="False"/>
                 </StackPanel>
             </ScrollViewer>
 
             <Border x:Name="RecoveryStrip" Grid.Row="2" IsVisible="{Binding ShowLiveRecovery}" Background="#332A1E"
                     ToolTip.Tip="{Binding LiveRecoveryDetail}"
                     AutomationProperties.AutomationId="LiveRecovery">
-                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4"
+                      VerticalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center">
                         <TextBlock Classes="expanded-line" Foreground="#F2B56B" TextWrapping="Wrap">
                             <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
                             <Run Text="  "/><Run Text="{Binding LiveRecovery.Name}"/>
@@ -334,34 +420,68 @@
                             <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
                             <Run Text="  "/><Run Text="{Binding LiveRecovery.RequestDisplay}"/>
                         </TextBlock>
-                        <TextBlock Classes="compact-line" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
-                                   FontSize="12" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Classes="classroom-action primary" IsVisible="{Binding LiveRecovery.HasPending}"
+                    <Button Grid.Column="1" Classes="classroom-action primary" MinHeight="44" IsVisible="{Binding LiveRecovery.HasPending}"
                             Command="{Binding VerifyLiveCommand}" CommandParameter="{Binding LiveRecovery}" Content="查原回执"
                             AutomationProperties.AutomationId="LiveVerifyReceipt"/>
-                    <Button Grid.Column="2" Classes="classroom-action" Classes.primary="{Binding !LiveRecovery.HasPending}"
+                    <Button Grid.Column="2" Classes="classroom-action" MinHeight="44" Classes.primary="{Binding !LiveRecovery.HasPending}"
                             Classes.quiet="{Binding LiveRecovery.HasPending}" IsVisible="{Binding LiveRecovery.MayRetry}"
                             Command="{Binding RetryLiveCommand}" CommandParameter="{Binding LiveRecovery}"
                             Content="{Binding LiveRecovery.RetryLabel}" AutomationProperties.AutomationId="LiveRetryOperation"/>
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="expanded-line" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
-                               FontSize="12" MinHeight="18" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LiveRecoveryDetail}"
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
+                               FontSize="12" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                AutomationProperties.AutomationId="LiveRecoveryDetail" AutomationProperties.LiveSetting="Polite"/>
                 </Grid>
             </Border>
 
+            <Border x:Name="SchoolEditRecoveryStrip" Grid.Row="2"
+                    Background="#332A1E" ToolTip.Tip="{Binding SchoolEditRequestNumber}"
+                    AutomationProperties.AutomationId="SchoolEditRecovery">
+                <Border.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="HasSchoolEditStatus"/>
+                        <Binding Path="!SchoolEditDiscardConfirmationOpen"/>
+                    </MultiBinding>
+                </Border.IsVisible>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding SchoolEditStatus}" ToolTip.Tip="{Binding SchoolEditStatus}"
+                                   Foreground="#F2B56B" FontSize="13" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="SchoolEditStatus"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Classes="expanded-line"
+                                   IsVisible="{Binding SchoolEditRequestNumber, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Text="{Binding SchoolEditRequestNumber}" ToolTip.Tip="{Binding SchoolEditRequestNumber}"
+                                   Foreground="#D6C8B4" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="SchoolEditRequestNumber"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                        <Button Classes="classroom-action primary" IsVisible="{Binding CanVerifySchoolEdit}"
+                                Command="{Binding VerifySchoolEditCommand}" Content="查原回执"
+                                AutomationProperties.AutomationId="SchoolEditLookup"/>
+                        <Button Classes="classroom-action quiet" IsVisible="{Binding CanRetrySchoolEdit}"
+                                Command="{Binding RetrySchoolEditCommand}" Content="按原编号重试"
+                                AutomationProperties.AutomationId="SchoolEditRetry"/>
+                        <Button Classes="classroom-action primary" IsVisible="{Binding ShowSchoolEditReload}"
+                                Command="{Binding ReloadSchoolEditVersionCommand}" Content="{Binding SchoolEditReloadLabel}"
+                                AutomationProperties.AutomationId="SchoolEditReload"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <Border x:Name="ComposerFooter" Grid.Row="3" Background="{DynamicResource ClassroomControlSurface}"
+                    IsVisible="{Binding !ShowLiveKeyboardClose}"
                     BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="0,1,0,0"
                     AutomationProperties.AutomationId="LiveFooter">
-                <Grid ColumnDefinitions="*,Auto,Auto">
-                    <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock Text="{Binding LiveFooterDestination}" Foreground="#EEF0EC" FontSize="13" FontWeight="Medium"
-                                   MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"
-                                   ToolTip.Tip="{Binding LiveFooterDestination}" AutomationProperties.AutomationId="LiveDestination"/>
-                        <TextBlock Classes="footer-status" Text="{Binding LiveFooterStatus}" IsVisible="{Binding ShowLiveFooterStatus}"
-                                   Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
-                                   ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus"/>
-                        <WrapPanel>
+                <Grid>
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
+                    <DockPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                        <WrapPanel x:Name="FooterWarnings">
+                            <Button x:Name="SchoolEditDiscardDraft" Classes="classroom-action quiet" Padding="0,0,8,0"
+                                    IsVisible="{Binding CanDiscardSchoolEditDraft}" Content="放弃本机草稿"
+                                    Command="{Binding RequestSchoolEditDiscardCommand}"
+                                    AutomationProperties.AutomationId="SchoolEditDiscardDraft"/>
                             <Button Classes="classroom-action warning" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
                                     Content="去选携带日期 ›" AutomationProperties.AutomationId="LiveGoToBringDate"
                                     Click="GoToCarryDate"/>
@@ -371,20 +491,59 @@
                                     AutomationProperties.Name="{Binding LiveDraftStorageError}"
                                     AutomationProperties.AutomationId="LiveRetryDraftWrite"/>
                         </WrapPanel>
-                    </StackPanel>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="FooterDestination" Text="{Binding LiveFooterDestination}" Foreground="#EEF0EC"
+                                       FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding LiveFooterDestination}" AutomationProperties.AutomationId="LiveDestination"/>
+                            <TextBlock Classes="footer-status" Text="{Binding LiveFooterStatus}"
+                                       Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus">
+                                <TextBlock.IsVisible>
+                                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                        <Binding Path="ShowLiveFooterStatus"/>
+                                        <Binding Path="!HasSchoolEditStatus"/>
+                                    </MultiBinding>
+                                </TextBlock.IsVisible>
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
                     <Button Grid.Column="1" Classes="classroom-action quiet" VerticalAlignment="Center" Margin="0,0,8,0"
                             Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>
-                    <Button Grid.Column="2" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"
+                    <TextBlock Grid.Column="2" Text="先选教学班" IsVisible="{Binding ShowLiveChooseTargetHint}"
+                               Foreground="#E9D3B6" FontSize="12" FontWeight="Medium"
+                               VerticalAlignment="Center" Margin="2,0,10,0" TextWrapping="NoWrap"
+                               IsHitTestVisible="False" Focusable="False"
+                               AutomationProperties.AutomationId="LiveChooseTargetHint"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <Button Grid.Column="3" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"
                             Classes.quiet="{Binding ShowLiveRecovery}" MinWidth="128" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LivePublish" AutomationProperties.Name="{Binding LivePublishLabel}"
                             Command="{Binding PublishLiveCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                            <Path Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
-                                  Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.8" StrokeJoin="Round"
-                                  Data="M 3,2 H 15 L 20,7 V 19 H 3 Z M 7,2 V 8 H 15 V 2 M 7,19 V 13 H 16 V 19"/>
+                            <views:ClassroomIcon Width="18" Height="18" VerticalAlignment="Center"
+                                                 Data="{x:Static views:ClassroomIcon.SaveAssignment}"
+                                                 Foreground="{Binding $parent[Button].Foreground}"/>
                             <TextBlock Text="{Binding LivePublishLabel}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center"
+                      IsVisible="{Binding SchoolEditDiscardConfirmationOpen}"
+                      AutomationProperties.AutomationId="SchoolEditDiscardConfirmation">
+                    <StackPanel VerticalAlignment="Center" Spacing="3" Margin="0,4,0,4">
+                        <TextBlock Text="只删除本机这份草稿" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#F5EDE1"/>
+                        <TextBlock Text="{Binding LiveFooterDestination}" TextWrapping="Wrap" Foreground="#C9BBA8" FontSize="12"/>
+                        <TextBlock Text="{Binding SchoolEditDiscardError}" Foreground="#F0AB97" TextWrapping="Wrap"
+                                   IsVisible="{Binding SchoolEditDiscardError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="SchoolEditDiscardError"/>
+                    </StackPanel>
+                    <Button x:Name="SchoolEditKeepDraft" Grid.Column="1" Classes="classroom-action choice" Content="保留草稿"
+                            VerticalAlignment="Center" Command="{Binding CancelSchoolEditDiscardCommand}"
+                            AutomationProperties.AutomationId="SchoolEditKeepDraft"/>
+                    <Button Grid.Column="2" Classes="classroom-action" BorderBrush="#946658" Foreground="#E9B3A3"
+                            Content="确认放弃" VerticalAlignment="Center" Command="{Binding ConfirmSchoolEditDiscardCommand}"
+                            AutomationProperties.AutomationId="SchoolEditConfirmDiscard"/>
+                </Grid>
                 </Grid>
             </Border>
         </Grid>

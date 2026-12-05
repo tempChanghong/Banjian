@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Input;
+using Banjian.Core;
 
 namespace Banjian;
 
@@ -11,6 +12,8 @@ internal sealed partial class BoardViewModel
     private bool _followSchoolToday = true;
     private DateOnly? _lastSchoolToday;
     private bool _boardDistance;
+    private readonly BoardDisplayPreferences? _boardDisplayPreferences;
+    private bool _largeDistanceText;
 
     public bool ShowBoardCorrection => ShowDemoBoardNotice && ReferenceEquals(_trialCards, TrialBoard.Cards);
     public string BoardCorrectionText => TrialBoard.Correction;
@@ -22,19 +25,78 @@ internal sealed partial class BoardViewModel
     public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
     private DateOnly SchoolToday => DateOnly.FromDateTime(_schoolClock.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).DateTime);
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
-    public bool ShowBoardDateNavigation => !_schoolNotices || _noticeScreen is not null;
-    public string BoardEmptyText => _schoolNotices && _noticeSnapshot?.Date != _boardDate
+    public bool ShowBoardDateNavigation => !IsStudyCompanion && (!_schoolNotices || _noticeScreen is not null);
+    public bool CanOpenBoardSchoolConnection => !_entryPreview && !IsStudyCompanion;
+    public bool ShowBoardConnect => CanOpenBoardSchoolConnection && !_schoolNotices;
+    internal bool UsesClassroomLayout => _entryPreview || _schoolNotices || IsStudyCompanion;
+    internal bool HasBoardForSelectedDate => !_schoolNotices || _noticeSnapshot?.Date == _boardDate;
+    public string BoardEmptyText => IsStudyCompanion ? "本场暂无可显示的作业" : !HasBoardForSelectedDate
         ? (_noticeScreen is null ? "连接学校后查看作业" : "尚未取得这一天的作业")
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
     internal BoardReadingScope ReadingScope => new(_boardDate, _schoolNotices, _noticeScreen?.Origin,
         _noticeScreen?.Session?.SchoolId, _noticeScreen?.Session?.BindingId);
+    private enum BoardSyncState { Hidden, Reading, EmptyWithNotices, Unavailable, Cached, RateLimited, Expired, Reconnect }
+    private BoardSyncState BoardSync => !_schoolNotices ? BoardSyncState.Hidden
+        : _noticeScreen is null ? BoardSyncState.Reconnect
+        : _noticeSnapshotExpired ? BoardSyncState.Expired
+        : _noticeRateLimited ? BoardSyncState.RateLimited
+        : _noticeReadFailed ? HasBoardForSelectedDate ? BoardSyncState.Cached : BoardSyncState.Unavailable
+        : !HasBoardForSelectedDate ? BoardSyncState.Reading
+        : AllCards.Count == 0 && HasNotice ? BoardSyncState.EmptyWithNotices : BoardSyncState.Hidden;
+    public bool ShowBoardSyncStatus => BoardSync != BoardSyncState.Hidden;
+    public bool ShowBoardSyncInline => BoardSync == BoardSyncState.Cached ||
+        BoardSync == BoardSyncState.RateLimited && HasBoardForSelectedDate;
+    public bool IsBoardSyncWarning => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or
+        BoardSyncState.RateLimited or BoardSyncState.Expired or BoardSyncState.Reconnect;
+    public bool ShowBoardSyncRetry => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.Expired;
+    public bool ShowBoardSyncReconnect => BoardSync == BoardSyncState.Reconnect;
+    internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Cached or BoardSyncState.RateLimited or
+        BoardSyncState.Expired or BoardSyncState.Reconnect or BoardSyncState.EmptyWithNotices;
+    public string BoardSyncTitle => BoardSync switch
+    {
+        BoardSyncState.Reading => "正在读取作业",
+        BoardSyncState.EmptyWithNotices => BoardEmptyText,
+        BoardSyncState.Unavailable => "暂未同步作业",
+        BoardSyncState.Cached => "连接中断 · 正在显示缓存",
+        BoardSyncState.RateLimited => "学校暂时限制刷新",
+        BoardSyncState.Expired => "缓存已过期",
+        BoardSyncState.Reconnect => "学校绑定已失效",
+        _ => ""
+    };
+    public string BoardSyncDetail => BoardSync switch
+    {
+        BoardSyncState.Unavailable => "尚未取得这一天的作业，正在等待重试。",
+        BoardSyncState.Cached => $"上次同步 {_noticeSnapshot?.ObservedAt.ToOffset(TimeSpan.FromHours(8)):HH:mm}",
+        BoardSyncState.RateLimited => HasBoardForSelectedDate
+            ? "正在显示上次同步的内容，稍后自动重试。"
+            : "稍后自动重试，读取所选日期的作业。",
+        BoardSyncState.Expired => "上次同步已超过 5 分钟，恢复连接后会重新读取。",
+        BoardSyncState.Reconnect => NoticeStatus == UnreadableSchoolCredentialStatus
+            ? "本机无法读取原凭据，请重新连接学校。"
+            : "请重新连接学校以查看作业与通知。",
+        _ => ""
+    };
+
+    private void NotifyBoardSync()
+    {
+        foreach (string name in new[] { nameof(ShowBoardConnect), nameof(ShowBoardSyncStatus), nameof(ShowBoardSyncInline), nameof(BoardSyncTitle),
+            nameof(BoardSyncDetail), nameof(IsBoardSyncWarning), nameof(ShowBoardSyncRetry), nameof(ShowBoardSyncReconnect),
+            nameof(BoardEmptyText) })
+            Changed(name);
+    }
+
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
+    public bool BoardDistanceStandardActive => !_largeDistanceText;
+    public bool BoardDistanceLargeActive => _largeDistanceText;
+    public string BoardDistancePreferenceNotice { get; private set; } = "";
+    public bool HasBoardDistancePreferenceNotice => BoardDistancePreferenceNotice.Length > 0;
     internal bool? OnePageLayoutReplay { get; private set; }
     public string BoardPrimaryTabText => OnePageLayoutReplay.HasValue ? "一页模式" : "一页全文";
     public string BoardSecondaryTabText => OnePageLayoutReplay.HasValue ? "适应模式" : "远观";
     public bool BoardPrimaryTabActive => OnePageLayoutReplay ?? BoardOnePageActive;
     public bool BoardSecondaryTabActive => !BoardPrimaryTabActive;
+    internal event Action? BoardReadingModeChangedByUser;
     public ICommand BoardPrimaryTabCommand { get; private set; } = null!;
     public ICommand BoardSecondaryTabCommand { get; private set; } = null!;
     public ICommand PreviousBoardDateCommand { get; private set; } = null!;
@@ -42,10 +104,16 @@ internal sealed partial class BoardViewModel
     public ICommand NextBoardDateCommand { get; private set; } = null!;
     public ICommand BoardOnePageCommand { get; private set; } = null!;
     public ICommand BoardDistanceCommand { get; private set; } = null!;
+    public ICommand UseStandardBoardDistanceTextCommand { get; private set; } = null!;
+    public ICommand UseLargeBoardDistanceTextCommand { get; private set; } = null!;
     public ICommand OpenBoardSchoolConnectionCommand { get; private set; } = null!;
 
     private void InitializeBoardPresentation()
     {
+        try { _largeDistanceText = _boardDisplayPreferences?.ReadLargeDistanceText() ?? false; }
+        catch (Exception error) when (IsStorageError(error)) { _largeDistanceText = false; }
+        UseStandardBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(false));
+        UseLargeBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(true));
         PreviousBoardDateCommand = Command(_ => SelectBoardDate(_boardDate.AddDays(-1), followToday: false),
             _ => ShowBoardDateNavigation && !EntryOpen && !_noticeConnectionOpen && _boardDate > DateOnly.MinValue);
         TodayBoardDateCommand = Command(_ => SelectBoardDate(_schoolNotices ? SchoolToday : TrialBoard.Scope.Date, followToday: true),
@@ -59,8 +127,8 @@ internal sealed partial class BoardViewModel
         OpenBoardSchoolConnectionCommand = Command(_ =>
         {
             OpenNoticesCommand.Execute(null);
-            OpenNoticeConnectionCommand.Execute(null);
-        });
+            SetNoticeConnection(true, fromBoard: true);
+        }, _ => CanOpenBoardSchoolConnection);
     }
 
     private void SelectBoardDate(DateOnly date, bool followToday)
@@ -100,8 +168,12 @@ internal sealed partial class BoardViewModel
         if (_schoolNotices)
         {
             CancelNoticeRequest();
-            if (!_noticeRateLimited) _noticeNextRead = DateTimeOffset.UtcNow;
-            SetNoticeStatus("正在读取所选日期的作业");
+            if (_noticeRateLimited) NotifyBoardSync();
+            else
+            {
+                _noticeNextRead = DateTimeOffset.UtcNow;
+                SetNoticeStatus("正在读取所选日期的作业", "读取中…");
+            }
             if (CanRefreshNotices()) _ = ReadNoticesAsync();
         }
         RaiseCommandStates();
@@ -117,6 +189,25 @@ internal sealed partial class BoardViewModel
         Changed(nameof(BoardSecondaryTabActive));
     }
 
+    private void SetBoardDistanceText(bool large)
+    {
+        if (_largeDistanceText == large && !HasBoardDistancePreferenceNotice) return;
+        if (_largeDistanceText != large)
+        {
+            _largeDistanceText = large;
+            Changed(nameof(BoardDistanceLargeActive));
+            Changed(nameof(BoardDistanceStandardActive));
+        }
+
+        string notice = "";
+        try { _boardDisplayPreferences?.SaveLargeDistanceText(large); }
+        catch (Exception error) when (IsStorageError(error)) { notice = "本次已应用，暂未保存到本机。"; }
+        if (notice == BoardDistancePreferenceNotice) return;
+        BoardDistancePreferenceNotice = notice;
+        Changed(nameof(BoardDistancePreferenceNotice));
+        Changed(nameof(HasBoardDistancePreferenceNotice));
+    }
+
     internal void SetLayoutModeReplay(bool onePage)
     {
         if (OnePageLayoutReplay == onePage) return;
@@ -128,8 +219,10 @@ internal sealed partial class BoardViewModel
 
     private void SelectBoardTab(bool primary)
     {
+        if (BoardPrimaryTabActive == primary) return;
         if (OnePageLayoutReplay.HasValue) SetLayoutModeReplay(primary);
         else SetBoardDistance(!primary);
+        BoardReadingModeChangedByUser?.Invoke();
     }
 }
 

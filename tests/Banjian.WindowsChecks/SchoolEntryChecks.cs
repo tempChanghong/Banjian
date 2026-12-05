@@ -1,12 +1,15 @@
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -217,6 +220,9 @@ internal static partial class DesktopChecks
                 Require(form.Offset.Y <= 1 && BodyPreviewVisible(form, bodyHeading, body, 1),
                     "The narrow default position shows the first line of the draft below the compact destination", checks);
                 Require(selectedMath.Classes.Contains("selected") && !unselectedChinese.Classes.Contains("selected") &&
+                    AutomationProperties.GetItemStatus(selectedMath) == "已选择" &&
+                    string.IsNullOrEmpty(AutomationProperties.GetItemStatus(unselectedChinese)) &&
+                    selectedMath.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "✓" && text.IsEffectivelyVisible) &&
                     selectedMath.BorderThickness == unselectedChinese.BorderThickness &&
                     selectedMath.BorderBrush is ISolidColorBrush selectedLine && selectedLine.Color.A >= 128 &&
                     selectedMath.Foreground is ISolidColorBrush selectedText && selectedText.Color.R > 210,
@@ -274,6 +280,9 @@ internal static partial class DesktopChecks
                 await Invoke(Target(window, "走班 · 物理走班 A 组"));
                 Require(model.BoardDateIsToday && model.EditorText == physicsDraft,
                     "Explicitly choosing the original course group on the original date restores its own draft", checks);
+                var liveComposer = Named<LiveHomeworkComposer>(window, "LiveComposer");
+                await WaitForNotice(() => !liveComposer.IsBodyRevealAnimating && form.Offset.Y > 0 &&
+                    BodyPreviewVisible(form, bodyHeading, body));
                 double targetOffset = form.Offset.Y;
                 var otherTarget = Target(window, "走班 · 物理走班 C 组");
                 otherTarget.Focus();
@@ -314,11 +323,68 @@ internal static partial class DesktopChecks
                 await Snapshot(window, output, "03-narrow-preparation.png");
                 var calendarButton = Named<Button>(window, "LiveBringCalendar");
                 await Invoke(calendarButton);
-                var calendar = ((Flyout)calendarButton.Flyout!).Content as Calendar ?? throw new InvalidOperationException("Missing carry-date calendar.");
-                calendar.SelectedDate = validCarryDate.ToDateTime(TimeOnly.MinValue);
+                var calendarFlyout = (Flyout)calendarButton.Flyout!;
+                var calendar = (Calendar)calendarFlyout.Content!;
+                var datePresenter = calendar.GetVisualAncestors().OfType<FlyoutPresenter>().Single();
+                var dayButtons = calendar.GetVisualDescendants().OfType<CalendarDayButton>()
+                    .Where(day => day.IsEffectivelyVisible).ToArray();
+                Require(calendarFlyout.IsOpen && datePresenter.CornerRadius.TopLeft == 14 && dayButtons.Length >= 28 &&
+                    dayButtons.All(day => day.Bounds.Width >= 43.5 && day.Bounds.Height >= 43.5),
+                    "The carry-date popup uses the shared frame and a touch-sized native calendar", checks);
+                var today = dayButtons.Single(day => day.DataContext is DateTime value && value.Date == DateTime.Today);
+                Require(today.GetVisualDescendants().OfType<Border>().Any(border => border.Name == "Root" &&
+                        border.Background is ISolidColorBrush fill && fill.Color == Color.Parse("#493827")),
+                    "The native calendar marks today with a warm fill distinct from the selected date outline", checks);
+                var nextMonth = calendar.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == "PART_NextButton");
+                var displayMonth = calendar.DisplayDate;
+                await Invoke(nextMonth);
+                Require(calendar.DisplayDate.Month == displayMonth.AddMonths(1).Month && date.Text.Length == 0,
+                    "Navigating the calendar changes month without writing the draft date", checks);
+                var selectedDate = validCarryDate.ToDateTime(TimeOnly.MinValue);
+                calendar.DisplayDate = selectedDate;
                 await WaitForLayout();
-                Require(model.CanPublishLive && !jumpToDate.IsEffectivelyVisible && !model.LiveNeedsBringDate,
-                    "Choosing a valid carry date clears the link and hint and re-enables saving", checks);
+                if (CloakWindows)
+                {
+                    calendar.SelectedDate = selectedDate;
+                }
+                else
+                {
+                    Require(InitializeTouchInjection(1, 3), $"Windows calendar touch injection initializes ({Marshal.GetLastWin32Error()})", checks);
+                    var day = VisibleCarryDay();
+                    var point = day.PointToScreen(new Point(day.Bounds.Width / 2, day.Bounds.Height / 2));
+                    var touch = new TouchPoint { X = point.X, Y = point.Y };
+                    var popupHandle = TopLevel.GetTopLevel(day)?.TryGetPlatformHandle()?.Handle;
+                    if (popupHandle is null or 0 || WindowFromPoint(touch) != popupHandle)
+                        throw new InvalidOperationException("The day cell does not belong to the visible calendar popup.");
+                    SendTouch(0x10006, touch);
+                    await Task.Delay(40);
+                    SendTouch(0x40000, touch);
+                    await WaitForNotice(() => !calendarFlyout.IsOpen);
+                }
+                await WaitForLayout();
+                Require(!calendarFlyout.IsOpen && date.Text == validCarryText &&
+                    model.CanPublishLive && !jumpToDate.IsEffectivelyVisible && !model.LiveNeedsBringDate,
+                    CloakWindows ? "Choosing a valid carry date clears the link and re-enables saving"
+                        : "Tapping a native calendar day fills the carry date, closes the popup and re-enables saving", checks);
+                await Invoke(calendarButton);
+                Require(calendar.SelectedDate == selectedDate && VisibleCarryDay().GetVisualDescendants().OfType<Border>()
+                        .Any(border => border.Name == "Border" &&
+                            border.BorderBrush is ISolidColorBrush { Color: { R: >= 210, G: >= 160, B: < 160 } }),
+                    "Reopening the calendar marks the saved carry date with the shared amber outline", checks);
+                datePresenter = calendar.GetVisualAncestors().OfType<FlyoutPresenter>().Single();
+                double dateScale = TopLevel.GetTopLevel(datePresenter)!.RenderScaling;
+                using (var popup = new RenderTargetBitmap(new PixelSize(
+                    (int)Math.Ceiling(datePresenter.Bounds.Width * dateScale),
+                    (int)Math.Ceiling(datePresenter.Bounds.Height * dateScale)), new Vector(96 * dateScale, 96 * dateScale)))
+                {
+                    popup.Render(datePresenter);
+                    popup.Save(Path.Combine(output, "03b-calendar.png"), new PngBitmapEncoderOptions());
+                }
+                calendarFlyout.Hide();
+                await WaitForLayout();
+                CalendarDayButton VisibleCarryDay() => calendar.GetVisualDescendants().OfType<CalendarDayButton>()
+                    .Single(day => day.IsEffectivelyVisible && day.DataContext is DateTime value && value.Date == selectedDate);
                 bool HasPrimaryFace(Button action) => action.GetVisualDescendants()
                     .OfType<Avalonia.Controls.Presenters.ContentPresenter>()
                     .Any(presenter => presenter.Background is ISolidColorBrush { Color: { R: > 175, G: > 130, B: < 160 } });
@@ -569,12 +635,10 @@ internal static partial class DesktopChecks
 
         async Task AssertDisconnectReturnsLocalDraft(MainWindow window, BoardViewModel model, string localDraft)
         {
-            await Invoke(Named<Button>(window, "DockNotices"));
-            var disconnect = window.GetVisualDescendants().OfType<Button>().Single(button =>
-                button.IsEffectivelyVisible && ReferenceEquals(button.Command, model.DisconnectNoticesCommand));
-            await Invoke(disconnect);
-            await WaitForNotice(() => !model.ShowSchoolNoticeBoard && model.AllCards.Count == 6);
-            await Invoke(Named<Button>(window, "CloseNotices"));
+            await OpenSchoolSettingsFromTools(window);
+            await Invoke(Named<Button>(window, "RequestNoticeDisconnect"));
+            await Invoke(Named<Button>(window, "ConfirmNoticeDisconnect"));
+            await WaitForNotice(() => !model.ShowSchoolNoticeBoard && !model.NoticeCenterOpen && model.AllCards.Count == 6);
             await Invoke(Named<Button>(window, "OpenEntry"));
             await Invoke(SubjectButton(window, "数学"));
             Require(model.ShowLiveComposer && model.EditorText == localDraft && !model.HasLiveRecovery && !model.CanPublishLive,
@@ -584,8 +648,15 @@ internal static partial class DesktopChecks
 
         async Task ConnectSchool(MainWindow current, string code)
         {
-            await Invoke(Named<Button>(current, "DockNotices"));
-            await Invoke(Named<Button>(current, "OpenNoticeConnection"));
+            if (current.DataContext is BoardViewModel { NoticeConnectionActive: true })
+            {
+                await OpenSchoolSettingsFromTools(current);
+            }
+            else
+            {
+                await Invoke(Named<Button>(current, "DockNotices"));
+                await Invoke(Named<Button>(current, "OpenNoticeConnection"));
+            }
             Named<TextBox>(current, "NoticeServer").Text = fixture.Origin;
             Named<TextBox>(current, "NoticeSchoolCode").Text = fixture.SchoolCode;
             Named<TextBox>(current, "NoticeLoginCode").Text = code;

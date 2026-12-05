@@ -26,7 +26,10 @@ public sealed record SchoolNotice(string Id, int Revision, string Title, string 
 
 public sealed record SchoolAssignment(string Id, string SubjectId, string Subject, string Title, string Content,
     string CourseGroups, DateTimeOffset? DueAt, string Optional, string Bring, DateOnly? BringDate, string Submission,
-    DateTimeOffset PublishAt);
+    DateTimeOffset PublishAt)
+{
+    public SchoolPublicationIdentity? Publication { get; init; }
+}
 
 public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
     DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt)
@@ -40,6 +43,7 @@ public sealed class SchoolNoticeException(HttpStatusCode status, string code, Ti
     public string Code { get; } = code;
     public TimeSpan? RetryAfter { get; } = retryAfter;
     public bool IsBindingRevoked { get; internal init; }
+    public bool IsKvFailure { get; internal init; }
 }
 
 /// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>
@@ -132,7 +136,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     notices.Add(notice);
                 else if (type == "ASSIGNMENT" &&
                     ReadDate(RequiredString(item, "boardDate")) == date &&
-                    ReadAssignment(item, id, scope) is { } assignment)
+                    ReadAssignment(item, id, scope, origin, session, date) is { } assignment)
                     assignments.Add(assignment);
             }
             string? nextCursor = result.GetProperty("nextAfterId").GetString();
@@ -158,7 +162,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
 
     private async Task<JsonDocument> Send(Uri origin, HttpMethod method, string path, string? token, HttpContent? body,
         CancellationToken cancellation, string root = ScreenRoot, JsonValueKind dataKind = JsonValueKind.Object,
-        bool terminalRejection = false)
+        bool terminalRejection = false, int? expectedRevision = null)
     {
         if (!TryOrigin(origin.AbsoluteUri, out _)) throw new ArgumentException("服务器地址须为 HTTPS 站点根地址。");
         using var request = new HttpRequestMessage(method, new Uri(origin, root + path)) { Content = body };
@@ -166,6 +170,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
         if (token is not null) request.Headers.Add("X-Classworks-Screen-Token", token);
         if (terminalRejection) request.Headers.Add("X-Classworks-Publication-Terminality", "1");
+        if (expectedRevision is { } revision)
+            request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{revision.ToString(CultureInfo.InvariantCulture)}\""));
         using HttpResponseMessage response = await http.SendAsync(request, cancellation).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
@@ -188,6 +194,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             throw new SchoolNoticeException(response.StatusCode, code,
                 retryAfter?.Delta ?? (retryAfter?.Date - _time.GetUtcNow()))
             {
+                IsKvFailure = kvFailure,
                 IsBindingRevoked = kvFailure && token is not null && root == ScreenRoot &&
                     (response.StatusCode, code) is (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID") or
                         (HttpStatusCode.Conflict, "SCREEN_BINDING_INACTIVE")
@@ -203,24 +210,39 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         throw new InvalidDataException("服务端未返回有效的通知数据。");
     }
 
-    private static SchoolAssignment? ReadAssignment(JsonElement item, string id, HashSet<string> scope)
+    private static SchoolAssignment? ReadAssignment(JsonElement item, string id, HashSet<string> scope,
+        Uri origin, SchoolScreenSession session, DateOnly boardDate)
     {
-        JsonElement[] matching = item.GetProperty("targets").EnumerateArray()
+        JsonElement[] linkedTargets = item.GetProperty("targets").EnumerateArray()
             .Where(target => scope.Contains(RequiredString(target, "workspaceId")))
-            .Select(target => target.GetProperty("workspace")).ToArray();
-        if (matching.Length == 0) return null;
+            .ToArray();
+        if (linkedTargets.Length == 0) return null;
+        var matching = linkedTargets.Select(target => target.GetProperty("workspace"));
         string groups = string.Join("、", matching.Where(workspace => OptionalString(workspace, "type") == "COURSE_GROUP")
             .Select(workspace => RequiredString(workspace, "name")).Distinct(StringComparer.Ordinal));
         JsonElement subject = item.GetProperty("subject");
+        string subjectId = RequiredString(subject, "id");
         JsonElement metadata = ObjectProperty(item, "contentJson");
         JsonElement preparation = ObjectProperty(metadata, "preparation");
         string text = OptionalString(item, "content") ?? "";
         if (OptionalString(metadata, "kind") == "NO_HOMEWORK" && string.IsNullOrWhiteSpace(text)) text = "今日无作业";
         string? bringDate = OptionalString(preparation, "date");
-        return new(id, RequiredString(subject, "id"), RequiredString(subject, "name"), OptionalString(item, "title") ?? "",
+        var assignment = new SchoolAssignment(id, subjectId, RequiredString(subject, "name"), OptionalString(item, "title") ?? "",
             text, groups, OptionalTime(item, "dueAt"), OptionalString(metadata, "optionalContent") ?? "",
             OptionalString(preparation, "text") ?? "", TryReadDate(bringDate, out var date) ? date : null,
             OptionalString(metadata, "submission") ?? "", item.GetProperty("publishAt").GetDateTimeOffset());
+        if (item.TryGetProperty("revision", out var revisionValue) && revisionValue.ValueKind == JsonValueKind.Number &&
+            revisionValue.TryGetInt32(out int revision) && revision > 0 && IsPublicationRouteId(id))
+        {
+            var workspaces = linkedTargets.Select(target => RequiredString(target, "workspaceId"))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            assignment = assignment with
+            {
+                Publication = new(id, subjectId, boardDate, session.SchoolId, session.BindingId,
+                    Array.AsReadOnly(workspaces), revision) { Origin = origin }
+            };
+        }
+        return assignment;
     }
 
     private static JsonElement ObjectProperty(JsonElement item, string name) =>

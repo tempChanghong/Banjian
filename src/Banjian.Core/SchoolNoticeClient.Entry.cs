@@ -10,7 +10,11 @@ public sealed record SchoolEntryChoice(string SubjectId, string Subject, string 
 public sealed record SchoolEntryContext(string SchoolId, string TermId, string BindingId, string ClassId, long CredentialVersion,
     SchoolEntryChoice[] Choices)
 {
+    public string? ClassName { get; init; }
+    public bool SupportsPublication { get; init; } = true;
     public bool SupportsTerminalRejection { get; init; }
+    public bool SupportsPublicationEditReceiptLookup { get; init; }
+    internal Uri? EditReceiptOrigin { get; init; }
 
     public SchoolEntryScope Scope(Uri origin, DateOnly date) =>
         new(origin.AbsoluteUri, SchoolId, TermId, BindingId, ClassId, date);
@@ -44,19 +48,32 @@ public sealed record SchoolEntryReceipt(string ClientRequestId, string? Publicat
 
 public sealed partial class SchoolNoticeClient
 {
-    public async Task<SchoolEntryContext?> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation)
+    public async Task<SchoolEntryContext> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation)
     {
         using JsonDocument document = await Send(origin, HttpMethod.Get, "session", session.Token, null, cancellation).ConfigureAwait(false);
         JsonElement data = document.RootElement.GetProperty("data");
-        if (!data.TryGetProperty("publicationReceiptLookup", out var capability) || capability.ValueKind != JsonValueKind.True)
-            return null;
         JsonElement binding = data.GetProperty("binding");
         string schoolId = RequiredString(binding, "schoolId"), bindingId = RequiredString(binding, "id");
         string classId = RequiredString(binding, "administrativeClassId");
-        string termId = RequiredString(binding.GetProperty("administrativeClass"), "termId");
+        var room = binding.GetProperty("administrativeClass");
+        string termId = RequiredString(room, "termId");
+        var className = OptionalString(room, "name");
+        if (string.IsNullOrWhiteSpace(className)) className = null;
         long credentialVersion = binding.GetProperty("credentialVersion").GetInt64();
         if (schoolId != session.SchoolId || bindingId != session.BindingId || credentialVersion < 1)
             throw new InvalidDataException("大屏录入范围与当前会话不符。");
+
+        bool canPublish = data.TryGetProperty("publicationReceiptLookup", out var capability) && capability.GetBoolean();
+        bool canEditWithReceipt = data.TryGetProperty("publicationEditReceiptLookup", out var editCapability) &&
+            editCapability.ValueKind == JsonValueKind.True;
+        if (!canPublish)
+            return new(schoolId, termId, bindingId, classId, credentialVersion, [])
+            {
+                ClassName = className,
+                SupportsPublication = false,
+                SupportsPublicationEditReceiptLookup = canEditWithReceipt,
+                EditReceiptOrigin = canEditWithReceipt ? origin : null,
+            };
 
         using JsonDocument catalog = await Send(origin, HttpMethod.Get,
             "subjects?schoolId=" + Uri.EscapeDataString(schoolId), null, null, cancellation, "api/v2/catalog/", JsonValueKind.Array)
@@ -88,8 +105,11 @@ public sealed partial class SchoolNoticeClient
         }
         return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray())
         {
+            ClassName = className,
             SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
-                terminal.ValueKind == JsonValueKind.True
+                terminal.ValueKind == JsonValueKind.True,
+            SupportsPublicationEditReceiptLookup = canEditWithReceipt,
+            EditReceiptOrigin = canEditWithReceipt ? origin : null,
         };
     }
 

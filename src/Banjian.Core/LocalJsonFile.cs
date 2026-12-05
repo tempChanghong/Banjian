@@ -7,7 +7,9 @@ internal sealed class LocalJsonFile<T>(string path) where T : class
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly string _path = Path.GetFullPath(path);
 
-    public T Read(Func<T> empty)
+    public T Read(Func<T> empty) => ReadExisting() ?? empty();
+
+    public T? ReadExisting()
     {
         try
         {
@@ -16,11 +18,11 @@ internal sealed class LocalJsonFile<T>(string path) where T : class
         }
         catch (FileNotFoundException)
         {
-            return empty();
+            return null;
         }
         catch (DirectoryNotFoundException)
         {
-            return empty();
+            return null;
         }
     }
 

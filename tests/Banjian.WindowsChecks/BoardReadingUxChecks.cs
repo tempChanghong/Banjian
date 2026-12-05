@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -138,6 +139,13 @@ internal static partial class DesktopChecks
                 CheckFields(first);
                 if (configure is null) await Snapshot(window, output, "02-preview-full-reader-metadata.png");
 
+                await PressReaderKey(Key.Down, offset => offset > 0 && offset < reader.Viewport.Height);
+                await PressReaderKey(Key.Up, offset => offset < 1);
+                await PressReaderKey(Key.End, offset => Math.Abs(offset - (reader.Extent.Height - reader.Viewport.Height)) < 1);
+                await PressReaderKey(Key.Home, offset => offset < 1);
+                await PressReaderKey(Key.PageDown, offset => offset >= reader.Viewport.Height - 1);
+                await PressReaderKey(Key.PageUp, offset => offset < 1);
+
                 await ScrollDown();
                 double original = reader.Offset.Y;
                 await Close();
@@ -169,6 +177,15 @@ internal static partial class DesktopChecks
                     Add($"UX10 {assignment.SubjectId}", model.Detail == assignment && Text(body) == assignment.Body &&
                         containsGroup && containsBring && containsDate,
                         $"Full reader group={containsGroup}; bring item={containsBring}; carry date={containsDate}; intact body={Text(body) == assignment.Body}.");
+                }
+
+                async Task PressReaderKey(Key key, Func<double, bool> atExpectedOffset)
+                {
+                    var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                    reader.RaiseEvent(args);
+                    await WaitForLayout();
+                    Add($"UX11 reader {key}", args.Handled && reader.IsFocused && atExpectedOffset(reader.Offset.Y),
+                        $"Reading focus={reader.IsFocused}, offset={reader.Offset.Y:F1}, handled={args.Handled}.");
                 }
 
                 async Task ScrollDown()

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<title>Banjian - One board - small</title>
+<path id="board-small-Board" fill="#171918" fill-rule="evenodd" d="M20 16 H108 Q120 16 120 28 V100 Q120 112 108 112 H20 Q8 112 8 100 V28 Q8 16 20 16 Z"/>
+<path id="board-small-Notice" fill="#F2B56B" fill-rule="evenodd" d="M20 28 H104 Q108 28 108 32 V40 L100 48 H20 Z"/>
+<path id="board-small-Wide-subject" fill="#F5EFE4" fill-rule="evenodd" d="M20 56 H64 V100 H24 Q20 100 20 96 Z"/>
+<path id="board-small-Narrow-subject" fill="#F5EFE4" fill-rule="evenodd" d="M76 56 H108 V96 Q108 100 104 100 H76 Z"/>
+</svg>

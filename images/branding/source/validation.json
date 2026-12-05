@@ -1,0 +1,53 @@
+{
+  "palette": {
+    "Charcoal": "#171918",
+    "Amber": "#F2B56B",
+    "Warm white": "#F5EFE4"
+  },
+  "svg": {
+    "banjian-board-small.svg": {
+      "paths": 4,
+      "raster_objects": 0
+    },
+    "banjian-board.svg": {
+      "paths": 4,
+      "raster_objects": 0
+    },
+    "banjian-note-small.svg": {
+      "paths": 5,
+      "raster_objects": 0
+    },
+    "banjian-note.svg": {
+      "paths": 5,
+      "raster_objects": 0
+    }
+  },
+  "ico": {
+    "board": {
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ],
+      "exact_rgba_match": true
+    },
+    "note": {
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ],
+      "exact_rgba_match": true
+    }
+  }
+}

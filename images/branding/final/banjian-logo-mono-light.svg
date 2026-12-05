@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<title>Banjian - Light mono</title>
+<path id="Board" fill="#F5EFE4" fill-rule="evenodd" d="M24 14 H94 Q106 14 106 26 V34 H51 Q31 34 31 54 V96 H24 Q12 96 12 84 V26 Q12 14 24 14 Z"/>
+<path id="Note" fill="#F5EFE4" fill-rule="evenodd" d="M51 42 H106 Q118 42 118 54 V94 L95 117 H51 Q39 117 39 105 V54 Q39 42 51 42 Z M52 64 H105 V76 H52 Z"/>
+</svg>

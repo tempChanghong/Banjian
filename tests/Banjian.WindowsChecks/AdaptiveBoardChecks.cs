@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Banjian;
 using Banjian.Core;
@@ -89,15 +91,24 @@ internal static partial class DesktopChecks
             Button next = Named<Button>(crowded.Window, "NextBoardPage");
             Button previous = Named<Button>(crowded.Window, "PreviousBoardPage");
             var pager = Named<Border>(crowded.Window, "HomeworkPager");
-            Require(pager.TranslatePoint(new Point(pager.Bounds.Width / 2, 0), crowded.Window) is { } center &&
-                    Math.Abs(center.X - crowded.Window.ClientSize.Width / 2) < 1 &&
-                    next.Bounds.Size == previous.Bounds.Size && next.Bounds.Height >= 44 && !previous.IsEnabled,
-                "Both page chevrons are equally sized and the page counter stays centered", checks);
+            var pageStatus = Named<TextBlock>(crowded.Window, "BoardPageStatus");
+            var viewport = Named<Control>(crowded.Window, "HomeworkMotionViewport");
+            Require(pager.TranslatePoint(new Point(pager.Bounds.Width, 0), crowded.Window) is { } pagerRight &&
+                    viewport.TranslatePoint(new Point(viewport.Bounds.Width, viewport.Bounds.Height), crowded.Window) is { } viewportRight &&
+                    Math.Abs(pagerRight.X - viewportRight.X) <= 1 && pagerRight.Y >= viewportRight.Y - 1 &&
+                    next.Bounds.Size == previous.Bounds.Size && next.Bounds is { Width: >= 44, Height: >= 44 } &&
+                    pager.Bounds.Height == 48 && !previous.IsEnabled && pageStatus.Text?.StartsWith("作业 1 /", StringComparison.Ordinal) == true,
+                "The right-aligned homework pager keeps its chevrons equally sized and below the board content", checks);
+            Require(ChevronColor(previous) != ChevronColor(next) &&
+                previous.Foreground is ISolidColorBrush previousInk && ChevronColor(previous) == previousInk.Color &&
+                next.Foreground is ISolidColorBrush nextInk && ChevronColor(next) == nextInk.Color,
+                "The disabled page arrow follows the subdued button foreground", checks);
             string first = ((BoardCard)CardButtons(crowded.Window).First().CommandParameter!).SubjectId;
             await Task.Delay(220);
             Require(((BoardCard)CardButtons(crowded.Window).First().CommandParameter!).SubjectId == first,
                 "Crowded board stays on the same page until manually advanced", checks);
             await Snapshot(crowded.Window, output, "14-crowded-manual-pages.png");
+            Require(next.Focus(NavigationMethod.Tab), "The next page is reachable from the keyboard", checks);
             while (true)
             {
                 paths.AddRange(CardButtons(crowded.Window).Select(c => ((BoardCard)c.CommandParameter!).SubjectId));
@@ -105,8 +116,19 @@ internal static partial class DesktopChecks
                 await Invoke(next);
             }
             Require(paths.SequenceEqual(many.Select(c => c.SubjectId)), "Every record appears once in the original order across manual pages", checks);
+            Require(previous.IsFocused && previous.IsEnabled && !next.IsEnabled,
+                "The last page leaves keyboard focus on the available previous page control", checks);
+            await Snapshot(crowded.Window, output, "14b-last-page.png");
+            while (previous.IsEnabled) await Invoke(previous);
+            Require(next.IsFocused && next.IsEnabled && !previous.IsEnabled &&
+                    crowded.Model.BoardDockDate == "11/30",
+                "Returning to the first page leaves focus on Next and keeps the board date", checks);
         }
         finally { crowded.Window.Close(); }
+
+        static Color ChevronColor(Button button) =>
+            button.Content is ClassroomIcon { IsEffectivelyVisible: true, Foreground: ISolidColorBrush brush }
+                ? brush.Color : throw new InvalidOperationException("Missing visible page chevron.");
 
         string noticeProfile = Path.Combine(profile, "long-notices");
         new SchoolNoticeProfile(noticeProfile).Save(new("https://127.0.0.1/", "SAMPLE", "DISPLAY",
@@ -116,13 +138,16 @@ internal static partial class DesktopChecks
         try
         {
             await WaitForNotice(() => notices.Model.Notices.Count == 11);
-            var firstPreview = notices.Window.GetVisualDescendants().OfType<Button>()
-                .First(b => b.IsEffectivelyVisible && b.CommandParameter is SchoolNotice);
-            Require(notices.Window.GetVisualDescendants().OfType<Button>()
-                .Count(b => b.IsEffectivelyVisible && b.CommandParameter is SchoolNotice) == 3,
-                "Large notice feed is bounded to three explicit board previews", checks);
+            var strip = notices.Window.GetVisualDescendants().OfType<NoticeStrip>()
+                .Single(control => control.IsEffectivelyVisible);
+            var previews = strip.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.IsEffectivelyVisible && button.CommandParameter is SchoolNotice).ToArray();
+            Require(previews.Length == 3 &&
+                    previews.Select(button => ((SchoolNotice)button.CommandParameter!).Id).Distinct().Count() == 3 &&
+                    previews[0].CommandParameter is SchoolNotice { IsUrgent: true },
+                "The notice band keeps three distinct shortcuts and leads with the urgent notice", checks);
             await Snapshot(notices.Window, output, "15-long-notice-preview.png");
-            await Invoke(firstPreview);
+            await Invoke(previews[0]);
             var body = Named<TextBlock>(notices.Window, "NoticeBody");
             Require(CompleteAndWrapped(body, huge) && notices.Model.Notices.Count == 11,
                 "Direct preview opens exact full notice in the same window and retains all eleven notices", checks);

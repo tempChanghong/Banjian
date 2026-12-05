@@ -1,0 +1,869 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Banjian;
+using Banjian.Core;
+using Banjian.Views;
+
+internal static partial class DesktopChecks
+{
+    private static int CheckEntryReceiptScope(string output, Func<AppBuilder, AppBuilder>? configure = null)
+    {
+        output = Path.GetFullPath(output);
+        Directory.CreateDirectory(output);
+        var builder = AppBuilder.Configure(() => new App { Profile = output });
+        if (configure is null) builder.UsePlatformDetect().SetupWithoutStarting();
+        else configure(builder).SetupWithoutStarting();
+        using var stop = new CancellationTokenSource();
+        var checks = new List<string>();
+        string? error = null;
+        MainWindow? window = null;
+
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                await CheckRenamedDestination();
+                await CheckRemovedDestination();
+                await CheckRejectedAfterRebinding();
+                await CheckCapabilityLoss();
+                await CheckLockedCapabilityCache();
+                await CheckCapabilityDuringReceiptRead();
+                await CheckPublishPreflightLoss();
+                await CheckFeedScopeRevalidation();
+                await CheckScopeChangeWithLockedDraft();
+                await CheckPublishedBoardRefresh();
+                await CheckEntryContextRevocation();
+                await CheckNoHomeworkEditOptional();
+                await CheckUnchangedEditWhitespace();
+                await CheckDeniedPost();
+            }
+            catch (Exception failure) { error = failure.ToString(); }
+            finally
+            {
+                window?.Close();
+                File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(
+                    new { status = error is null ? "PASSED" : "FAILED", checks, error },
+                    new JsonSerializerOptions { WriteIndented = true }));
+                stop.Cancel();
+            }
+        });
+        Dispatcher.UIThread.MainLoop(stop.Token);
+        if (error is not null) Console.Error.WriteLine(error);
+        return error is null ? 0 : 1;
+
+        async Task CheckRenamedDestination()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            Require(model.LiveRecovery?.MayRetry == true && model.LiveRecovery.LiveOperation?.RequestId == original.RequestId,
+                "Ordinary 404 leaves the same pending number and offers a same-number retry for a valid destination", checks);
+            feed.MathName = "数学课";
+            feed.RoomName = "试验班（新名称）";
+            feed.ReportedClassName = feed.RoomName;
+            await RefreshTargets(model, () => model.LiveChoices.Any(row =>
+                row.LiveChoice is { Subject: "数学课", Target: "试验班（新名称）" }));
+            Require(model.LiveRecovery?.MayRetry == true && model.LiveRecovery.LiveOperation?.RequestId == original.RequestId,
+                "A fresh renamed target still offers the original-number retry", checks);
+            Require(model.ClassName == feed.ReportedClassName &&
+                    SchoolEntryContextCache.Load(profile, EntryReceiptFeed.Origin,
+                        new("token-original", "original", "school", "原试验屏"))?.ClassName == feed.ReportedClassName,
+                "A class rename updates the linked board header and keeps the verified name for restart", checks);
+            feed.LosePostResponse = false;
+            await Invoke(Named<Button>(board, "LiveRetryOperation"));
+            Require(feed.Attempts.Length == 1, "The retry asks for explicit confirmation before sending", checks);
+            await RemoveMathRule(model, feed);
+            Require(!model.RetryLiveCommand.CanExecute(model.LiveRecovery) &&
+                    model.LiveRecoveryDetail.Contains("原去向已失效", StringComparison.Ordinal),
+                "Removing the destination cancels the armed retry while retaining the original lookup", checks);
+            feed.MathRemoved = false;
+            await RefreshTargets(model, () => model.LiveSubjects.Any(subject => subject.Id == "math"));
+            var restoredRetry = Named<Button>(board, "LiveRetryOperation");
+            await Invoke(restoredRetry);
+            Require(feed.Attempts.Length == 1 && model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId,
+                "Restoring authorization requires a fresh confirmation and does not replay the armed retry", checks);
+            AssertRecoveryUI(board, model, restoredRetry, "确认后按原编号和原去向发送");
+            await Snapshot(board, output, "02-retry-after-target-restored.png");
+            await Invoke(restoredRetry);
+            await WaitForNotice(() => !model.HasLiveJob);
+            Require(feed.Attempts.Length == 2 && feed.Attempts[0] == feed.Attempts[1] &&
+                    ReadWorkspace(profile, original.Scope).Results.Single() is
+                        { RequestId: var id, State: SchoolEntryState.Saved } && id == original.RequestId,
+                "Renaming the subject and class sends the same original number, IDs and body on retry", checks);
+            board.Close();
+        }
+
+        async Task CheckRemovedDestination()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            await RemoveMathRule(model, feed);
+            await EditChinese(board, model, "核对旧作业时录入的语文草稿");
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            Require(model.LiveRecovery?.LiveOperation is { State: SchoolEntryState.Pending, RequestId: var pending } &&
+                    pending == original.RequestId && model.CanEditLiveDraft && !model.CanPublishLive,
+                "Ordinary 404 preserves the pending number after its destination is removed", checks);
+
+            Require(model.LiveRecovery is { MayRetry: false } && !model.RetryLiveCommand.CanExecute(model.LiveRecovery) &&
+                    Named<Button>(board, "LiveVerifyReceipt").IsEffectivelyEnabled &&
+                    !board.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible &&
+                        AutomationProperties.GetAutomationId(button) == "LiveRetryOperation"),
+                "The original lookup remains available but retry is hidden and disabled for an invalid destination", checks);
+            AssertRecoveryUI(board, model, Named<Button>(board, "LiveVerifyReceipt"), "原去向已失效");
+            await Snapshot(board, output, "01-missing-historical-receipt.png");
+            model.RetryLiveCommand.Execute(model.LiveRecovery);
+            model.RetryLiveCommand.Execute(model.LiveRecovery);
+            await WaitForNotice(() => !model.HasLiveJob);
+            Require(feed.Attempts.Length == 1 && ReadWorkspace(profile, original.Scope).Results.Single() is
+                    { RequestId: var retained, State: SchoolEntryState.Pending } && retained == original.RequestId,
+                "A removed destination cannot produce a POST, a new request number or a new publication", checks);
+
+            feed.Receipt = EntryReceiptOutcome.WrongBinding;
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            Require(model.LiveRecovery?.LiveOperation is { RequestId: var mismatch, State: SchoolEntryState.Pending } &&
+                    mismatch == original.RequestId && !model.CanPublishLive,
+                "A well-formed original-number reply with a different binding cannot settle the pending request", checks);
+
+            feed.Receipt = EntryReceiptOutcome.Accepted;
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !model.HasLiveJob && !model.HasLiveRecovery);
+            var settled = ReadWorkspace(profile, original.Scope);
+            Require(settled.Results.Single() is
+                        { RequestId: var accepted, State: SchoolEntryState.Saved, Recovered: true } && accepted == original.RequestId &&
+                    model.EntryOpen && model.CanPublishLive && model.EditorText == "核对旧作业时录入的语文草稿" &&
+                    settled.Drafts.Single().SubjectId == "chinese" && feed.Attempts.Length == 1 &&
+                    feed.ReceiptRequests.SequenceEqual([original.RequestId, original.RequestId, original.RequestId]),
+                "A matching historical success resolves the old number without a POST and unlocks the intact second draft", checks);
+            board.Close();
+        }
+
+        async Task CheckRejectedAfterRebinding()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            await Rebind(board, model, "other", "另一块屏");
+            Require(!model.HasLiveRecovery && model.LiveChoices.All(row => !row.HasBody) &&
+                    feed.ReceiptRequests.Length == 0 && feed.Attempts.Length == 1 &&
+                    ReadWorkspace(profile, original.Scope).Results.Single().State == SchoolEntryState.Pending,
+                "Rebinding the same class to another screen shows no old draft, receipt or automatic read", checks);
+
+            await Rebind(board, model, "original", "原试验屏");
+            Require(model.LiveRecovery?.LiveOperation is { State: SchoolEntryState.Pending, RequestId: var pending } &&
+                    pending == original.RequestId,
+                "Rebinding to the original screen restores its own pending number", checks);
+            await RemoveMathRule(model, feed);
+            await EditChinese(board, model, "原编号终态后可继续发布的语文");
+            feed.Receipt = EntryReceiptOutcome.Rejected;
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !model.HasLiveJob && !model.HasLiveRecovery);
+            var stored = ReadWorkspace(profile, original.Scope);
+            Require(stored.Results.Single() is { RequestId: var rejected, State: SchoolEntryState.Rejected } &&
+                    rejected == original.RequestId && stored.Drafts.Any(draft => draft.SubjectId == "math" &&
+                        draft.Body == "服务端回包丢失的数学作业") && model.EntryOpen && model.CanPublishLive &&
+                    model.EditorText == "原编号终态后可继续发布的语文",
+                "A matching terminal rejection preserves the old draft and unlocks the same-day subject", checks);
+            feed.LosePostResponse = false;
+            await Invoke(Named<Button>(board, "LivePublish"));
+            await WaitForNotice(() => !model.HasLiveJob && !model.EntryOpen);
+            Require(feed.Attempts.Length == 2 && feed.Attempts[1] is { Subject: "chinese", RequestId: var newId } &&
+                    newId != original.RequestId && feed.ReceiptRequests.SequenceEqual([original.RequestId]),
+                "After a terminal rejection only the separately authored Chinese draft gets a new number", checks);
+            board.Close();
+        }
+
+        async Task CheckCapabilityLoss()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            const string otherDraft = "保留确认失效前写下的语文草稿";
+            await EditChinese(board, model, otherDraft);
+
+            foreach (var unconfirmed in new[] { EntryCapabilityReply.Offline, EntryCapabilityReply.Malformed, EntryCapabilityReply.WrongBinding })
+            {
+                feed.Capability = unconfirmed;
+                int before = feed.SessionReads;
+                await RefreshTargets(model, () => feed.SessionReads > before);
+                await WaitForLayout();
+                Require(model.CanEditLiveDraft && model.LiveSubjects.Count == 2 && model.EditorText == otherDraft,
+                    $"An unconfirmed capability reply ({unconfirmed}) keeps the last verified draft context", checks);
+            }
+
+            feed.Capability = EntryCapabilityReply.Disabled;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 0 && !model.CanEditLiveDraft);
+            Require(model.EntryOpen && model.EditorText == otherDraft && model.CanReadLiveBody && !model.CanPublishLive &&
+                    model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId && model.VerifyLiveCommand.CanExecute(model.LiveRecovery),
+                "Explicit capability loss freezes the visible draft but keeps its body and the original lookup", checks);
+            board.Close();
+
+            feed.Capability = EntryCapabilityReply.Offline;
+            (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
+            window = board;
+            Require(model.LiveSubjects.Count == 0 && model.ShowEntryAction && model.EntryActionLabel == "查原回执",
+                "Offline restart offers only the original receipt entry and no withdrawn publishing choices", checks);
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            Require(model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                    !model.CanPublishLive && !model.RetryLiveCommand.CanExecute(model.LiveRecovery),
+                "The restored original pending number remains lookup only", checks);
+
+            feed.Capability = EntryCapabilityReply.Disabled;
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !model.HasLiveJob);
+            Require(feed.ReceiptRequests.SequenceEqual([original.RequestId]) && feed.Attempts.Length == 1 &&
+                    model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                    !model.RetryLiveCommand.CanExecute(model.LiveRecovery),
+                "A missing original receipt never opens resending while the capability is disabled", checks);
+            feed.Receipt = EntryReceiptOutcome.Rejected;
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !model.HasLiveJob && !model.HasLiveRecovery);
+            var stored = ReadWorkspace(profile, original.Scope);
+            Require(stored.Results.Single().State == SchoolEntryState.Rejected &&
+                    stored.Drafts.Any(draft => draft.Body == otherDraft) && feed.Attempts.Length == 1,
+                "A matching original rejection settles by GET while both drafts stay on disk", checks);
+
+            feed.Capability = EntryCapabilityReply.Enabled;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 2);
+            if (!model.EntryOpen) await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "语文"));
+            Require(model.CanEditLiveDraft && model.EditorText == otherDraft && feed.Attempts.Length == 1,
+                "The same binding can recover the original draft and normal entry when capability returns", checks);
+            board.Close();
+        }
+
+        async Task CheckLockedCapabilityCache()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            var saved = new SchoolNoticeProfile(profile).Load()!;
+            SchoolEntryContext? Cached() => SchoolEntryContextCache.Load(profile, saved.Origin, saved.Session!);
+            string targets = Directory.GetFiles(Path.Combine(profile, "school-homework"), "targets-*.json").Single();
+
+            using (File.Open(targets, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                feed.Capability = EntryCapabilityReply.Disabled;
+                await RefreshTargets(model, () => model.LiveSubjects.Count == 0);
+                Require(Cached() is { SupportsPublication: false } && model.EntryActionLabel == "查原回执",
+                    "A locked targets file does not prevent persisting the withdrawal beside it", checks);
+
+                feed.Capability = EntryCapabilityReply.Enabled;
+                feed.MathName = "重新授权的数学";
+                await RefreshTargets(model, () => model.LiveChoices.Any(row => row.SubjectInfo.Name == feed.MathName));
+                Require(Cached() is { SupportsPublication: false },
+                    "A grant that cannot be persisted cannot remove the existing withdrawal marker", checks);
+
+                board.Close();
+                feed.Capability = EntryCapabilityReply.Offline;
+                (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
+                window = board;
+                Require(model.LiveSubjects.Count == 0 && model.ShowEntryAction && model.EntryActionLabel == "查原回执" &&
+                        model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId,
+                    "Offline restart still restores only the original receipt after a locked withdrawal and grant", checks);
+            }
+
+            feed.Capability = EntryCapabilityReply.Enabled;
+            await RefreshTargets(model, () => model.LiveChoices.Any(row => row.SubjectInfo.Name == feed.MathName));
+            Require(Cached() is { SupportsPublication: true } restored &&
+                    restored.Choices.Any(choice => choice.Subject == feed.MathName) &&
+                    ReadWorkspace(profile, original.Scope).Drafts.Single().Body == "服务端回包丢失的数学作业" &&
+                    ReadWorkspace(profile, original.Scope).Results.Single().RequestId == original.RequestId && feed.Attempts.Length == 1,
+                "Unlocking the cache allows a verified grant to replace the old targets while preserving pending data", checks);
+            board.Close();
+        }
+
+        async Task CheckCapabilityDuringReceiptRead()
+        {
+            foreach (bool lookupFirst in new[] { false, true })
+            {
+                using var feed = new EntryReceiptFeed();
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, profile) = await OpenScenario(http);
+                var original = await PublishWithoutReply(board, model, feed);
+                var saved = new SchoolNoticeProfile(profile).Load()!;
+                var releaseSession = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var releaseReceipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                feed.ReleaseSession = releaseSession;
+                feed.ReleaseReceipt = releaseReceipt;
+                feed.Capability = EntryCapabilityReply.Disabled;
+
+                int before = feed.SessionReads;
+                var verify = Named<Button>(board, "LiveVerifyReceipt");
+                if (lookupFirst) await Invoke(verify);
+                await RefreshTargets(model, () => feed.SessionReads > before);
+                if (!lookupFirst) await Invoke(verify);
+                await WaitForNotice(() => feed.ReceiptRequests.SequenceEqual([original.RequestId]));
+                try
+                {
+                    releaseSession.SetResult();
+                    await WaitForNotice(() => model.LiveSubjects.Count == 0);
+                    Require(model.HasLiveJob && model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                            SchoolEntryContextCache.Load(profile, saved.Origin, saved.Session!) is { SupportsPublication: false },
+                        "The same-scope withdrawal persists while the original read-only receipt request is still in flight", checks);
+                }
+                finally { releaseReceipt.TrySetResult(); }
+
+                await WaitForNotice(() => !model.HasLiveJob);
+                Require(model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                        !model.RetryLiveCommand.CanExecute(model.LiveRecovery) && feed.Attempts.Length == 1,
+                    "A missing receipt after the simultaneous withdrawal never reopens retry or sends a POST", checks);
+                board.Close();
+            }
+        }
+
+        async Task CheckPublishPreflightLoss()
+        {
+            foreach (bool removeCapability in new[] { true, false })
+            {
+                using var feed = new EntryReceiptFeed();
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, profile) = await OpenScenario(http);
+                await Invoke(Named<Button>(board, "OpenEntry"));
+                await Invoke(SubjectButton(board, "数学"));
+                const string draft = "学校更改课务前的原草稿";
+                Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
+                var scope = model.EditableLiveSelection!.Value.Scope;
+                if (removeCapability) feed.Capability = EntryCapabilityReply.Disabled;
+                else feed.MathRemoved = true;
+                await Invoke(Named<Button>(board, "LivePublish"));
+                await WaitForNotice(() => !model.HasLiveJob);
+                Require(feed.Attempts.Length == 0 && !model.CanPublishLive && model.EditorText == draft,
+                    "A publish preflight with no authority for the original target sends nothing and keeps the draft", checks);
+                if (removeCapability)
+                {
+                    await Invoke(Named<Button>(board, "LiveCloseEditor"));
+                    Require(!model.ShowEntryAction && !model.OpenEntryCommand.CanExecute(null),
+                        "Closing a withdrawn editor without a pending operation leaves no quick-entry button", checks);
+                }
+                board.Close();
+
+                feed.Capability = EntryCapabilityReply.Offline;
+                (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
+                window = board;
+                Require(model.LiveSubjects.All(subject => subject.Id != "math") && model.ShowEntryAction == !removeCapability &&
+                        ReadWorkspace(profile, scope).Drafts.Single().Body == draft,
+                    "The publish preflight persists the verified capability or target removal without deleting the draft", checks);
+                board.Close();
+            }
+        }
+
+        async Task CheckFeedScopeRevalidation()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, _) = await OpenScenario(http);
+            feed.Capability = EntryCapabilityReply.Disabled;
+            int previousSessionReads = feed.SessionReads;
+
+            feed.FeedStatus = HttpStatusCode.ServiceUnavailable;
+            await RefreshTargets(model, () => model.HasNoticeStatus);
+            Require(feed.SessionReads == previousSessionReads && model.LiveSubjects.Count == 2,
+                "An unavailable feed, even with a scope error code, neither rechecks nor invalidates publishing authority", checks);
+
+            feed.FeedStatus = HttpStatusCode.NotFound;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 0);
+            Require(feed.SessionReads == previousSessionReads + 1 && model.HasNoticeStatus && !model.ShowEntryAction && feed.Attempts.Length == 0,
+                "A definite course scope error rechecks the session even when no feed can be loaded", checks);
+
+            feed.FeedStatus = HttpStatusCode.TooManyRequests;
+            feed.Capability = EntryCapabilityReply.Enabled;
+            int verifiedSessionReads = feed.SessionReads;
+            await RefreshTargets(model, () => !model.RefreshNoticesCommand.CanExecute(null));
+            await WaitForLayout();
+            Require(feed.SessionReads == verifiedSessionReads && !model.RefreshNoticesCommand.CanExecute(null) &&
+                    model.LiveSubjects.Count == 0,
+                "A feed rate limit keeps the previous verified context and its own backoff", checks);
+            Require(model.BoardSyncTitle == "学校暂时限制刷新" && !model.ShowBoardSyncRetry,
+                "A rate-limited board reports throttling and does not offer a retry before the deadline", checks);
+            int feedReads = feed.FeedReads;
+            string boardDate = model.BoardDockDate;
+            model.PreviousBoardDateCommand.Execute(null);
+            await WaitForLayout();
+            Require(model.BoardDockDate != boardDate && model.BoardSyncTitle == "学校暂时限制刷新" &&
+                    model.NoticeStatus.Contains("将自动重试", StringComparison.Ordinal) &&
+                    !model.RefreshNoticesCommand.CanExecute(null) && feed.FeedReads == feedReads,
+                "Changing dates during a rate limit preserves the waiting state and sends no feed request", checks);
+            model.TodayBoardDateCommand.Execute(null);
+            await WaitForLayout();
+            Require(model.BoardDockDate == boardDate && model.BoardSyncTitle == "学校暂时限制刷新" &&
+                    feed.FeedReads == feedReads, "Returning to today does not bypass the server cooldown", checks);
+            string previousDate = DateOnly.ParseExact(feed.LastFeedDate!, "yyyy-MM-dd", null).AddDays(-1)
+                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            model.PreviousBoardDateCommand.Execute(null);
+            feed.FeedStatus = HttpStatusCode.OK;
+            typeof(BoardViewModel).GetField("_noticeNextRead", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance)!.SetValue(model, DateTimeOffset.UtcNow);
+            await WaitForNotice(() => feed.FeedReads > feedReads && model.NoticeStatus.Length == 0);
+            Require(feed.FeedReads == feedReads + 1 && feed.LastFeedDate == previousDate &&
+                    model.BoardDockDate != boardDate && !model.ShowBoardSyncStatus,
+                "After the cooldown the timer reads exactly the selected date and clears the waiting state", checks);
+            board.Close();
+        }
+
+        async Task CheckScopeChangeWithLockedDraft()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var session = new SchoolScreenSession("token-original", "original", "school", "原试验屏");
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            var editor = Named<TextBox>(board, "LiveAssignmentEditor");
+            var scope = model.EditableLiveSelection!.Value.Scope;
+            editor.Text = "原学期已写入本机的作业";
+            Require(model.FlushDrafts(), "The original term has a saved journal before the local write fails", checks);
+            string journal = Directory.EnumerateFiles(Path.Combine(profile, "school-homework"), "*.json")
+                .Single(path => !Path.GetFileName(path).StartsWith("targets-", StringComparison.Ordinal));
+            const string latestDraft = "学校切换学期时还没保存的数学作业";
+            using (File.Open(journal, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                editor.Text = latestDraft;
+                feed.TermId = "new-term";
+                await RefreshTargets(model, () => model.HasLiveDraftStorageError);
+                Require(model.EntryOpen && model.EditorText == latestDraft &&
+                    SchoolEntryContextCache.Load(profile, EntryReceiptFeed.Origin, session)?.TermId == scope.TermId,
+                    "A locked draft keeps the original editor and cache until the new term can be applied", checks);
+            }
+            int previousReads = feed.SessionReads;
+            model.RetryLiveDraftSaveCommand.Execute(null);
+            await WaitForNotice(() => feed.SessionReads > previousReads && !model.EntryOpen &&
+                SchoolEntryContextCache.Load(profile, EntryReceiptFeed.Origin, session)?.TermId == feed.TermId);
+            Require(ReadWorkspace(profile, scope).Drafts.Single().Body == latestDraft && !model.HasLiveDraftStorageError &&
+                    feed.Attempts.Length == 0,
+                "Retry saves the original draft, then refreshes to the new term without sending homework", checks);
+            board.Close();
+        }
+
+        async Task CheckDeniedPost()
+        {
+            foreach (var (status, code, canonical) in new[]
+            {
+                (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true),
+                (HttpStatusCode.Conflict, "SCREEN_BINDING_INACTIVE", true),
+                (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", false),
+            })
+            {
+                using var feed = new EntryReceiptFeed { PostDenial = (status, code, canonical) };
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, profile) = await OpenScenario(http);
+                await Invoke(Named<Button>(board, "OpenEntry"));
+                await Invoke(SubjectButton(board, "数学"));
+                const string draft = "班级授权校验期间的数学原稿";
+                Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
+                var scope = model.EditableLiveSelection!.Value.Scope;
+                await Invoke(Named<Button>(board, "LivePublish"));
+                await WaitForNotice(() => !model.HasLiveJob);
+                var stored = ReadWorkspace(profile, scope);
+                var result = stored.Results.Single();
+                Require(result.RequestId == feed.Attempts.Single().RequestId && stored.Drafts.Single().Body == draft &&
+                        result.State == (canonical ? SchoolEntryState.Rejected : SchoolEntryState.Pending) &&
+                        model.HasLiveRecovery == !canonical && feed.ReceiptRequests.Length == 0,
+                    $"A first {code} response settles only with a canonical binding denial and keeps its draft ({canonical})", checks);
+                board.Close();
+            }
+
+            using var retryFeed = new EntryReceiptFeed();
+            using var retryHttp = new HttpClient(retryFeed, disposeHandler: false);
+            var (retryBoard, retryModel, retryProfile) = await OpenScenario(retryHttp);
+            var original = await PublishWithoutReply(retryBoard, retryModel, retryFeed);
+            await Invoke(Named<Button>(retryBoard, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !retryModel.HasLiveJob && retryModel.LiveRecovery is { MayRetry: true });
+            retryFeed.PostDenial = (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true);
+            await Invoke(Named<Button>(retryBoard, "LiveRetryOperation"));
+            await Invoke(Named<Button>(retryBoard, "LiveRetryOperation"));
+            await WaitForNotice(() => !retryModel.HasLiveJob);
+            var pending = ReadWorkspace(retryProfile, original.Scope).Results.Single();
+            Require(pending.State == SchoolEntryState.Pending && pending.RequestId == original.RequestId &&
+                    retryFeed.Attempts.Select(post => post.RequestId).SequenceEqual([original.RequestId, original.RequestId]) &&
+                    retryModel.LiveRecovery?.LiveOperation?.RequestId == original.RequestId && !retryModel.CanPublishLive,
+                "A canonical binding denial on a retry cannot settle an earlier POST whose result was unknown", checks);
+            retryBoard.Close();
+        }
+
+        async Task CheckPublishedBoardRefresh()
+        {
+            const string body = "保存成功后应立即显示的数学作业";
+            using var feed = new EntryReceiptFeed { LosePostResponse = false, ShowPublishedAssignments = true };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, _) = await OpenScenario(http);
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            Named<TextBox>(board, "LiveAssignmentEditor").Text = body;
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            feed.ReleaseNextFeed = release;
+            int before = feed.FeedReads;
+            await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => feed.FeedReads > before);
+            try
+            {
+                await Invoke(Named<Button>(board, "LivePublish"));
+                await WaitForNotice(() => !model.HasLiveJob && feed.Attempts.Length == 1);
+                Require(feed.FeedReads >= before + 2,
+                    "An accepted write starts a fresh board fetch while the older response is still held", checks);
+                await WaitForNotice(() => model.AllCards.Any(card => card.Body == body));
+            }
+            finally { release.TrySetResult(); }
+            await WaitForLayout();
+            Require(model.AllCards.Single().Body == body && feed.Attempts.Length == 1,
+                "The late pre-save board response cannot replace accepted homework or repeat the write", checks);
+            board.Close();
+        }
+
+        async Task CheckEntryContextRevocation()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            const string draft = "凭据失效前尚未发送的草稿";
+            Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
+            var scope = model.EditableLiveSelection!.Value.Scope;
+            feed.BackgroundSessionRevoked = true;
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => !model.NoticeConnectionActive);
+            Require(!model.NoticeConnectionActive && model.BoardSyncTitle == "学校绑定已失效" &&
+                ReadWorkspace(profile, scope).Drafts.Single().Body == draft &&
+                new SchoolNoticeProfile(profile).Load()?.Session is null && feed.Attempts.Length == 0,
+                "An authenticated context revocation clears the old screen binding immediately and retains its unsent draft", checks);
+            board.Close();
+        }
+
+        async Task CheckNoHomeworkEditOptional()
+        {
+            const string optional = "第 8 题选做";
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.NoHomework };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            var field = Named<TextBox>(board, "LiveOptional");
+            var save = Named<Button>(board, "LivePublish");
+            Require(model.EditorText == "本日该科目无作业。" && model.LivePublishLabel == "保存修改",
+                "The no-homework publication opens in the normal card editor", checks);
+            field.Text = optional;
+            await Invoke(save);
+            await WaitForNotice(() => !model.SchoolEditLoading && model.HasSchoolEditStatus);
+            const string instruction = "请先将“今日无作业”改为实际作业内容，再填写选做内容。";
+            Require(model.SchoolEditStatus == instruction && Named<TextBlock>(board, "SchoolEditStatus").Text == instruction,
+                "Saving an optional field on the no-homework marker explains the required body change", checks);
+            Require(model.EntryOpen && model.CanEditLiveDraft && field.Text == optional && model.FlushDrafts() &&
+                    new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).UnsentDrafts is
+                        [{ Draft.Optional: optional, Draft.Body: "本日该科目无作业。" }] &&
+                    feed.EditPatches == 0 && !model.HasPendingSchoolEdit,
+                "No-homework validation retains the unsent draft and creates no PATCH or pending request", checks);
+            board.Close();
+        }
+
+        async Task CheckUnchangedEditWhitespace()
+        {
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, _) = await OpenSchoolEditScenario(http, feed);
+            var optional = Named<TextBox>(board, "LiveOptional");
+            var bring = Named<TextBox>(board, "LiveBring");
+            var save = Named<Button>(board, "LivePublish");
+            Require(optional.Text == "第 9 题" && bring.Text == "直尺" && !save.IsEffectivelyEnabled,
+                "The original optional and bring values are loaded without enabling Save", checks);
+            optional.Text = "  第 9 题  ";
+            await AssertUnchanged("Outer optional whitespace");
+            bring.Text = "  直尺  ";
+            await AssertUnchanged("Outer bring whitespace alongside optional whitespace");
+            optional.Text = "第 9 题";
+            await AssertUnchanged("Outer bring whitespace alone");
+            bring.Text = "直尺和铅笔";
+            await WaitForNotice(() => save.IsEffectivelyEnabled);
+            Require(model.CanPublishLive && model.CanDiscardSchoolEditDraft && feed.EditPatches == 0,
+                "A real bring change still enables Save and creates an unsent draft", checks);
+            board.Close();
+
+            async Task AssertUnchanged(string label)
+            {
+                await WaitForLayout();
+                Require(!model.CanPublishLive && !save.IsEffectivelyEnabled && !model.PublishLiveCommand.CanExecute(null) &&
+                    !model.CanDiscardSchoolEditDraft && !model.HasSchoolEditEntries && feed.EditPatches == 0,
+                    $"{label} neither enables Save nor creates a listed draft", checks);
+            }
+        }
+
+        async Task<(MainWindow Window, BoardViewModel Model, (string Profile, SchoolEntryScope Scope) Workspace)>
+            OpenSchoolEditScenario(HttpClient http, EntryReceiptFeed feed)
+        {
+            var (board, model, profile) = await OpenScenario(http);
+            await WaitForNotice(() => model.AllCards is [var card] && model.CanEditBoardCard(card));
+            await Invoke(CardButtons(board).Single());
+            await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
+            var date = DateOnly.ParseExact(feed.LastFeedDate!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            return (board, model, (profile, new(EntryReceiptFeed.Origin, "school", "term", "original", "room", date)));
+        }
+
+        async Task<(MainWindow Window, BoardViewModel Model, string Profile)> OpenScenario(HttpClient http)
+        {
+            string profile = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
+            new SchoolNoticeProfile(profile).Save(new(EntryReceiptFeed.Origin, "SYNTHETIC", "original",
+                new("token-original", "original", "school", "原试验屏")));
+            var (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
+            window = board;
+            await WaitForNotice(() => model.LiveSubjects.Count == 2 && model.RefreshNoticesCommand.CanExecute(null));
+            return (board, model, profile);
+        }
+
+        async Task<(Guid RequestId, SchoolEntryScope Scope)> PublishWithoutReply(
+            MainWindow board, BoardViewModel model, EntryReceiptFeed feed)
+        {
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            Named<TextBox>(board, "LiveAssignmentEditor").Text = "服务端回包丢失的数学作业";
+            var scope = model.EditableLiveSelection!.Value.Scope;
+            await Invoke(Named<Button>(board, "LivePublish"));
+            await WaitForNotice(() => !model.HasLiveJob && model.HasLiveRecovery);
+            var pending = model.LiveRecovery!.LiveOperation!;
+            Require(pending.State == SchoolEntryState.Pending && feed.Attempts.Single().RequestId == pending.RequestId,
+                "A lost POST response records one stable pending number", checks);
+            return (pending.RequestId, scope);
+        }
+
+        async Task RemoveMathRule(BoardViewModel model, EntryReceiptFeed feed)
+        {
+            feed.MathRemoved = true;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 1 && model.LiveSubjects[0].Id == "chinese");
+        }
+
+        async Task RefreshTargets(BoardViewModel model, Func<bool> changed)
+        {
+            await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(changed);
+        }
+
+        async Task EditChinese(MainWindow board, BoardViewModel model, string draft)
+        {
+            await Invoke(SubjectButton(board, "语文"));
+            if (!model.CanEditLiveDraft) await Invoke(Target(board, "行政班 · 试验班"));
+            Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
+            Require(model.CanEditLiveDraft && !model.CanPublishLive && model.EditorText == draft,
+                "An unrelated same-day draft remains editable while the original number is pending", checks);
+        }
+
+        async Task Rebind(MainWindow board, BoardViewModel model, string login, string className)
+        {
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            await OpenSchoolSettingsFromTools(board);
+            Named<TextBox>(board, "NoticeLoginCode").Text = login;
+            Named<TextBox>(board, "NoticePin").Text = "2468";
+            await Invoke(Named<Button>(board, "ConnectNotices"));
+            await WaitForNotice(() => model.ClassName == className && model.ShowEntryAction);
+            await Invoke(Named<Button>(board, "CloseNotices"));
+            await Invoke(Named<Button>(board, "OpenEntry"));
+        }
+
+        void AssertRecoveryUI(MainWindow board, BoardViewModel model, Button action, string text)
+        {
+            var detail = Named<TextBlock>(board, "LiveRecoveryDetail");
+            Require(IsCompleteText([detail], model.LiveRecoveryDetail) &&
+                    model.LiveRecoveryDetail.Contains(text, StringComparison.Ordinal) &&
+                    action.IsEffectivelyEnabled && action.Bounds.Width >= 44 && action.Bounds.Height >= 44 &&
+                    detail.TranslatePoint(new Point(0, detail.Bounds.Height), board) is { } bottom &&
+                    bottom.Y <= board.ClientSize.Height,
+                "At 840x600 the full recovery guidance and a 44-DIP action fit in the native window", checks);
+        }
+
+        static SchoolEntryWorkspace ReadWorkspace(string profile, SchoolEntryScope scope) => new(profile, scope);
+    }
+
+    private enum EntryReceiptOutcome { Missing, WrongBinding, Accepted, Rejected }
+    private enum EntryCapabilityReply { Enabled, Disabled, Offline, Malformed, WrongBinding }
+    private enum EditFixtureBaseline { NoHomework, WithPreparation }
+
+    private sealed record EntryReceiptPost(Guid RequestId, string Binding, string Date, string Subject, string Target, string Body);
+
+    private sealed class EntryReceiptFeed : HttpMessageHandler
+    {
+        internal const string Origin = "https://127.0.0.1/";
+        private readonly ConcurrentQueue<EntryReceiptPost> _attempts = new();
+        private readonly ConcurrentQueue<Guid> _receiptRequests = new();
+        private int _sessionReads;
+        private int _feedReads;
+        private int _editPatches;
+        internal int EditPatches => Volatile.Read(ref _editPatches);
+        internal EditFixtureBaseline? EditBaseline { get; set; }
+        internal int FeedReads => Volatile.Read(ref _feedReads);
+        internal string? LastFeedDate { get; private set; }
+        internal TaskCompletionSource? ReleaseNextFeed { get; set; }
+        internal bool ShowPublishedAssignments { get; set; }
+        internal bool BackgroundSessionRevoked { get; set; }
+        internal int SessionReads => Volatile.Read(ref _sessionReads);
+        internal TaskCompletionSource? ReleaseSession { get; set; }
+        internal TaskCompletionSource? ReleaseReceipt { get; set; }
+        internal EntryCapabilityReply Capability { get; set; }
+        internal HttpStatusCode FeedStatus { get; set; } = HttpStatusCode.OK;
+        internal EntryReceiptPost[] Attempts => _attempts.ToArray();
+        internal Guid[] ReceiptRequests => _receiptRequests.ToArray();
+        internal string MathName { get; set; } = "数学";
+        internal string RoomName { get; set; } = "试验班";
+        internal string? ReportedClassName { get; set; }
+        internal string TermId { get; set; } = "term";
+        internal bool MathRemoved { get; set; }
+        internal bool LosePostResponse { get; set; } = true;
+        internal (HttpStatusCode Status, string Code, bool Canonical)? PostDenial { get; set; }
+        internal EntryReceiptOutcome Receipt { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            const string screen = "/api/v2/classroom-screens/";
+            var uri = request.RequestUri!;
+            string path = uri.AbsolutePath;
+            string binding = request.Headers.TryGetValues("X-Classworks-Screen-Token", out var headers)
+                ? headers.Single()["token-".Length..] : "original";
+
+            if (path == screen + "login")
+            {
+                using var body = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                binding = body!.RootElement.GetProperty("loginCode").GetString()!;
+                string name = binding switch
+                {
+                    "original" => "原试验屏",
+                    "other" => "另一块屏",
+                    _ => throw new InvalidOperationException("Unexpected fixture login")
+                };
+                return Success(new { token = "token-" + binding, binding = new { id = binding, schoolId = "school",
+                    administrativeClass = new { name } } });
+            }
+
+            if (path == screen + "publications" && request.Method == HttpMethod.Post)
+            {
+                using var body = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                JsonElement post = body!.RootElement;
+                var id = Guid.ParseExact(post.GetProperty("clientRequestId").GetString()!, "N");
+                _attempts.Enqueue(new(id, binding, post.GetProperty("boardDate").GetString()!,
+                    post.GetProperty("subjectId").GetString()!, post.GetProperty("targetWorkspaceIds")[0].GetString()!,
+                    post.GetProperty("content").GetString()!));
+                if (PostDenial is { } denial)
+                    return new(denial.Status) { Content = denial.Canonical
+                        ? JsonContent.Create(new { success = false, code = denial.Code })
+                        : JsonContent.Create(new { code = denial.Code }) };
+                if (LosePostResponse) throw new HttpRequestException("The synthetic POST response was lost.");
+                return Success(new { creationRequestId = id.ToString("N"), creationScreenBindingId = binding });
+            }
+
+            if (path == screen + "publications/edit-fixture" && EditBaseline is { } edit)
+            {
+                if (request.Method == HttpMethod.Get) return Success(EditPublication(edit, LastFeedDate!));
+                if (request.Method == HttpMethod.Patch)
+                {
+                    Interlocked.Increment(ref _editPatches);
+                    return new(HttpStatusCode.BadRequest)
+                        { Content = JsonContent.Create(new { success = false, code = "PUBLICATION_VALIDATION_FAILED" }) };
+                }
+            }
+
+            if (path.StartsWith(screen + "publication-requests/", StringComparison.Ordinal))
+            {
+                var id = Guid.ParseExact(path[(screen + "publication-requests/").Length..], "N");
+                _receiptRequests.Enqueue(id);
+                if (ReleaseReceipt is { } heldReceipt)
+                    await heldReceipt.Task.WaitAsync(cancellationToken);
+                var original = Attempts.SingleOrDefault(post => post.RequestId == id && post.Binding == binding);
+                if (original is null || Receipt == EntryReceiptOutcome.Missing)
+                    return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { success = false,
+                        code = "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND" }) };
+                bool rejected = Receipt == EntryReceiptOutcome.Rejected;
+                return Success(new SchoolEntryReceipt(id.ToString("N"), rejected ? null : "stored-assignment",
+                    Receipt == EntryReceiptOutcome.WrongBinding ? "other" : binding, "school", "term", "room",
+                    original.Date, original.Subject, original.Target, rejected ? 0 : 1)
+                    { RejectionCode = rejected ? "DUPLICATE_ASSIGNMENT_SUSPECTED" : null });
+            }
+
+            if (path == screen + "feed") Interlocked.Increment(ref _feedReads);
+            if (path == screen + "feed" && FeedStatus != HttpStatusCode.OK)
+                return new(FeedStatus)
+                {
+                    Content = JsonContent.Create(new { success = false, code = "WORKSPACE_NOT_FOUND" })
+                };
+
+            if (path == screen + "session")
+            {
+                Interlocked.Increment(ref _sessionReads);
+                if (ReleaseSession is { } heldSession)
+                    await heldSession.Task.WaitAsync(cancellationToken);
+                if (BackgroundSessionRevoked)
+                    return new(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { success = false, code = "SCREEN_TOKEN_INVALID" }) };
+                if (Capability == EntryCapabilityReply.Offline) throw new HttpRequestException("Synthetic session interruption.");
+            }
+
+            if (path == screen + "feed")
+            {
+                string? date = System.Web.HttpUtility.ParseQueryString(uri.Query)["boardDate"];
+                LastFeedDate = date;
+                object[] items = ShowPublishedAssignments
+                    ? Attempts.Where(post => post.Date == date).Select(post => (object)new
+                    {
+                        id = post.RequestId.ToString("N"), status = "PUBLISHED", type = "ASSIGNMENT", boardDate = date,
+                        title = "作业", content = post.Body, subject = new { id = post.Subject, name = MathName },
+                        publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                        targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } },
+                    }).ToArray() : EditBaseline is { } editFeed ? [EditPublication(editFeed, date!)] : [];
+                if (ReleaseNextFeed is { } release)
+                {
+                    ReleaseNextFeed = null;
+                    await release.Task;
+                }
+
+                return Success(new
+                {
+                    boardDate = date, generatedAt = DateTimeOffset.UtcNow, workspaceIds = new[] { "room" },
+                    nextAfterId = (string?)null, items
+                });
+            }
+
+            object data = path switch
+            {
+                screen + "session" => new
+                {
+                    publicationReceiptLookup = Capability == EntryCapabilityReply.Malformed ? (object)"false" :
+                        Capability == EntryCapabilityReply.Enabled,
+                    publicationTerminalRejection = true,
+                    publicationEditReceiptLookup = EditBaseline is not null,
+                    binding = new { schoolId = "school", id = Capability == EntryCapabilityReply.WrongBinding ? "foreign" : binding, administrativeClassId = "room",
+                        administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = 1 },
+                    workspaces = new[] { new { termId = TermId, id = "room", name = RoomName, type = "ADMIN_CLASS",
+                        subjectRules = (MathRemoved ? new[] { "chinese" } : ["math", "chinese"]).Select(subjectId =>
+                            new { deliveryMode = "ADMIN_CLASS", subjectId }) } }
+                },
+                "/api/v2/catalog/subjects" => new[] { new { id = "math", name = MathName }, new { id = "chinese", name = "语文" } },
+
+                _ => throw new InvalidOperationException($"Unexpected request in the original receipt fixture: {path}")
+            };
+            return Success(data);
+        }
+
+        private object EditPublication(EditFixtureBaseline baseline, string date) => new
+        {
+            id = "edit-fixture", revision = 1, boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
+            subjectId = "math", subject = new { id = "math", name = MathName },
+            title = baseline == EditFixtureBaseline.NoHomework ? "今日无作业" : "课堂练习",
+            content = baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
+            contentJson = baseline == EditFixtureBaseline.NoHomework
+                ? (object)new { kind = "NO_HOMEWORK", version = 1 }
+                : new { optionalContent = "第 9 题", preparation = new { text = "直尺", date } },
+            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1), updatedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } },
+        };
+
+        private static HttpResponseMessage Success(object data) =>
+            new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data }) };
+    }
+}

@@ -8,6 +8,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Contains("--study-companion", StringComparer.Ordinal))
+        {
+            Environment.ExitCode = args is ["--study-companion"] ? StartStudyCompanion() : 2;
+            return;
+        }
+
         int layout = Array.IndexOf(args, "--board-layout");
         var presentation = layout >= 0 && layout + 1 < args.Length && args[layout + 1] == "ledger"
             ? BoardPresentation.Ledger : BoardPresentation.Spread;
@@ -37,5 +43,24 @@ internal static class Program
         AppBuilder.Configure(() => new App { Profile = profile, Presentation = presentation, EntryPreview = entryPreview })
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime([]);
+    }
+
+    private static int StartStudyCompanion()
+    {
+        if (!OperatingSystem.IsWindows() || !Console.IsInputRedirected) return 2;
+        using var input = Console.OpenStandardInput();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var session = StudyCompanionSession.ReadAsync(input, deadline.Token).GetAwaiter().GetResult();
+            return AppBuilder.Configure(() => new App { Profile = "", StudyCompanion = session })
+                .UsePlatformDetect()
+                .StartWithClassicDesktopLifetime([]);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            OperationCanceledException or System.Text.Json.JsonException)
+        {
+            return 2;
+        }
     }
 }

@@ -20,6 +20,8 @@ internal static class SchoolReadChecks
         await KeepValidNoticeWithClockSkewAsync();
         await ExpireNoticeBetweenPagesAsync();
         await ReadTerminalRejectionAsync();
+        await ReadPublicationHistoryAsync();
+        await SchoolPublicationEditChecks.RunAsync();
     }
 
     private static async Task ReadTerminalRejectionAsync()
@@ -71,6 +73,87 @@ internal static class SchoolReadChecks
             regular.Optional == "选做第九题" && regular.Bring == "带练习册" &&
             regular.BringDate == new DateOnly(2030, 12, 1) && regular.Submission == "交给课代表",
             "malformed optional metadata preserves the homework, neighboring assignment and urgent notice");
+        Require(legacy.Publication is null && regular.Publication is null,
+            "a legacy feed keeps its assignments usable without guessing a publication revision");
+    }
+
+    private static async Task ReadPublicationHistoryAsync()
+    {
+        string assignment = Assignment("published-work", "{}").Replace("\"type\": \"ASSIGNMENT\",",
+            "\"type\": \"ASSIGNMENT\", \"revision\": 6,", StringComparison.Ordinal)
+            .Replace("\"targets\": [{", "\"targets\": [{ \"workspaceId\": \"outside\" }, {", StringComparison.Ordinal);
+        using var feedHttp = new HttpClient(new ScriptedHandler(() => Json(HttpStatusCode.OK, BoardResponse([assignment]))));
+        var feedClient = new SchoolNoticeClient(feedHttp);
+        SchoolBoardSnapshot board = await feedClient.ReadAsync(Origin, Session, BoardDate, CancellationToken.None);
+        var identity = board.Assignments.Single().Publication ?? throw new InvalidOperationException("No scoped history identity.");
+        Require(identity.Origin == Origin && identity.Revision == 6 && identity.BoardDate == BoardDate &&
+            identity.BindingId == Session.BindingId && identity.SchoolId == Session.SchoolId && identity.WorkspaceIds.SequenceEqual(["class"]),
+            "a history identity captures only currently visible feed targets, date, origin and screen");
+        SchoolBoardSnapshot nextBoard = await feedClient.ReadAsync(Origin, Session, BoardDate, CancellationToken.None);
+        Require(board.Assignments.Single() == nextBoard.Assignments.Single(),
+            "an unchanged publication stays value-equal across real feed refresh parsing");
+
+        const string currentPath = "/api/v2/classroom-screens/publications/published-work";
+        var currentData = new
+        {
+            id = identity.PublicationId, type = "ASSIGNMENT", status = "PUBLISHED", revision = 7,
+            boardDate = "2030-11-30T00:00:00.000Z", subjectId = "math", title = "作业", content = "当前正文",
+            updatedAt = ServerTime, dueAt = ServerTime.AddHours(1), latestActorType = "CLASSROOM_SCREEN",
+            latestScreenBinding = new { name = "本班大屏" }, targets = new[] { new { workspaceId = "outside" }, new { workspaceId = "class" } },
+            contentJson = new { optionalContent = "选做", preparation = new { text = "直尺", date = "2030-12-01" }, submission = "课堂交" },
+        };
+        using var currentHttp = new HttpClient(new ScriptedHandler(() => Envelope(currentData), currentPath));
+        var currentClient = new SchoolNoticeClient(currentHttp);
+        var current = await currentClient.ReadPublicationCurrentAsync(Origin, Session, identity, CancellationToken.None);
+        Require(current is { Revision: 7, Content: "当前正文", Optional: "选做", Bring: "直尺", Submission: "课堂交", Actor: "本班大屏" } &&
+            current.BringDate == new DateOnly(2030, 12, 1), "current publication is authenticated and preserves board content and carry metadata");
+        await ExpectInvalid(() => currentClient.ReadPublicationCurrentAsync(Origin, Session with { BindingId = "rear" }, identity, CancellationToken.None),
+            "a different screen cannot open the captured publication identity");
+        await ExpectInvalid(() => currentClient.ReadPublicationCurrentAsync(new Uri("https://localhost/"), Session, identity, CancellationToken.None),
+            "a different origin cannot open the captured publication identity");
+        await ExpectInvalid(() => currentClient.ReadPublicationCurrentAsync(Origin, Session, identity with { BoardDate = BoardDate.AddDays(1) }, CancellationToken.None),
+            "the current response cannot move the original board date");
+        await ExpectInvalid(() => currentClient.ReadPublicationCurrentAsync(Origin, Session, identity with { WorkspaceIds = ["other"] }, CancellationToken.None),
+            "the current response cannot move the original visible class");
+
+        object Revision(int revision, string target, string date = "2030-11-30", bool purged = false, string id = "published-work") => new
+        {
+            publicationId = id, revision, action = "UPDATED", actorType = "ACCOUNT", editor = new { name = "老师" }, createdAt = ServerTime,
+            snapshot = new { type = "ASSIGNMENT", status = "PUBLISHED", subjectId = "math", boardDate = date,
+                content = "历史正文", targetWorkspaceIds = new [] { target }, purged }
+        };
+        using var historyHttp = new HttpClient(new ScriptedHandler(() => Envelope(new
+        {
+            items = new[] { Revision(6, "class"), Revision(5, "outside"), Revision(4, "class", date: "2030-11-29"), Revision(3, "class", purged: true) },
+            nextBeforeRevision = 2
+        }), currentPath + "/revisions", "?limit=20&beforeRevision=7"));
+        var history = await new SchoolNoticeClient(historyHttp).ReadPublicationHistoryAsync(Origin, Session, identity, 7, CancellationToken.None);
+        Require(history.NextBeforeRevision == 2 && history.Items is [
+                { Revision: 6, Content: "历史正文", Actor: "老师", IsPurged: false },
+                { Revision: 3, Content.Length: 0, IsPurged: true }],
+            "history excludes other date or targets, retains an authorized purged marker and keeps the scan cursor");
+
+        using var emptyHttp = new HttpClient(new ScriptedHandler(() => Envelope(new { items = Array.Empty<object>(), nextBeforeRevision = 1 }),
+            currentPath + "/revisions", "?limit=20&beforeRevision=2"));
+        var empty = await new SchoolNoticeClient(emptyHttp).ReadPublicationHistoryAsync(Origin, Session, identity, 2, CancellationToken.None);
+        Require(empty.Items.Length == 0 && empty.NextBeforeRevision == 1, "an authorization-filtered empty history page can still advance");
+
+        using var badHttp = new HttpClient(new ScriptedHandler(() => Envelope(new { items = new[] { Revision(6, "class", id: "unrelated") }, nextBeforeRevision = 4 }),
+            currentPath + "/revisions", "?limit=20&beforeRevision=7"));
+        await ExpectInvalid(() => new SchoolNoticeClient(badHttp).ReadPublicationHistoryAsync(Origin, Session, identity, 7, CancellationToken.None),
+            "history rejects a response belonging to another publication");
+        using var staleCursorHttp = new HttpClient(new ScriptedHandler(() => Envelope(new { items = Array.Empty<object>(), nextBeforeRevision = 7 }),
+            currentPath + "/revisions", "?limit=20&beforeRevision=7"));
+        await ExpectInvalid(() => new SchoolNoticeClient(staleCursorHttp).ReadPublicationHistoryAsync(Origin, Session, identity, 7, CancellationToken.None),
+            "history rejects a cursor that does not advance");
+
+        static HttpResponseMessage Envelope(object data) => Json(HttpStatusCode.OK, JsonSerializer.Serialize(new { success = true, data }));
+        static async Task ExpectInvalid(Func<Task> read, string check)
+        {
+            try { await read(); }
+            catch (InvalidDataException) { Require(true, check); return; }
+            Require(false, check);
+        }
     }
 
     private static async Task RejectMismatchedDateAsync()
@@ -241,11 +324,13 @@ internal static class SchoolReadChecks
     }
 
     private sealed class ScriptedHandler(Func<HttpResponseMessage> respond,
-        string path = "/api/v2/classroom-screens/feed") : HttpMessageHandler
+        string path = "/api/v2/classroom-screens/feed", string? query = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != path)
+            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != path ||
+                (query is not null && request.RequestUri.Query != query) ||
+                !request.Headers.TryGetValues("X-Classworks-Screen-Token", out var tokens) || !tokens.SequenceEqual([Session.Token]))
                 throw new InvalidOperationException("Unexpected request in the read-only board fixture.");
             return Task.FromResult(respond());
         }

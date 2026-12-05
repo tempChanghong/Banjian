@@ -56,14 +56,41 @@ internal static partial class DesktopChecks
                                 int unexpectedLines = UnexpectedBodyBreaks(window);
                                 if ((leaf || compareModes) && unexpectedLines > 0)
                                     throw new InvalidOperationException($"{sample.Name}/{width}: a planned full assignment was clipped.");
+                                int fullOnFirstPage = replay.Pages[0].Slots.Count(s => !s.Preview);
                                 runs.Add(new(sample.Name, sample.Daily, engine, width, height, window.RenderScaling,
-                                    replay.PlanMilliseconds, replay.Pages.Length, replay.Pages[0].Slots.Count(s => !s.Preview),
+                                    replay.PlanMilliseconds, replay.Pages.Length, fullOnFirstPage,
                                     slots.Count(s => s.Preview), minBody, unexpectedLines, canvas.Width, canvas.Height,
                                     replay.Pages.Select(p => p.Template).ToArray(),
                                     slots.Length == 0 ? 0 : slots.Average(s => s.Page + (s.Preview ? 1 : 0)),
                                     slots.Length == 0 ? 0 : slots.Max(s => s.Page + (s.Preview ? 1 : 0)), replay.OnePageOutcome));
-                                if (sample.Capture)
+                                bool narrowMixedSix = compareModes && leaf && width == 840 && sample.Name == "daily-6-mixed";
+                                bool narrowShortSix = compareModes && leaf && width == 840 && sample.Name == "daily-6-short";
+                                if (sample.Capture || narrowMixedSix || narrowShortSix)
                                     await Snapshot(window, output, $"{sample.Name}-{width}-{engine}.png");
+                                if (compareModes && leaf && sample.Name == "daily-six")
+                                    Require(replay.Pages.Length == 1 && fullOnFirstPage >= (width == 840 ? 4 : 6),
+                                        $"Daily six-subject one-page layout preserves its full-text count at {width} DIP", checks);
+                                if (narrowShortSix)
+                                    Require(replay.Pages.Length == 1 && fullOnFirstPage == 6 && minBody >= 18,
+                                        "840×600 keeps all six short assignments complete at 18 DIP or larger", checks);
+                                if (narrowMixedSix)
+                                {
+                                    var expectedOrder = sample.Cards.Select(card => card.SubjectId);
+                                    var displayedOrder = CardButtons(window).Select(button => ((BoardCard)button.CommandParameter!).SubjectId);
+                                    Require(replay.Pages.Length == 1 && slots.Select(slot => slot.Subject).SequenceEqual(expectedOrder) &&
+                                            displayedOrder.SequenceEqual(expectedOrder),
+                                        "840×600 six-subject mixed work keeps the original reading order on a single page", checks);
+                                    Require(fullOnFirstPage >= 4 && minBody >= 18,
+                                        $"840×600 six-subject mixed work keeps at least four full assignments at 18 DIP or larger (observed {fullOnFirstPage})",
+                                        checks);
+                                    window.Width += 1 / window.RenderScaling;
+                                    await WaitForLayout();
+                                    var nudged = board.CaptureLayoutReplay();
+                                    Require(nudged.Pages is [{ Slots: var resized }] && CoversCanvas(window) &&
+                                            resized.Select(slot => (slot.Subject, slot.Preview))
+                                                .SequenceEqual(slots.Select(slot => (slot.Subject, slot.Preview))),
+                                        "One physical pixel of resize preserves the six-subject reading order and full-text choices", checks);
+                                }
                                 if (!compareModes && leaf && sample.Name == "one-long" && width == 1280)
                                     Require(replay.Pages.Length == 1 && slots.Count(s => s.Preview) == 1 &&
                                             replay.Pages[0].Slots.Count(s => !s.Preview) == 5,
@@ -103,7 +130,11 @@ internal static partial class DesktopChecks
                     }
                 }
 
-                if (compareModes) await CheckOnePageBoundary(profile, output, checks);
+                if (compareModes)
+                {
+                    await CheckOnePageBoundary(profile, output, checks);
+                    await CheckOnePageComposition(profile, output, checks);
+                }
                 else await CheckLeafLiveChanges(profile, output, checks);
             }
             catch (Exception error)
@@ -127,8 +158,8 @@ internal static partial class DesktopChecks
 
     private static int UnexpectedBodyBreaks(Window window)
     {
-        return CardButtons(window).Where(button =>
-            (AutomationProperties.GetName(button) ?? "").EndsWith("打开全文", StringComparison.Ordinal))
+        return CardButtons(window).Where(button => AutomationProperties.GetName(button) is { } name &&
+                (name.EndsWith("打开全文", StringComparison.Ordinal) || name.StartsWith("修改作业，", StringComparison.Ordinal)))
             .SelectMany(button => button.GetVisualDescendants().OfType<TextBlock>())
             .Count(text => text.IsEffectivelyVisible && text.Classes.Contains("homework-paragraph") &&
                 (!IsCompleteText([text], text.Text!) || text.TextLayout.Height > text.Bounds.Height + 1 ||

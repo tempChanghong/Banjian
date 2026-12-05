@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -19,6 +18,8 @@ internal sealed partial class BoardViewModel
     private static readonly SchoolNotice DemoNotice = new("demo", 1, "明日第一节课前交齐周练",
         "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本地演示", "高二 4 班", default, null);
     private const string ExpiredBoardStatus = "上次同步已超过 5 分钟 · 正在重试";
+    private const string RateLimitedBoardStatus = "学校暂时限制刷新 · 将自动重试";
+    private const string UnreadableSchoolCredentialStatus = "本机大屏凭据无法读取，请重新连接";
 
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private SchoolNoticeProfile _noticeProfile = null!;
@@ -28,44 +29,60 @@ internal sealed partial class BoardViewModel
     private SchoolBoardSnapshot? _noticeSnapshot;
     private long _noticeReceivedAt;
     private bool _noticeSnapshotExpired;
+    private bool _noticeReadFailed;
     private DateTimeOffset _noticeNextRead;
     private TimeSpan _noticeBackoff;
     private bool _noticeRateLimited;
     private bool _schoolNotices;
     private readonly bool _entryPreview;
     private bool _noticeConnectionOpen;
+    private bool _noticeConnectionFromBoard;
+    private bool _noticeDisconnectConfirmationOpen;
     private string _noticeStatus = "";
+    private string _noticeBandStatus = "";
     private string _noticeConnectionFeedback = "";
 
     public bool NoticeCenterOpen { get; private set; }
     public bool NoticeConnectionOpen => _noticeConnectionOpen;
+    public bool NoticeConnectionFormOpen => _noticeConnectionOpen && !_noticeDisconnectConfirmationOpen;
+    public bool NoticeDisconnectConfirmationOpen => _noticeDisconnectConfirmationOpen;
     public bool NoticeListOpen => !_noticeConnectionOpen;
     public bool NoticeConnectionActive => !_entryPreview && _noticeScreen is not null;
     public bool ShowLocalBoard => !_schoolNotices;
-    public bool ShowSchoolNoticeBoard => _schoolNotices;
+    public bool ShowSchoolNoticeBoard => _schoolNotices || IsStudyCompanion;
     public string NoticeServer { get; set; } = "";
     public string NoticeSchoolCode { get; set; } = "";
     public string NoticeLoginCode { get; set; } = "";
     public string NoticePin { get; set; } = "";
     public IReadOnlyList<SchoolNotice> Notices { get; private set; } = [DemoNotice];
-    public IEnumerable<SchoolNotice> NoticeHighlights => Notices.Take(3);
+    private const int NoticeHighlightLimit = 3;
+    public IEnumerable<SchoolNotice> NoticeHighlights => Notices.Take(NoticeHighlightLimit);
+    public int NoticeRemainingCount => Math.Max(0, Notices.Count - NoticeHighlightLimit);
+    public string NoticeArchiveLabel => NoticeRemainingCount > 0 ? $"全部通知 · 另有 {NoticeRemainingCount} 条" : "全部通知";
     public SchoolNotice? SelectedNotice { get; private set; }
     public bool HasSelectedNotice => SelectedNotice is not null;
     public bool HasNotice => Notices.Count > 0;
-    public string NoticeHeading => _schoolNotices ? $"学校通知 · {Notices.Count} 条" : "演示通知";
+    public string NoticeHeading => ShowSchoolNoticeBoard ? $"学校通知 · {Notices.Count} 条" : "演示通知";
     public string NoticeTitle => Notices.FirstOrDefault() is { } notice
         ? (notice.Priority == "URGENT" ? "紧急 · " : "") + notice.DisplayTitle : "";
     public string NoticeStatus => _noticeStatus;
+    public string NoticeBandStatus => _noticeBandStatus;
+    public bool ShowNoticeBandStatus => HasNotice && _noticeBandStatus.Length > 0;
+    public string NoticeBandEmptyText => HasNoticeStatus ? NoticeStatus : NoticeEmptyText;
+    internal event Action? NoticeListChanging;
 
     internal void SetLayoutReplayNotices(IReadOnlyList<SchoolNotice> notices)
     {
         if (!ShowLocalBoard) throw new InvalidOperationException("A layout replay requires the offline sample board.");
+        NoticeListChanging?.Invoke();
         Notices = notices;
-        foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights), nameof(HasNotice) })
+        foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights),
+            nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice) })
             Changed(property);
     }
     public bool HasNoticeStatus => _noticeStatus.Length > 0;
     public string NoticeConnectionFeedback => _noticeConnectionFeedback;
+    public bool HasNoticeConnectionFeedback => _noticeConnectionFeedback.Length > 0;
     public string NoticeEmptyText => "当前没有通知";
     public bool ShowNoticeEmpty => !HasNotice && !HasNoticeStatus;
 
@@ -76,6 +93,8 @@ internal sealed partial class BoardViewModel
     public ICommand CloseNoticeConnectionCommand { get; private set; } = null!;
     public ICommand ConnectNoticesCommand { get; private set; } = null!;
     public ICommand RefreshNoticesCommand { get; private set; } = null!;
+    public ICommand RequestNoticeDisconnectCommand { get; private set; } = null!;
+    public ICommand CancelNoticeDisconnectCommand { get; private set; } = null!;
     public ICommand DisconnectNoticesCommand { get; private set; } = null!;
     public ICommand SelectNoticeCommand { get; private set; } = null!;
 
@@ -85,6 +104,7 @@ internal sealed partial class BoardViewModel
         _noticeClient = client ?? DefaultNoticeClient;
         OpenNoticesCommand = Command(_ =>
         {
+            CloseHomeworkHistory();
             ClearDetail();
             NoticeCenterOpen = true;
             Changed(nameof(NoticeCenterOpen));
@@ -99,9 +119,14 @@ internal sealed partial class BoardViewModel
         CloseNoticesCommand = Command(_ => CloseNotices());
         OpenNoticeConnectionCommand = Command(_ => SetNoticeConnection(true), _ => !_entryPreview);
         CloseNoticeConnectionCommand = Command(_ => CloseNoticeConnection());
-        ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(), _ => !_entryPreview && _noticeRequest is null);
+        ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(),
+            _ => !_entryPreview && !_noticeDisconnectConfirmationOpen && _noticeRequest is null);
         RefreshNoticesCommand = Command(_ => _ = ReadNoticesAsync(refreshEntryContext: true), _ => CanRefreshNotices());
-        DisconnectNoticesCommand = Command(_ => DisconnectNotices(), _ => _schoolNotices);
+        RequestNoticeDisconnectCommand = Command(_ => SetNoticeDisconnectConfirmation(true),
+            _ => CanDisconnectNotices() && !_noticeDisconnectConfirmationOpen);
+        CancelNoticeDisconnectCommand = Command(_ => SetNoticeDisconnectConfirmation(false), _ => _noticeDisconnectConfirmationOpen);
+        DisconnectNoticesCommand = Command(_ => DisconnectNotices(),
+            _ => CanDisconnectNotices() && _noticeDisconnectConfirmationOpen);
         SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
         _noticeTimer.Tick += (_, _) =>
         {
@@ -132,7 +157,7 @@ internal sealed partial class BoardViewModel
             _schoolNotices = true;
             _boardDate = SchoolToday;
             _noticeScreen = null;
-            SetNoticeStatus("本机大屏凭据无法读取，请重新连接");
+            SetNoticeStatus(UnreadableSchoolCredentialStatus);
             UpdateNoticeList();
         }
     }
@@ -149,6 +174,7 @@ internal sealed partial class BoardViewModel
     internal void StopNotices()
     {
         _noticeTimer.Stop();
+        CloseHomeworkHistory();
         CancelNoticeRequest();
         StopLiveRequests();
     }
@@ -237,15 +263,14 @@ internal sealed partial class BoardViewModel
             DateOnly date = _boardDate;
             SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(new Uri(saved.Origin), session, date, request.Token);
             if (_noticeRequest != request || _boardDate != date) return;
-            long receivedAt = Stopwatch.GetTimestamp();
+            long receivedAt = _schoolClock.GetTimestamp();
             if (_noticeSnapshot is { } previous)
             {
-                DateTimeOffset previousNow = previous.ObservedAt + Stopwatch.GetElapsedTime(_noticeReceivedAt, receivedAt);
+                DateTimeOffset previousNow = previous.ObservedAt + _schoolClock.GetElapsedTime(_noticeReceivedAt, receivedAt);
                 if (previousNow > snapshot.ObservedAt) snapshot = snapshot with { ObservedAt = previousNow };
             }
             _noticeSnapshot = snapshot;
             _noticeSnapshotExpired = false;
-            _ = RefreshLiveContextAsync(force: refreshEntryContext);
             _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
             _noticeRateLimited = false;
@@ -254,20 +279,20 @@ internal sealed partial class BoardViewModel
                 delay = TimeSpan.FromSeconds(Math.Max(2, (transition - snapshot.ObservedAt).TotalSeconds));
             _noticeNextRead = DateTimeOffset.UtcNow + delay;
             SetNoticeStatus("");
+            _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         catch (SchoolNoticeException error) when (_noticeRequest == request && error.IsBindingRevoked)
         {
             InvalidateNoticeScreen(saved);
-            _noticeTimer.Stop();
-            SetNoticeStatus("学校大屏绑定已失效，请重新连接");
-            ApplySchoolNoticeBoard();
         }
         catch (Exception error) when (IsNoticeReadError(error))
         {
             if (_noticeRequest != request) return;
             var failure = error as SchoolNoticeException;
-            if (failure?.Code is "BOARD_SCOPE_CHANGED" or "TERM_NOT_ACTIVE" or "WORKSPACE_NOT_FOUND" or "CROSS_TERM_TARGETS" ||
-                failure is { Status: HttpStatusCode.Conflict })
+            bool scopeChanged = failure is { Status: HttpStatusCode.Conflict, Code: "BOARD_SCOPE_CHANGED" }
+                or { Status: HttpStatusCode.NotFound, Code: "WORKSPACE_NOT_FOUND" }
+                or { Status: HttpStatusCode.UnprocessableEntity, Code: "TERM_NOT_ACTIVE" or "CROSS_TERM_TARGETS" };
+            if (scopeChanged || failure is { Status: HttpStatusCode.Conflict })
             {
                 _noticeSnapshot = null;
                 _noticeSnapshotExpired = false;
@@ -275,9 +300,12 @@ internal sealed partial class BoardViewModel
             _noticeBackoff = TimeSpan.FromSeconds(Math.Clamp(_noticeBackoff.TotalSeconds * 2, 10, 60));
             _noticeRateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
             _noticeNextRead = DateTimeOffset.UtcNow + (failure?.RetryAfter is { } retry && retry > _noticeBackoff ? retry : _noticeBackoff);
-            SetNoticeStatus(_noticeSnapshotExpired ? ExpiredBoardStatus :
+            string status = _noticeSnapshotExpired ? ExpiredBoardStatus :
+                _noticeRateLimited ? RateLimitedBoardStatus :
                 _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
-                _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步");
+                _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";
+            SetNoticeStatus(status, _noticeSnapshot is null ? "" : _noticeRateLimited ? "等待重试" : "离线缓存", readFailed: true);
+            if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally
         {
@@ -296,7 +324,7 @@ internal sealed partial class BoardViewModel
         if (!_schoolNotices) visible = [DemoNotice];
         else if (_noticeSnapshot is { } snapshot)
         {
-            TimeSpan elapsed = Stopwatch.GetElapsedTime(_noticeReceivedAt);
+            TimeSpan elapsed = _schoolClock.GetElapsedTime(_noticeReceivedAt);
             if (elapsed >= TimeSpan.FromMinutes(5))
             {
                 _noticeSnapshot = null;
@@ -309,10 +337,31 @@ internal sealed partial class BoardViewModel
         }
         else visible = [];
         if (Notices.SequenceEqual(visible)) return;
+        NoticeListChanging?.Invoke();
         string? selection = SelectedNotice?.Id;
+        var previous = Notices;
         Notices = visible;
-        SelectNotice(visible.FirstOrDefault(notice => notice.Id == selection) ?? (NoticeCenterOpen ? visible.FirstOrDefault() : null));
-        foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading), nameof(NoticeTitle), nameof(HasNotice), nameof(ShowNoticeEmpty) }) Changed(property);
+        if ((previous.Count == 0) != (visible.Length == 0)) NotifyBoardSync();
+        SelectNotice(NoticeCenterOpen ? FindNearbyNotice(visible, previous, selection) :
+            visible.FirstOrDefault(notice => notice.Id == selection));
+        foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading),
+            nameof(NoticeTitle), nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice),
+            nameof(ShowNoticeEmpty), nameof(ShowNoticeBandStatus) }) Changed(property);
+    }
+
+    internal static SchoolNotice? FindNearbyNotice(IReadOnlyList<SchoolNotice> current,
+        IReadOnlyList<SchoolNotice> previous, string? id)
+    {
+        if (current.Count == 0) return null;
+        if (id is null) return current[0];
+        var byId = current.ToDictionary(notice => notice.Id, StringComparer.Ordinal);
+        if (byId.TryGetValue(id, out var same)) return same;
+        int position = 0;
+        while (position < previous.Count && previous[position].Id != id) position++;
+        if (position == previous.Count) return current[0];
+        foreach (var neighbor in previous.Skip(position + 1).Concat(previous.Take(position).Reverse()))
+            if (byId.TryGetValue(neighbor.Id, out var remaining)) return remaining;
+        return current[0];
     }
 
     private void SelectNotice(SchoolNotice? notice)
@@ -329,33 +378,61 @@ internal sealed partial class BoardViewModel
         foreach (string property in new[] { nameof(ClassName), nameof(BoardDateText), nameof(BoardDateDay), nameof(BoardDateCaption), nameof(SyncLabel),
             nameof(ShowLocalBoard), nameof(ShowEntryAction), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
             nameof(BoardDateIsToday),
-            nameof(BoardEmptyText), nameof(NoticeConnectionActive), nameof(NoticeHeading),
+            nameof(NoticeConnectionActive), nameof(NoticeHeading),
             nameof(ShowBoardCorrection), nameof(ShowDemoBoardNotice), nameof(BoardNoticeColumn), nameof(BoardNoticeColumnSpan) }) Changed(property);
+        NotifyBoardSync();
         RaiseCommandStates();
     }
 
     private void CloseNotices()
     {
-        if (_noticeConnectionOpen) CloseNoticeConnection();
+        bool closingConnection = _noticeConnectionOpen;
+        if (NoticeCenterOpen && !closingConnection) BoardReaderClosingByUser?.Invoke();
         NoticeCenterOpen = false;
+        if (closingConnection)
+        {
+            CancelNoticeRequest();
+            SetNoticeConnection(false);
+        }
         Changed(nameof(NoticeCenterOpen));
         RaiseCommandStates();
     }
 
     private void CloseNoticeConnection()
     {
+        if (_noticeConnectionFromBoard)
+        {
+            CloseNotices();
+            return;
+        }
         CancelNoticeRequest();
         SetNoticeConnection(false);
     }
 
-    private void SetNoticeConnection(bool visible, bool clearFeedback = true)
+    private void SetNoticeConnection(bool visible, bool fromBoard = false)
     {
         _noticeConnectionOpen = visible;
+        _noticeConnectionFromBoard = visible && fromBoard;
+        _noticeDisconnectConfirmationOpen = false;
         NoticePin = "";
-        if (clearFeedback) SetConnectionFeedback("");
+        SetConnectionFeedback("");
         Changed(nameof(NoticeConnectionOpen));
         Changed(nameof(NoticeListOpen));
+        Changed(nameof(NoticeConnectionFormOpen));
+        Changed(nameof(NoticeDisconnectConfirmationOpen));
         Changed(nameof(NoticePin));
+        RaiseCommandStates();
+    }
+
+    private bool CanDisconnectNotices() =>
+        NoticeCenterOpen && _noticeConnectionOpen && _schoolNotices && _noticeRequest is null;
+
+    private void SetNoticeDisconnectConfirmation(bool open)
+    {
+        _noticeDisconnectConfirmationOpen = open;
+        SetConnectionFeedback("");
+        Changed(nameof(NoticeConnectionFormOpen));
+        Changed(nameof(NoticeDisconnectConfirmationOpen));
         RaiseCommandStates();
     }
 
@@ -379,7 +456,7 @@ internal sealed partial class BoardViewModel
         _schoolNotices = false;
         _boardDate = TrialBoard.Scope.Date;
         SetNoticeStatus("");
-        SetNoticeConnection(false);
+        CloseNotices();
         ApplySchoolNoticeBoard();
         UpdateNoticeList();
     }
@@ -387,6 +464,13 @@ internal sealed partial class BoardViewModel
     private void InvalidateNoticeScreen(SavedNoticeScreen previous)
     {
         _noticeScreen = null;
+        _noticeTimer.Stop();
+        CancelNoticeRequest();
+        if (_noticeDisconnectConfirmationOpen)
+        {
+            SetNoticeDisconnectConfirmation(false);
+            SetConnectionFeedback("学校连接状态已变化，请重新核对。");
+        }
         _noticeSnapshot = null;
         _noticeSnapshotExpired = false;
         try { _noticeProfile.Save(previous with { Session = null }); }
@@ -395,23 +479,32 @@ internal sealed partial class BoardViewModel
             try { _noticeProfile.Forget(); }
             catch (Exception removeError) when (IsNoticeStorageError(removeError)) { }
         }
+        SetNoticeStatus("学校大屏绑定已失效，请重新连接");
+        ApplySchoolNoticeBoard();
+        UpdateNoticeList();
     }
 
-    private void SetNoticeStatus(string status)
+    private void SetNoticeStatus(string status, string bandStatus = "", bool readFailed = false)
     {
-        if (_noticeStatus == status) return;
+        if (_noticeStatus == status && _noticeBandStatus == bandStatus && _noticeReadFailed == readFailed) return;
         _noticeStatus = status;
+        _noticeBandStatus = bandStatus;
+        _noticeReadFailed = readFailed;
         Changed(nameof(NoticeStatus));
+        Changed(nameof(NoticeBandStatus));
+        Changed(nameof(ShowNoticeBandStatus));
+        Changed(nameof(NoticeBandEmptyText));
         Changed(nameof(HasNoticeStatus));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(ShowNoticeEmpty));
-        Changed(nameof(BoardEmptyText));
+        NotifyBoardSync();
     }
 
     private void SetConnectionFeedback(string feedback)
     {
         _noticeConnectionFeedback = feedback;
         Changed(nameof(NoticeConnectionFeedback));
+        Changed(nameof(HasNoticeConnectionFeedback));
     }
 
     private CancellationTokenSource BeginNoticeRequest()

@@ -31,17 +31,47 @@ internal sealed partial class BoardSpread : UserControl
         if (BoardClock.Text != time) BoardClock.Text = time;
     }
 
-    private void OpenSchoolConnectionFromTools(object? sender, RoutedEventArgs args)
+    private void OpenSchoolConnectionFromTools(object? sender, RoutedEventArgs args) =>
+        OpenSchoolConnection(ToolsDockButton, hideToolsFlyout: true);
+
+    private void OpenSchoolConnectionFromBoard(object? sender, RoutedEventArgs args)
     {
-        if (DataContext is not BoardViewModel model || TopLevel.GetTopLevel(this) is not MainWindow window) return;
-        window.RememberBoardOverlayOpener(ToolsDockButton);
-        ToolsDockButton.Flyout?.Hide();
+        if (sender is Button opener) OpenSchoolConnection(opener, hideToolsFlyout: false);
+    }
+
+    private void OpenSchoolConnection(Button opener, bool hideToolsFlyout)
+    {
+        if (DataContext is not BoardViewModel model || !model.CanOpenBoardSchoolConnection ||
+            TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        window.RememberBoardOverlayOpener(opener);
+        if (hideToolsFlyout) ToolsDockButton.Flyout?.Hide();
         model.OpenBoardSchoolConnectionCommand.Execute(null);
     }
 
-    private void CloseDockFlyouts(object? sender, RoutedEventArgs args) => Dispatcher.UIThread.Post(() =>
+    private void CloseToolsAfterCommand(object? sender, RoutedEventArgs args) =>
+        (ToolsDockButton.Flyout as DockFlyout)?.HideAfterCommand();
+
+    private void CloseDisplayAfterCommand(object? sender, RoutedEventArgs args) =>
+        (DisplayDockButton.Flyout as DockFlyout)?.HideAfterCommand();
+
+    private void OpenSchoolEditEntries(object? sender, RoutedEventArgs args)
     {
-        (ToolsDockButton.Flyout as PopupFlyoutBase)?.Hide();
-        (DisplayDockButton.Flyout as PopupFlyoutBase)?.Hide();
-    });
+        if (DataContext is not BoardViewModel { CanOpenSchoolEditEntries: true } model) return;
+        if (model.SchoolEditEntries is [var only]) OpenSchoolEditEntry(model, only);
+        else FlyoutBase.ShowAttachedFlyout(SchoolEditDockButton);
+    }
+
+    private void ChooseSchoolEditEntry(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is BoardViewModel model && sender is Button { DataContext: BoardViewModel.SchoolEditEntry item })
+            OpenSchoolEditEntry(model, item);
+    }
+
+    private void OpenSchoolEditEntry(BoardViewModel model, BoardViewModel.SchoolEditEntry item)
+    {
+        if (!model.OpenSchoolEditEntryCommand.CanExecute(item) || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        FlyoutBase.GetAttachedFlyout(SchoolEditDockButton)?.Hide();
+        model.OpenSchoolEditEntryCommand.Execute(item);
+        if (model.EntryOpen) window.RememberQuickEntryOpener(SchoolEditDockButton);
+    }
 }

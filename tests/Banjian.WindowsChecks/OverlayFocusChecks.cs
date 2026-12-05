@@ -123,12 +123,18 @@ internal static partial class DesktopChecks
                 var school = toolsPanel.GetVisualDescendants().OfType<Button>().First(button => button.Content is "学校接入");
                 await Invoke(school);
                 Require(narrow.Model.NoticeCenterOpen && narrow.Model.NoticeConnectionOpen && Within(notice),
-                    "School setup in the dock flyout opens the nested form", checks);
+                    "School setup in the dock flyout opens the settings form", checks);
                 await Key(0x1B);
-                Require(narrow.Model.NoticeCenterOpen && !narrow.Model.NoticeConnectionOpen && Within(notice),
-                    "Flyout setup Escape returns to the notification list", checks);
-                await Key(0x1B);
-                Require(!narrow.Model.NoticeCenterOpen && tools.IsFocused, "Closing flyout setup restores the tools dock button", checks);
+                Require(!narrow.Model.NoticeCenterOpen && !narrow.Model.NoticeConnectionOpen && tools.IsFocused,
+                    "Escaping school settings from tools restores the tools dock button directly", checks);
+                await CheckDetail(narrow.Model, "Spread 840×600", "03-detail-focus-spread-840x600.png");
+                window.Close();
+
+                var narrowLedger = await Open(Path.Combine(profile, "ledger-narrow"), 840, 600, BoardPresentation.Ledger);
+                window = narrowLedger.Window;
+                await Activate();
+                windows.Add(WindowSize(window));
+                await CheckDetail(narrowLedger.Model, "Ledger 840×600", "03-detail-focus-ledger-840x600.png");
                 window.Close();
 
                 foreach (var presentation in new[] { BoardPresentation.Spread, BoardPresentation.Ledger })
@@ -137,25 +143,8 @@ internal static partial class DesktopChecks
                     window = wide.Window;
                     await Activate();
                     windows.Add(WindowSize(window));
-                    var card = CardButtons(window).First(button => button.CommandParameter is BoardCard { SubjectId: "physics" });
-                    CardButtons(window).First(button => button != card).Focus();
-                    await Tap(card);
-                    var detail = Named<Control>(window, "DetailOverlay");
-                    Require(wide.Model.HasDetail && ReferenceEquals(wide.Model.Detail, card.CommandParameter) && Within(detail),
-                        $"{presentation}: touching the physics card enters that homework detail", checks);
-                    await Cycle(detail, $"{presentation} homework detail");
-                    Require(Named<ScrollViewer>(window, "DetailReader").Focus(), $"{presentation}: body reader takes keyboard focus", checks);
-                    await Key(0x20);
-                    Require(wide.Model.HasDetail && ReferenceEquals(wide.Model.Detail, card.CommandParameter) && Within(detail),
-                        $"{presentation}: Space in the reader never activates a board card", checks);
-                    await Snapshot(window, output, $"03-detail-focus-{presentation.ToString().ToLowerInvariant()}.png");
-                    await Key(0x1B);
-                    Require(!wide.Model.HasDetail && card.IsFocused, $"{presentation}: Escape returns exactly to the card touched", checks);
-                    await Key(0x20);
-                    Require(wide.Model.HasDetail && ReferenceEquals(wide.Model.Detail, card.CommandParameter),
-                        $"{presentation}: Space on the restored card opens the same detail", checks);
-                    await Tap(detail.GetVisualDescendants().OfType<Button>().Single(button => button.Content is "关闭"));
-                    Require(!wide.Model.HasDetail && card.IsFocused, $"{presentation}: touch Close restores the card too", checks);
+                    var card = await CheckDetail(wide.Model, $"{presentation} 1280×720",
+                        $"03-detail-focus-{presentation.ToString().ToLowerInvariant()}.png");
 
                     if (presentation == BoardPresentation.Spread)
                     {
@@ -217,6 +206,41 @@ internal static partial class DesktopChecks
             bool Within(Control region) => window?.FocusManager?.GetFocusedElement() is Control current &&
                 current.IsEffectivelyVisible && current.IsEffectivelyEnabled &&
                 (ReferenceEquals(region, current) || current.GetVisualAncestors().Contains(region));
+
+            async Task<Button> CheckDetail(BoardViewModel model, string scenario, string screenshot)
+            {
+                var activeWindow = window!;
+                var card = CardButtons(activeWindow).First(button => button.CommandParameter is BoardCard { SubjectId: "physics" });
+                CardButtons(activeWindow).First(button => button != card).Focus();
+                await Tap(card);
+                var detail = Named<Control>(activeWindow, "DetailOverlay");
+                var close = Named<Button>(activeWindow, "CloseAssignmentDetail");
+                var back = Named<Button>(activeWindow, "ReturnFromAssignmentDetail");
+                Require(model.HasDetail && ReferenceEquals(model.Detail, card.CommandParameter) && Within(detail),
+                    $"{scenario}: touching the physics card enters that homework detail", checks);
+                Require(new[] { close, back }.All(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
+                    button.Classes.Contains("classroom-action") && button.Classes.Contains("quiet") &&
+                    button.Bounds.Width >= 44 && button.Bounds.Height >= 44),
+                    $"{scenario}: both return controls share the control style and touch size", checks);
+                await Cycle(detail, $"{scenario} homework detail");
+                Require(Named<ScrollViewer>(activeWindow, "DetailReader").Focus(),
+                    $"{scenario}: body reader takes keyboard focus", checks);
+                await Key(0x20);
+                Require(model.HasDetail && ReferenceEquals(model.Detail, card.CommandParameter) && Within(detail),
+                    $"{scenario}: Space in the reader never activates a board card", checks);
+                await Snapshot(activeWindow, output, screenshot);
+                await Key(0x1B);
+                Require(!model.HasDetail && card.IsFocused, $"{scenario}: Escape returns exactly to the card touched", checks);
+                await Key(0x20);
+                Require(model.HasDetail && ReferenceEquals(model.Detail, card.CommandParameter),
+                    $"{scenario}: Space on the restored card opens the same detail", checks);
+                await Tap(close);
+                Require(!model.HasDetail && card.IsFocused, $"{scenario}: touch Close restores the card", checks);
+                await Tap(card);
+                await Tap(back);
+                Require(!model.HasDetail && card.IsFocused, $"{scenario}: touch Return to board restores the card", checks);
+                return card;
+            }
 
             async Task Activate()
             {

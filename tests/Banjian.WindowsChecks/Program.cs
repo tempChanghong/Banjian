@@ -17,18 +17,57 @@ internal static partial class DesktopChecks
     [STAThread]
     public static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows() && args is [var boardLayoutOutput, "--board-layout-round1"])
+            return CheckBoardLayoutRoundOne(boardLayoutOutput);
         if (OperatingSystem.IsWindows() && args is [var replayOutput, "--leaf-flow"])
             return RunLeafReplay(replayOutput);
         if (OperatingSystem.IsWindows() && args is [var modeOutput, "--leaf-modes"])
             return RunLeafReplay(modeOutput, compareModes: true);
+        if (OperatingSystem.IsWindows() && args is [var studyReadingOutput, "--study-companion-reading"])
+            return CheckStudyCompanionReading(studyReadingOutput);
+        if (OperatingSystem.IsWindows() && args is [var displaySettingsOutput, "--display-settings"])
+            return CheckDisplaySettings(displaySettingsOutput);
+        if (OperatingSystem.IsWindows() && args is [var crowdedReadingOutput, "--crowded-reading"])
+            return CheckCrowdedReading(crowdedReadingOutput);
+        if (OperatingSystem.IsWindows() && args is [var nativeDisplayOutput, var nativeDisplayPhase] &&
+            nativeDisplayPhase is "--native-display-write" or "--native-display-restart")
+            return CheckNativeDisplay(nativeDisplayOutput, restart: nativeDisplayPhase == "--native-display-restart");
         if (OperatingSystem.IsWindows() && args is [var readingOutput, "--board-reading-ux"])
             return RunBoardReadingUx(readingOutput);
         if (OperatingSystem.IsWindows() && args is [var anchorOutput, "--board-reading-anchor"])
             return RunBoardReadingAnchor(anchorOutput);
         if (OperatingSystem.IsWindows() && args is [var overlayOutput, "--overlay-focus"])
             return CheckOverlayFocus(overlayOutput);
+        if (OperatingSystem.IsWindows() && args is [var readingMotionOutput, "--reading-motion"])
+            return CheckReadingOverlayMotion(readingMotionOutput);
+        if (OperatingSystem.IsWindows() && args is [var boardMotionOutput, "--board-motion"])
+            return CheckBoardMotion(boardMotionOutput);
+        if (OperatingSystem.IsWindows() && args is [var pressMotionOutput, "--press-motion"])
+            return CheckPressMotion(pressMotionOutput);
+        if (OperatingSystem.IsWindows() && args is [var dockMotionOutput, "--dock-motion"])
+            return CheckDockFlyoutMotion(dockMotionOutput);
+        if (OperatingSystem.IsWindows() && args is [var motionOutput, "--entry-motion"])
+            return CheckQuickEntryMotion(motionOutput);
+        if (OperatingSystem.IsWindows() && args is [var revealMotionOutput, "--entry-reveal-motion"])
+            return CheckEntryRevealMotion(revealMotionOutput);
+        if (OperatingSystem.IsWindows() && args is [var keyboardGeometryOutput, "--entry-keyboard-geometry"])
+            return CheckEntryKeyboardGeometry(keyboardGeometryOutput);
+        if (OperatingSystem.IsWindows() && args is [var noticeReadingOutput, "--notice-reading-interaction"])
+            return CheckNoticeReadingInteraction(noticeReadingOutput);
+        if (OperatingSystem.IsWindows() && args is [var disconnectOutput, "--notice-disconnect"])
+            return CheckNoticeDisconnect(disconnectOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeOutput, "--notices", var fixture])
             return CheckSchoolNotices(noticeOutput, fixture);
+        if (OperatingSystem.IsWindows() && args is [var historyOutput, "--homework-history", var historyFixture])
+            return CheckSchoolHomeworkHistory(historyOutput, historyFixture);
+        if (OperatingSystem.IsWindows() && args is [var editOutput, "--homework-edit-process", var editFixture, var editPhase] && editPhase is ("seed" or "recover" or "rollback"))
+            return CheckSchoolHomeworkEditProcess(editOutput, editFixture, editPhase);
+        if (OperatingSystem.IsWindows() && args is [var destinationOutput, "--entry-destination-refresh"])
+            return CheckEntryDestinationRefresh(destinationOutput);
+        if (OperatingSystem.IsWindows() && args is [var processOutput, "--receipt-process", var processFixture, var phase] && phase is ("seed" or "recover"))
+            return CheckReceiptProcess(processOutput, processFixture, phase == "seed");
+        if (OperatingSystem.IsWindows() && args is [var receiptOutput, "--entry-receipt-scope"])
+            return CheckEntryReceiptScope(receiptOutput);
         if (OperatingSystem.IsWindows() && args is [var previewOutput, "--entry-preview"])
             return CheckEntryPreview(previewOutput, preview: true);
         if (OperatingSystem.IsWindows() && args is [var localOutput, "--entry-local"])
@@ -40,7 +79,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--leaf-flow|--leaf-modes|--entry-preview|--entry-local|--overlay-focus|--board-reading-ux|--board-reading-anchor]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);
@@ -85,11 +124,25 @@ internal static partial class DesktopChecks
                 await Snapshot(window, output, "01-board-wide.png");
 
                 var feature = CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).IsFeatured);
-                await Invoke(feature);
-                Require(first.Model.HasDetail && first.Model.Detail!.Body.Contains("参数"), "Open original long assignment in the same window", checks);
-                await Invoke(window.GetVisualDescendants().OfType<Button>().First(button =>
-                    button.IsEffectivelyVisible && ReferenceEquals(button.Command, first.Model.CloseDetailCommand)));
-                Require(!first.Model.HasDetail, "Close detail back to the board", checks);
+                if (presentation == BoardPresentation.Spread)
+                {
+                    Require(ReferenceEquals(feature.Command, first.Model.OpenCardCommand),
+                        "The full featured assignment opens the editor from the board", checks);
+                    await Invoke(feature);
+                    Require(first.Model.IsEditingBoardCard && first.Model.ShowLiveComposer &&
+                        Named<TextBox>(window, "LiveAssignmentEditor").Text?.Contains("参数", StringComparison.Ordinal) == true,
+                        "Open the full assignment for editing in the same window", checks);
+                    await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                    Require(!first.Model.EntryOpen && !first.Model.IsEditingBoardCard, "Close the editor back to the board", checks);
+                }
+                else
+                {
+                    await Invoke(feature);
+                    Require(first.Model.HasDetail && first.Model.Detail!.Body.Contains("参数"), "Open original long assignment in the same window", checks);
+                    await Invoke(window.GetVisualDescendants().OfType<Button>().First(button =>
+                        button.IsEffectivelyVisible && ReferenceEquals(button.Command, first.Model.CloseDetailCommand)));
+                    Require(!first.Model.HasDetail, "Close detail back to the board", checks);
+                }
 
                 await ToggleFullScreen(window, first.Model, presentation);
                 Require(window.WindowState == WindowState.FullScreen, "Board enters full screen from its own heading", checks);
@@ -182,7 +235,10 @@ internal static partial class DesktopChecks
                     trialCards: TrialBoard.Cards.Select(card => card.IsFeatured ? card with { Body = longBody } : card).ToArray());
                 window = stress.Window;
                 Require(AllCardsFit(window), "An extra-long assignment keeps all six subjects on the board", checks);
-                await Invoke(CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).IsFeatured));
+                var longFeature = CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).IsFeatured);
+                Require(ReferenceEquals(longFeature.Command, stress.Model.OpenDetailCommand),
+                    "The long assignment preview opens the full-text reader", checks);
+                await Invoke(longFeature);
                 Require(stress.Model.Detail?.Body.EndsWith("长作业末行", StringComparison.Ordinal) == true &&
                     window.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                         text.IsEffectivelyVisible && text.Text?.EndsWith("长作业末行", StringComparison.Ordinal) == true),
@@ -220,16 +276,18 @@ internal static partial class DesktopChecks
 
     private static async Task<(MainWindow Window, BoardViewModel Model)> Open(string profile, int width, int height,
         BoardPresentation presentation, SchoolNoticeClient? notices = null, IReadOnlyList<BoardCard>? trialCards = null,
-        bool? startReplay = null, bool? layoutModes = null)
+        bool? startReplay = null, bool? layoutModes = null, TimeProvider? schoolClock = null)
     {
-        var model = new BoardViewModel(profile, notices, trialCards);
+        var model = new BoardViewModel(profile, notices, trialCards, schoolClock ?? TimeProvider.System);
         if (layoutModes is bool onePage) model.SetLayoutModeReplay(onePage);
         var window = new MainWindow(presentation) { DataContext = model, Width = width, Height = height };
-        if (CloakWindows) CloakBeforeShow(window);
+        nint handle = CloakWindows ? CloakBeforeShow(window) : 0;
         window.Show();
         if (startReplay is bool leaf)
             window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().StartLayoutReplay(leaf);
         await WaitForLayout();
+        if (handle != 0)
+            await FitCloakedClientArea(window, handle, new Size(width, height));
         return (window, model);
     }
 
@@ -239,7 +297,8 @@ internal static partial class DesktopChecks
         throw new InvalidOperationException($"Missing UI element: {name}");
 
     private static IEnumerable<Button> CardButtons(Window window) => window.GetVisualDescendants().OfType<Button>()
-        .Where(button => button.IsEffectivelyVisible && button.CommandParameter is BoardCard);
+        .Where(button => button.IsEffectivelyVisible && button.CommandParameter is BoardCard &&
+            !button.Classes.Contains("homework-card-action"));
 
     private static bool AllCardsFit(Window window)
     {

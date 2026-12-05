@@ -23,6 +23,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
     public string Subject => SubjectInfo.Name;
     public string Name => $"{Subject} · {Scope}";
     public SchoolEntryChoice? LiveChoice { get; init; }
+    public string LiveTargetKind => LiveChoice?.IsCourseGroup == true ? "走班" : "行政班";
     public SchoolEntryOperation? LiveOperation { get; private set; }
     public string Optional { get; private set; } = "";
     public string Bring { get; private set; } = "";
@@ -82,12 +83,16 @@ internal sealed partial class BoardViewModel : ViewState
     private static readonly int[] LedgerColumns = [0, 0, 1, 1, 0, 1];
 
     public event Action? FullScreenRequested;
+    internal event Action? LiveEntryClosingByUser;
+    internal event Action? BoardReaderClosingByUser;
 
-    public string ClassName => _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
+    public string ClassName => _studyClassName
+        ?? (_noticeScreen is not null && _noticeScreen == _liveScreen ? _liveContext?.ClassName : null)
+        ?? _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
     public string BoardDateText => FormatBoardDate(_boardDate);
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
-    public string ActiveSubject => _liveSelected?.Subject ?? "选择科目";
+    public string ActiveSubject => CardEditChoice?.Subject ?? _liveSelected?.Subject ?? "选择科目";
     public string SyncLabel => _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
@@ -99,11 +104,13 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsThreeColumn => BoardColumns == 3;
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
-    public double LiveComposerWidth => Math.Min(1120, _width * .70);
+    public double LiveComposerWidth => GetLiveComposerWidth(_width);
+    internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
-    public double LiveComposerMaxHeight => Math.Max(1,
-        _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset) * (LiveComposerInset > 0 ? 1 : .88);
+    private double LiveComposerAvailableHeight => _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset;
+    public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) * (LiveComposerInset > 0 ? 1 : .88);
     public bool LiveComposerCompact => LiveComposerInset > 0 && LiveComposerMaxHeight <= 340;
+    public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
     public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
@@ -115,7 +122,7 @@ internal sealed partial class BoardViewModel : ViewState
     public IEnumerable<BoardCard> LeftHalf => CardsInColumn(LedgerColumns, 0);
     public IEnumerable<BoardCard> RightHalf => CardsInColumn(LedgerColumns, 1);
     public BoardCard? Detail { get; private set; }
-    public string EntryActionLabel => "录入作业";
+    public string EntryActionLabel => _liveContext is { SupportsPublication: false } ? "查原回执" : "录入作业";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
 
     public string Feedback => _feedback;
@@ -135,6 +142,7 @@ internal sealed partial class BoardViewModel : ViewState
     public ICommand OpenEntryCommand { get; }
     public ICommand ToggleBoardFullScreenCommand { get; }
     public ICommand CloseEntryCommand { get; }
+    public ICommand OpenCardCommand { get; }
     public ICommand OpenDetailCommand { get; }
     public ICommand CloseDetailCommand { get; }
 
@@ -148,6 +156,7 @@ internal sealed partial class BoardViewModel : ViewState
         IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false)
     {
         _schoolClock = schoolClock;
+        _boardDisplayPreferences = new(profile);
         _entryPreview = entryPreview;
         _trialCards = trialCards ?? TrialBoard.Cards;
         if (!entryPreview)
@@ -157,18 +166,15 @@ internal sealed partial class BoardViewModel : ViewState
         }
         _draftTimer.Tick += (_, _) => FlushDrafts();
 
-        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && ShowEntryAction &&
+        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && !HistoryOpen && ShowEntryAction &&
             (_schoolNotices || _entryPreview || _boardDate == TrialBoard.Scope.Date));
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
-        CloseEntryCommand = Command(_ => CloseEntry(), _ => EntryOpen);
-        OpenDetailCommand = Command(value =>
-        {
-            Detail = value as BoardCard;
-            Changed(nameof(Detail));
-            Changed(nameof(HasDetail));
-        }, value => value is BoardCard);
-        CloseDetailCommand = Command(_ => ClearDetail());
+        CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
+        OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !HistoryOpen && value is BoardCard);
+        OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
+        CloseDetailCommand = Command(_ => CloseDetail());
         InitializeBoardPresentation();
+        InitializeHomeworkHistory();
         InitializeNotices(profile, noticeClient);
         InitializeLiveEntry(profile);
         UpdateBoard();
@@ -178,6 +184,7 @@ internal sealed partial class BoardViewModel : ViewState
     public void Resize(double width, double height, bool keyboardOpen, double keyboardInset)
     {
         if (width <= 0 || height <= 0) return;
+        if (_width == width && _height == height && _keyboardOpen == keyboardOpen && _keyboardInset == keyboardInset) return;
         _width = width;
         _height = height;
         _keyboardOpen = keyboardOpen;
@@ -198,35 +205,61 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowWindowChrome));
         Changed(nameof(LiveComposerMaxHeight));
         Changed(nameof(LiveComposerCompact));
+        Changed(nameof(ShowLiveKeyboardClose));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
     }
 
     public bool Back()
     {
+        if (HistoryOpen) { CloseHomeworkHistory(byUser: true); return true; }
+        if (NoticeCenterOpen && NoticeDisconnectConfirmationOpen) { SetNoticeDisconnectConfirmation(false); return true; }
         if (NoticeCenterOpen && NoticeConnectionOpen) { CloseNoticeConnection(); return true; }
         if (NoticeCenterOpen) { CloseNotices(); return true; }
-        if (HasDetail) { ClearDetail(); return true; }
+        if (HasDetail) { CloseDetail(); return true; }
         if (!EntryOpen) return false;
-        CloseEntry();
+        DismissLiveComposer();
         return true;
     }
 
     private void OpenEntry()
     {
         ClearDetail();
+        SchoolEditFocusPublicationId = null;
         SetLiveSaveNotice("");
         ChangeSection(Section.Editing);
         _ = RefreshLiveContextAsync();
     }
 
+    private void DismissLiveComposer()
+    {
+        if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
+        else CloseEntry();
+    }
+
     private void CloseEntry()
     {
         if (!FlushDrafts()) return;
-        _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
+        if (!IsEditingBoardCard) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
+        LiveEntryClosingByUser?.Invoke();
+        _localCardEdit = null;
+        ResetSchoolCardEditor();
         ChangeSection(Section.Board);
         UpdateLiveDate();
+    }
+
+    private void CloseDetail()
+    {
+        if (HasDetail) BoardReaderClosingByUser?.Invoke();
+        ClearDetail();
+    }
+
+    private void OpenDetail(object? value)
+    {
+        Detail = value as BoardCard;
+        Changed(nameof(Detail));
+        Changed(nameof(HasDetail));
     }
 
     private void ClearDetail()
@@ -249,12 +282,20 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
+        UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
             ? (_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
                 ? snapshot.Assignments.Select(SchoolCard).ToArray() : [])
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
-        if (AllCards.SequenceEqual(cards)) return;
+        if (AllCards.SequenceEqual(cards))
+        {
+            GuardHomeworkHistoryScope();
+            return;
+        }
+        bool emptyChanged = (AllCards.Count == 0) != (cards.Count == 0);
         AllCards = cards;
+        if (_schoolNotices && emptyChanged) NotifyBoardSync();
+        GuardHomeworkHistoryScope();
         if (Detail is { } previous)
         {
             Detail = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
@@ -273,11 +314,13 @@ internal sealed partial class BoardViewModel : ViewState
 
     private BoardCard[] BuildTrialCards()
     {
+        LoadLocalCardEdits();
         BoardCard[] cards = _trialCards.Select(card =>
         {
             var entries = _legacyDemo.Publications.Where(item => item.Entry.SubjectId == card.SubjectId)
                 .Select(item => item.Entry.Text).ToArray();
-            return entries.Length == 0 ? card : card with { Body = card.Body + "\n\n" + string.Join("\n\n", entries) };
+            var current = entries.Length == 0 ? card : card with { Body = card.Body + "\n\n" + string.Join("\n\n", entries) };
+            return ApplyLocalCardEdit(current);
         }).ToArray();
         return cards;
     }
@@ -290,7 +333,8 @@ internal sealed partial class BoardViewModel : ViewState
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(ShowLiveKeyboardClose),
+            nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
             Changed(property);
         RaiseCommandStates();
@@ -302,6 +346,8 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(Feedback));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(HasFeedback));
+        Changed(nameof(ShowLiveChooseTargetHint));
+        Changed(nameof(ShowLiveFooterStatus));
     }
 
     private bool RunLocal(Action action, bool clearFeedback = true)

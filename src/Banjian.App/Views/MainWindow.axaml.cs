@@ -19,10 +19,12 @@ internal enum BoardPresentation { Spread, Ledger }
 
 internal sealed partial class MainWindow : Window
 {
-    private enum BoardOverlay { None, Detail, Notices, Connection }
+    private enum BoardOverlay { None, Detail, History, Notices, Connection, DisconnectConfirmation }
     private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
 
     private IInputPane? _inputPane;
+    private PixelRect? _inputPaneScreenArea;
+    private InputPaneState _inputPaneState;
     private BoardViewModel Model => (BoardViewModel)DataContext!;
     private WindowState _beforeFullScreen;
     private BoardOverlay _boardOverlay;
@@ -36,16 +38,27 @@ internal sealed partial class MainWindow : Window
     internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
+        _quickEntryMotion = new PanelMotion(QuickEntryScrim, travel: 16, enterMilliseconds: 180, exitMilliseconds: 120);
+        _readingMotion = new PanelMotion(ReadingScrim, travel: 10, enterMilliseconds: 200, exitMilliseconds: 130, scrimLeads: true);
+        SettleQuickEntryMotion(false);
+        SettleReadingMotion(false);
         BoardSurface.Content =
             presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
+        DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
         Opened += (_, _) =>
         {
             _inputPane = InputPane;
-            if (_inputPane is not null) _inputPane.StateChanged += InputPaneChanged;
+            if (_inputPane is not null)
+            {
+                ReadInputPane(_inputPane.State, _inputPane.OccludedRect);
+                _inputPane.StateChanged += InputPaneChanged;
+            }
             Model.LiveSelectionChangedByUser += LiveComposer.QueueBodyReveal;
-            Model.PropertyChanged += RestoreEntryFocus;
+            Model.PropertyChanged += OnEntryChanged;
+            Model.LiveEntryClosingByUser += CaptureQuickEntryExit;
+            Model.BoardReaderClosingByUser += CaptureReadingExit;
             Model.PropertyChanged += OnBoardOverlayChanged;
             Model.FullScreenRequested += ToggleFullScreen;
             ResizeContent();
@@ -54,6 +67,11 @@ internal sealed partial class MainWindow : Window
             Model.StartNotices();
         };
         SizeChanged += (_, _) => ResizeContent();
+        ScalingChanged += (_, _) => ResizeContent();
+        PositionChanged += (_, _) =>
+        {
+            if (_inputPaneScreenArea is not null) ResizeContent();
+        };
         PropertyChanged += (_, args) =>
         {
             if (args.Property == WindowStateProperty) RefreshWindowButtons();
@@ -65,11 +83,18 @@ internal sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
-            LiveComposer.CancelBodyReveal();
+            _entryFocusVersion++;
+            _readingMotionVersion++;
+            _overlayFocusVersion++;
+            LiveComposer.Close();
+            SettleQuickEntryMotion(false);
+            SettleReadingMotion(false);
             if (DataContext is BoardViewModel model)
             {
                 model.LiveSelectionChangedByUser -= LiveComposer.QueueBodyReveal;
-                model.PropertyChanged -= RestoreEntryFocus;
+                model.PropertyChanged -= OnEntryChanged;
+                model.LiveEntryClosingByUser -= CaptureQuickEntryExit;
+                model.BoardReaderClosingByUser -= CaptureReadingExit;
                 model.PropertyChanged -= OnBoardOverlayChanged;
                 model.FullScreenRequested -= ToggleFullScreen;
                 model.StopNotices();
@@ -79,49 +104,52 @@ internal sealed partial class MainWindow : Window
 
     private void InputPaneChanged(object? sender, InputPaneStateEventArgs args)
     {
-        if (args.NewState == InputPaneState.Open && Model.ShowLiveComposer &&
-            FocusManager?.GetFocusedElement() is Control focused)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (Model.ShowLiveComposer && focused.IsEffectivelyVisible) focused.BringIntoView();
-            }, DispatcherPriority.Loaded);
-        }
-        ResizeContent(args);
+        if (ReadInputPane(args.NewState, args.EndRect)) ResizeContent();
     }
 
-    private void ResizeContent(InputPaneStateEventArgs? change = null)
+    private bool ReadInputPane(InputPaneState state, Rect area)
+    {
+        // The input pane reports client DIPs. Keep the screen position when this window moves or changes DPI.
+        PixelRect? screen = state == InputPaneState.Open && area.Width > 0 && area.Height > 0
+            ? new PixelRect(this.PointToScreen(area.TopLeft), this.PointToScreen(area.BottomRight))
+            : null;
+        if (_inputPaneState == state && _inputPaneScreenArea == screen) return false;
+        _inputPaneState = state;
+        _inputPaneScreenArea = screen;
+        return true;
+    }
+
+    private void ResizeContent()
     {
         if (DataContext is not BoardViewModel model) return;
-        bool open = (change?.NewState ?? _inputPane?.State) == InputPaneState.Open;
-        Rect area = change?.EndRect ?? _inputPane?.OccludedRect ?? default;
+        FinishMotionBeforeLayout();
+        Rect area = _inputPaneScreenArea is { } screen
+            ? new Rect(this.PointToClient(screen.TopLeft), this.PointToClient(screen.BottomRight))
+            : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
-        double coveredHeight = open && overlap.Bottom >= ClientSize.Height - 1 ? overlap.Height : 0;
-        model.Resize(ClientSize.Width, ClientSize.Height, open, coveredHeight);
+        double composerLeft = (ClientSize.Width - BoardViewModel.GetLiveComposerWidth(ClientSize.Width)) / 2;
+        bool docked = _inputPaneState == InputPaneState.Open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
+            overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
+        model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
+        LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
     }
 
-    private void RestoreEntryFocus(object? sender, PropertyChangedEventArgs args)
+    private void FinishMotionBeforeLayout()
     {
-        if (args.PropertyName != nameof(BoardViewModel.EntryOpen)) return;
-        if (Model.EntryOpen)
-        {
-            if (Model.ShowLiveComposer) LiveComposer.Open();
-            return;
-        }
         LiveComposer.CancelBodyReveal();
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!Model.EntryOpen && !Model.NoticeCenterOpen && IsVisible)
-                this.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
-                    button.IsEffectivelyVisible && AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
-        }, DispatcherPriority.Loaded);
+        if (IsQuickEntryAnimating && DataContext is BoardViewModel model)
+            SettleQuickEntryMotion(model.ShowLiveComposer);
+        if (IsReadingOverlayAnimating)
+            SettleReadingMotion(_boardOverlay != BoardOverlay.None);
     }
 
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
     {
         if (args.Source is not Button { Command: { } command } button || DataContext is not BoardViewModel model) return;
+        if (command == model.OpenCardCommand && !model.EntryOpen)
+            RememberQuickEntryOpener(button);
         if (command == model.OpenNoticesCommand || command == model.OpenNoticeFromBoardCommand ||
-            command == model.OpenDetailCommand)
+            command == model.OpenDetailCommand || command == model.OpenHomeworkHistoryCommand)
             RememberBoardOverlayOpener(button);
     }
 
@@ -131,13 +159,33 @@ internal sealed partial class MainWindow : Window
             _boardOverlayOpener = new(button, button.Command, button.CommandParameter);
     }
 
+    internal void RememberQuickEntryOpener(Button button) => _entryCardOpener = new(button, button.Command, button.CommandParameter);
+
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
+        DiscardOutdatedReadingExit(args.PropertyName);
         if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
             SyncDetailScroll();
+        if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
+            HistoryPanel.ResetReader();
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
-            nameof(BoardViewModel.NoticeConnectionOpen))
+            nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
+            nameof(BoardViewModel.HistoryOpen))
             UpdateBoardOverlayFocus();
+    }
+
+    private void ScrollAssignmentFromKeyboard(object? sender, KeyEventArgs args)
+    {
+        if (args.KeyModifiers != KeyModifiers.None) return;
+        switch (args.Key)
+        {
+            case Key.Up: DetailReader.LineUp(); break;
+            case Key.Down: DetailReader.LineDown(); break;
+            case Key.Home: DetailReader.ScrollToHome(); break;
+            case Key.End: DetailReader.ScrollToEnd(); break;
+            default: return;
+        }
+        args.Handled = true;
     }
 
     private void SyncDetailScroll()
@@ -158,12 +206,19 @@ internal sealed partial class MainWindow : Window
 
     private void UpdateBoardOverlayFocus()
     {
-        BoardOverlay next = Model.NoticeCenterOpen
-            ? Model.NoticeConnectionOpen ? BoardOverlay.Connection : BoardOverlay.Notices
-            : Model.HasDetail ? BoardOverlay.Detail : BoardOverlay.None;
+        BoardOverlay next = Model switch
+        {
+            { HistoryOpen: true } => BoardOverlay.History,
+            { NoticeCenterOpen: true, NoticeDisconnectConfirmationOpen: true } => BoardOverlay.DisconnectConfirmation,
+            { NoticeCenterOpen: true, NoticeConnectionOpen: true } => BoardOverlay.Connection,
+            { NoticeCenterOpen: true } => BoardOverlay.Notices,
+            { HasDetail: true } => BoardOverlay.Detail,
+            _ => BoardOverlay.None
+        };
         BoardOverlay previous = _boardOverlay;
         if (previous == next) return;
         _boardOverlay = next;
+        UpdateReadingMotion(previous, next);
         OverlayOpener? opener = _boardOverlayOpener;
         if (next == BoardOverlay.None) _boardOverlayOpener = null;
         int version = ++_overlayFocusVersion;
@@ -172,17 +227,19 @@ internal sealed partial class MainWindow : Window
         {
             if (version != _overlayFocusVersion || !IsVisible) return;
             if (next == BoardOverlay.None) RestoreBoardFocus(opener, previous);
-            else FocusBoardOverlay(previous == BoardOverlay.Connection);
+            else FocusBoardOverlay(previous);
         }, next == BoardOverlay.None ? DispatcherPriority.ContextIdle : DispatcherPriority.Loaded);
     }
 
-    private void FocusBoardOverlay(bool returningFromConnection = false)
+    private void FocusBoardOverlay(BoardOverlay previous = BoardOverlay.None)
     {
         switch (_boardOverlay)
         {
             case BoardOverlay.Detail: DetailReader.Focus(); break;
-            case BoardOverlay.Connection: NoticePanel.FocusConnection(); break;
-            case BoardOverlay.Notices: NoticePanel.FocusNotices(returningFromConnection); break;
+            case BoardOverlay.History: HistoryPanel.FocusInitial(); break;
+            case BoardOverlay.Connection: NoticePanel.FocusConnection(previous == BoardOverlay.DisconnectConfirmation); break;
+            case BoardOverlay.DisconnectConfirmation: NoticePanel.FocusDisconnectConfirmation(); break;
+            case BoardOverlay.Notices: NoticePanel.FocusNotices(previous == BoardOverlay.Connection); break;
         }
     }
 
@@ -198,10 +255,13 @@ internal sealed partial class MainWindow : Window
             buttons.FirstOrDefault(button => button.Command == candidate.Command &&
                 SameBoardItem(candidate.Item, button.CommandParameter))?.Focus() == true) return;
 
-        Button? fallback = previous == BoardOverlay.Detail
-            ? buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand)
-            : buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
-              buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand);
+        Button? fallback = previous switch
+        {
+            BoardOverlay.Detail => buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand),
+            BoardOverlay.History => buttons.FirstOrDefault(button => button.Command == Model.OpenHomeworkHistoryCommand),
+            _ => buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
+                 buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand)
+        };
         (fallback ?? buttons.FirstOrDefault())?.Focus();
     }
 
@@ -214,17 +274,38 @@ internal sealed partial class MainWindow : Window
 
     private void HandleBoardOverlayKey(object? sender, KeyEventArgs args)
     {
-        if (_boardOverlay == BoardOverlay.None) return;
         var focused = FocusManager?.GetFocusedElement() as Control;
+        bool IsComposing(TextBox editor) =>
+            editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 });
+
+        if (args.Key == Key.Tab && !ReferenceEquals(focused, KeyboardCloseEntry) &&
+            DataContext is BoardViewModel { ShowLiveKeyboardClose: true } &&
+            (focused is not TextBox entryEditor || !IsComposing(entryEditor)))
+        {
+            args.Handled = KeyboardCloseEntry.Focus();
+            return;
+        }
+        if (_boardOverlay == BoardOverlay.None) return;
+        if (args.Key == Key.Escape && _boardOverlay == BoardOverlay.History)
+        {
+            Model.CloseHomeworkHistoryCommand.Execute(null);
+            args.Handled = true;
+            return;
+        }
         if (args.Key == Key.Escape && _boardOverlay == BoardOverlay.Connection && focused is TextBox editor &&
-            editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 }))
+            IsComposing(editor))
         {
             args.Handled = true;
             return;
         }
 
         if (args.Key != Key.Tab) return;
-        Control surface = _boardOverlay == BoardOverlay.Detail ? DetailOverlay : NoticePanel;
+        Control surface = _boardOverlay switch
+        {
+            BoardOverlay.Detail => DetailOverlay,
+            BoardOverlay.History => HistoryPanel,
+            _ => NoticePanel
+        };
         if (focused is not null && focused.GetSelfAndVisualAncestors().Contains(surface)) return;
         FocusBoardOverlay();
         args.Handled = true;
@@ -258,6 +339,7 @@ internal sealed partial class MainWindow : Window
 
     private void RefreshWindowButtons()
     {
+        FinishMotionBeforeLayout();
         bool expanded = WindowState is WindowState.Maximized or WindowState.FullScreen;
         this.FindControl<Path>("MaximizeIcon")!.Data = Geometry.Parse(expanded
             ? "M3.5,1.1 H10.1 V7.6 M1,3.4 H7.6 V10 H1 Z"

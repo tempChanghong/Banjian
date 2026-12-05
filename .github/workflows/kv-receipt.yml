@@ -1,0 +1,81 @@
+name: Banjian KV receipt integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  receipt:
+    name: KV ${{ matrix.scenario }} with PostgreSQL
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [receipt, homework-history, homework-edit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the verified KV revision
+        shell: pwsh
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          $sha = (Get-Content -LiteralPath tests/kv-receipt-baseline.txt -Raw).Trim()
+          if ($sha -cnotmatch '^[a-f0-9]{40}$') { throw 'The KV baseline must be a full Git commit SHA.' }
+
+          $kv = Join-Path $env:RUNNER_TEMP 'banjian-kv-source'
+          git init --quiet $kv
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the isolated KV checkout.' }
+          git -C $kv -c credential.helper= fetch --no-tags --depth=1 https://github.com/tempChanghong/NPClassworksKV.git $sha
+          if ($LASTEXITCODE -ne 0) {
+              throw "KV commit $sha is unavailable to this runner. Publish the verified KV revision before running this integration."
+          }
+          git -C $kv checkout --quiet --detach $sha
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out KV commit $sha." }
+
+          "KV_PATH=$kv" >> $env:GITHUB_ENV
+          "KV_COMMIT=$sha" >> $env:GITHUB_ENV
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+          package_json_file: ${{ env.KV_PATH }}/package.json
+      - name: Install locked KV dependencies
+        shell: pwsh
+        run: |
+          # Keep Prisma resolution independent of Windows junctions.
+          pnpm --dir $env:KV_PATH install --frozen-lockfile --config.node-linker=hoisted
+          if ($LASTEXITCODE -ne 0) { throw "KV dependency installation failed with exit $LASTEXITCODE." }
+      - name: Run the isolated KV check
+        shell: pwsh
+        env:
+          KV_SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $check = @{
+            KvPath = $env:KV_PATH
+            KvCommit = $env:KV_COMMIT
+            EvidenceDirectory = Join-Path $env:RUNNER_TEMP "banjian-kv-$env:KV_SCENARIO"
+          }
+          switch ($env:KV_SCENARIO) {
+            'receipt' { }
+            'homework-history' { $check.HomeworkHistory = $true }
+            'homework-edit' { $check.HomeworkEdit = $true }
+            default { throw "Unknown KV check: $env:KV_SCENARIO" }
+          }
+          ./tests/Invoke-KvReceiptChecks.ps1 @check
+      - name: Save sanitized KV results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: banjian-kv-${{ matrix.scenario }}-results
+          path: ${{ runner.temp }}/banjian-kv-${{ matrix.scenario }}/report/
+          if-no-files-found: ignore

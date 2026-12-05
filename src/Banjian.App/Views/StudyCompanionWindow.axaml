@@ -1,0 +1,112 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Banjian.Views"
+        x:Class="Banjian.Views.StudyCompanionWindow"
+        x:CompileBindings="False"
+        AutomationProperties.AutomationId="StudyCompanionWindow"
+        Title="班笺 · 自习"
+        WindowDecorations="None"
+        WindowStartupLocation="Manual"
+        CanResize="False"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Background="#171512"
+        Foreground="#F5EFE4"
+        FontFamily="Source Han Sans SC, Microsoft YaHei UI, Segoe UI">
+  <Border BorderBrush="#514331" BorderThickness="1" Padding="20,10,20,12">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+      <Border Background="#1F1B18" BorderBrush="#3B332D" BorderThickness="1" CornerRadius="8" Padding="10,5">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel VerticalAlignment="Center" Spacing="2">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="BANJIAN" FontSize="22" FontWeight="ExtraBold" FontStyle="Italic"
+                         Foreground="#D9B46C" VerticalAlignment="Center"/>
+              <Border Background="#332619" BorderBrush="#E5A95C" BorderThickness="1"
+                      CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                <TextBlock Text="自习模式 · 只读" Foreground="#F4C782" FontSize="12" FontWeight="SemiBold"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding ClassName}" FontSize="14" Foreground="#D3C7B5" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <Button x:Name="ReturnToStudy" Grid.Column="1" Classes="classroom-action primary" MinHeight="44"
+                  VerticalAlignment="Center" AutomationProperties.AutomationId="StudyCompanionReturn"
+                  AutomationProperties.Name="返回自习" Content="← 返回自习" Click="ReturnToStudyClicked"/>
+        </Grid>
+      </Border>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+        <TextBlock Text="{Binding BoardDateText}" VerticalAlignment="Center" FontSize="15"
+                   Foreground="#D3C7B5" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+          <Button x:Name="OnePage" Classes="classroom-action" Classes.selected="{Binding BoardPrimaryTabActive}"
+                  Command="{Binding BoardPrimaryTabCommand}" Content="{Binding BoardPrimaryTabText}"/>
+          <Button x:Name="Distance" Classes="classroom-action" Classes.selected="{Binding BoardSecondaryTabActive}"
+                  Command="{Binding BoardSecondaryTabCommand}" Content="{Binding BoardSecondaryTabText}"/>
+        </StackPanel>
+      </Grid>
+      <Grid Grid.Row="2" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*" IsVisible="{Binding !HasDetail}">
+          <Grid.IsEnabled>
+            <Binding Path="!NoticeCenterOpen"/>
+          </Grid.IsEnabled>
+          <views:NoticeStrip IsVisible="{Binding HasNotice}"/>
+          <views:AdaptiveHomeworkBoard Grid.Row="1" AutomationProperties.AutomationId="StudyCompanionBoard"/>
+        </Grid>
+        <Border IsVisible="{Binding HasDetail}" Padding="16,8,16,12" CornerRadius="8"
+                Background="{DynamicResource ClassroomControlSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="{Binding Detail.Subject}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" Foreground="#E9BF83"/>
+              <Button x:Name="ReturnFromDetail" Grid.Column="1" Classes="classroom-action quiet"
+                      AutomationProperties.AutomationId="StudyCompanionCloseDetail"
+                      Command="{Binding CloseDetailCommand}" Content="返回板面"/>
+            </Grid>
+            <ScrollViewer x:Name="AssignmentReader" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding Detail.Title}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Detail.Group}" FontSize="15" Foreground="#D3C7B5" TextWrapping="Wrap"
+                           IsVisible="{Binding Detail.Group, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <TextBlock Text="{Binding Detail.Body}" AutomationProperties.AutomationId="StudyCompanionAssignmentBody"
+                           FontSize="21" LineHeight="32" TextWrapping="Wrap"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+        <Border IsVisible="{Binding NoticeCenterOpen}" Padding="16,8,16,12" CornerRadius="8"
+                Background="{DynamicResource ClassroomControlSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1">
+          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="学校通知" FontSize="20" FontWeight="Bold" Foreground="#E9BF83" VerticalAlignment="Center"/>
+              <Button x:Name="ReturnFromNotice" Grid.Column="1" Classes="classroom-action quiet"
+                      AutomationProperties.AutomationId="StudyCompanionCloseNotices"
+                      Command="{Binding CloseNoticesCommand}" Content="返回板面"/>
+            </Grid>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled"
+                          HorizontalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding Notices}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Classes="classroom-action quiet" Content="{Binding DisplayTitle}" MaxWidth="250"
+                            ToolTip.Tip="{Binding DisplayTitle}"
+                            Command="{Binding $parent[ItemsControl].DataContext.SelectNoticeCommand}"
+                            CommandParameter="{Binding}"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <ScrollViewer x:Name="NoticeReader" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding SelectedNotice.Content}" FontSize="21" LineHeight="32" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="StudyCompanionNoticeBody"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
