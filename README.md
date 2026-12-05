@@ -94,6 +94,8 @@ pnpm --dir $kv install --frozen-lockfile --config.node-linker=hoisted
 
 追加 `-HomeworkEdit` 可验证真实学校作业修改。联验覆盖两笔跨日期修改已入库但回包丢失、重开后逐笔按原编号查回、找回未发送的草稿、原作业撤下后只读保留，以及版本冲突后合并新旧内容。验证同一基线下尚未提交的配套 KV 修改时，可显式追加 `-AllowWorkingTree`。
 
+在 `-HomeworkEdit` 后同时传入 `-LegacyKvPath` 与 `-LegacyKvCommit`，可验新版回包丢失后降级再恢复的流程。准备两份依赖已装好、提交固定的 KV 检出目录。用新版迁移独立的 PostgreSQL 测试库，再让新旧实际路由轮流接管同一个 HTTPS 地址。班笺在同一窗口中保留原编号及草稿，恢复后按原编号查询一次，隔离库中只有一次修改记录。
+
 ### 百叶流离线回放
 
 在交互式 Windows 上对比当前班笺与百叶流试验版。回放使用独立的本地样本，分别生成两种窗口尺寸的原生截图与 `replay.json`。

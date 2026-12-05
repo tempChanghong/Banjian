@@ -7,7 +7,9 @@ param(
     [string] $PostgresBin = $env:PGBIN,
     [switch] $HomeworkHistory,
     [switch] $HomeworkEdit,
-    [switch] $AllowWorkingTree
+    [switch] $AllowWorkingTree,
+    [string] $LegacyKvPath,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')] [string] $LegacyKvCommit
 )
 
 Set-StrictMode -Version Latest
@@ -21,6 +23,9 @@ if ([string]::IsNullOrWhiteSpace($PostgresBin)) {
 }
 if (($HomeworkHistory -and $HomeworkEdit) -or ($AllowWorkingTree -and !$HomeworkEdit)) {
     throw 'Choose a single test mode. AllowWorkingTree is explicit local opt-in for HomeworkEdit only.'
+}
+if (($LegacyKvPath -or $LegacyKvCommit) -and (!$HomeworkEdit -or !$LegacyKvPath -or !$LegacyKvCommit -or $AllowWorkingTree)) {
+    throw 'Pass both legacy checkout and commit with clean HomeworkEdit checkouts to test rollback.'
 }
 $kv = (Resolve-Path -LiteralPath $KvPath).ProviderPath
 $pg = (Resolve-Path -LiteralPath $PostgresBin).ProviderPath
@@ -36,6 +41,17 @@ if ($LASTEXITCODE -ne 0 -or $head -cne $KvCommit.ToLowerInvariant()) {
 $changes = @(git -C $kv status --porcelain=v1 --untracked-files=normal)
 if ($LASTEXITCODE -ne 0 -or ($changes.Count -gt 0 -and !$AllowWorkingTree)) {
     throw 'Use a clean KV checkout with its locked dependencies installed.'
+}
+if ($LegacyKvPath) {
+    $legacy = (Resolve-Path -LiteralPath $LegacyKvPath).ProviderPath
+    $legacyHead = git -C $legacy rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or $legacyHead -cne $LegacyKvCommit.ToLowerInvariant() -or $legacyHead -ceq $head) {
+        throw 'The legacy checkout must match the supplied commit and differ from the current KV checkout.'
+    }
+    $legacyChanges = @(git -C $legacy status --porcelain=v1 --untracked-files=normal)
+    if ($LASTEXITCODE -ne 0 -or $legacyChanges.Count -gt 0 -or !(Test-Path (Join-Path $legacy 'node_modules/express/package.json'))) {
+        throw 'Use a clean legacy KV checkout with its locked dependencies installed.'
+    }
 }
 
 $prisma = Join-Path $kv 'node_modules/prisma/build/index.js'
@@ -62,6 +78,7 @@ $runPath = Join-Path $private 'run'
 $reportPath = Join-Path $evidence 'report'
 $report = [ordered]@{ status = 'FAILED'; kvCommit = $head; stage = 'setup'; checks = [ordered]@{} }
 if ($HomeworkEdit) { $report.kvWorkingTree = $changes.Count -gt 0 }
+if ($LegacyKvPath) { $report.legacyKvCommit = $legacyHead }
 $fixture = $null
 $failure = $null
 $cleanupErrors = [Collections.Generic.List[string]]::new()
@@ -201,9 +218,11 @@ try {
 
     $report.stage = 'kv-fixture'
     $fixtureMode = if ($HomeworkHistory) { '--homework-history' } elseif ($HomeworkEdit) { '--homework-edit' } else { '--expanded-board' }
-    $fixture = Start-IsolatedProcess $node $kv @(
+    $fixtureArguments = @(
         (Join-Path $PSScriptRoot 'serve-kv-notices.mjs'), $kv, $fixturePath, '--entry', $fixtureMode
-    ) $true
+    )
+    if ($LegacyKvPath) { $fixtureArguments += @('--legacy-kv', $legacy) }
+    $fixture = Start-IsolatedProcess $node $kv $fixtureArguments $true
     $ready = $null
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -220,7 +239,23 @@ try {
         throw 'KV fixture reported an unexpected origin.'
     }
 
-    if ($HomeworkEdit) {
+    if ($LegacyKvPath) {
+        try {
+            [void] (Invoke-Isolated 'homework-edit-rollback' $checkExe $private @(
+                $runPath, '--homework-edit-process', $fixtureJson, 'rollback'
+            ))
+        } finally {
+            foreach ($artifact in @(Get-ChildItem -LiteralPath $runPath -File -ErrorAction SilentlyContinue | Where-Object {
+                $_.Name -ceq 'edit-rollback-result.json' -or $_.Name -clike 'rollback-*.png'
+            })) { Copy-Item -LiteralPath $artifact.FullName -Destination $reportPath }
+        }
+        $result = Get-Content -LiteralPath (Join-Path $reportPath 'edit-rollback-result.json') -Raw | ConvertFrom-Json
+        if ($result.status -cne 'PASSED' -or $result.outcome.recoveryReads -ne 1 -or
+            $result.outcome.recoveryWrites -ne 0 -or $result.outcome.receipts -ne 1) {
+            throw 'Rollback did not recover the single original update without a new write.'
+        }
+        $report.rollback = $result.outcome
+    } elseif ($HomeworkEdit) {
         try {
             foreach ($phase in @('seed', 'recover')) {
                 [void] (Invoke-Isolated "homework-edit-$phase" $checkExe $private @($runPath, '--homework-edit-process', $fixtureJson, $phase))

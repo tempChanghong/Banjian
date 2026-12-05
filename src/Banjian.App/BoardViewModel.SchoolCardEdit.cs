@@ -23,6 +23,10 @@ internal sealed partial class BoardViewModel
     {
         public SchoolEntryContext Context { get; } = context;
     }
+    private sealed class SchoolEditReceiptUnavailableException(SchoolEntryContext context) : Exception
+    {
+        public SchoolEntryContext Context { get; } = context;
+    }
 
     private SchoolPublicationEditWorkspace? _schoolEditWorkspace;
     private IReadOnlyList<SchoolPublicationEditWorkspace> _otherSchoolEditWorkspaces = [];
@@ -68,6 +72,7 @@ internal sealed partial class BoardViewModel
     public string SchoolEditRequestNumber => ShowSchoolEditRecovery ? CurrentSchoolEditResult!.Operation.RequestId.ToString("N") : "";
     public bool CanVerifySchoolEdit => ShowSchoolEditRecovery && !SchoolEditLoading && CurrentSchoolEditScope;
     public bool CanRetrySchoolEdit => CanVerifySchoolEdit && CurrentSchoolEditResult?.State == SchoolPublicationEditState.NotFound &&
+        _liveContext is { SupportsPublicationEditReceiptLookup: true } &&
         _schoolCardEdit is { } edit && IsLiveDestinationAvailable(edit.Choice);
     public bool CanReloadSchoolEditVersion => IsSchoolCardEditing && !SchoolEditLoading && !ShowSchoolEditRecovery &&
         !SchoolEditDiscardConfirmationOpen && CurrentSchoolEditScope &&
@@ -519,7 +524,7 @@ internal sealed partial class BoardViewModel
         if (context.Scope(edit.Original.Origin, edit.Workspace.Scope.Date) != edit.Workspace.Scope)
             throw new SchoolEditScopeChangedException(context);
         if (!context.SupportsPublicationEditReceiptLookup)
-            throw new InvalidDataException("学校当前不支持作业修改回执。");
+            throw new SchoolEditReceiptUnavailableException(context);
         return context;
     }
 
@@ -541,6 +546,14 @@ internal sealed partial class BoardViewModel
             ExpireSchoolCardEditScope();
             ApplyVerifiedLiveContext(edit.Screen, session, error.Context);
             SetLiveSaveNotice("学校已切换班级或学期。原草稿仍保留在原范围内。");
+        }
+        catch (SchoolEditReceiptUnavailableException error)
+        {
+            if (!SchoolEditRequestIsCurrent(edit, request)) return;
+            ApplyVerifiedLiveContext(edit.Screen, session, error.Context);
+            _schoolEditMessage = ShowSchoolEditRecovery
+                ? "学校当前不支持修改回执。原编号和草稿已保留，恢复支持后可查询。"
+                : "学校当前不支持修改作业，草稿已保留。";
         }
         catch (SchoolNoticeException error) when (error.IsBindingRevoked)
         {

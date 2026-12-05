@@ -14,11 +14,15 @@ const entryCheck=process.argv.includes('--entry');
 const expandedBoard=process.argv.includes('--expanded-board');
 const homeworkHistory=process.argv.includes('--homework-history');
 const homeworkEdit=process.argv.includes('--homework-edit');
+const legacyKvOption=process.argv.indexOf('--legacy-kv',4);
+const legacyKvArgument=legacyKvOption===-1 ? undefined : process.argv[legacyKvOption+1];
 if(expandedBoard && (!entryCheck || address!=='127.0.0.1'))
  throw Error('The expanded receipt fixture requires --entry and a loopback HTTPS listener.');
 if(homeworkHistory && address!=='127.0.0.1')throw Error('The homework history fixture requires loopback HTTPS.');
 if(homeworkEdit && (!entryCheck || address!=='127.0.0.1' || expandedBoard || homeworkHistory))
  throw Error('The edit receipt fixture requires a separate --entry loopback HTTPS listener.');
+if(legacyKvOption!==-1 && (!homeworkEdit || !legacyKvArgument || legacyKvArgument.startsWith('--')))
+ throw Error('--legacy-kv requires a separate checkout path and the homework edit fixture.');
 const chinaToday=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
 const previousDate=new Date(Date.parse(chinaToday+'T00:00:00Z')-86_400_000).toISOString().slice(0,10);
 const olderDate=new Date(Date.parse(chinaToday+'T00:00:00Z')-2*86_400_000).toISOString().slice(0,10);
@@ -33,6 +37,13 @@ const {default:publications}=await fromKv('routes/v2/publications.js');
 const {default:screens}=await fromKv('routes/v2/classroom-screens.js');
 const {default:catalog}=await fromKv('routes/v2/academic-catalog.js');
 const {default:errorHandler}=await fromKv('middleware/errorHandler.js');
+let legacyScreens;
+if(legacyKvArgument){
+ const realCurrent=await fs.realpath(kv), realLegacy=await fs.realpath(legacyKvArgument);
+ const canonical=path=>process.platform==='win32' ? path.toLowerCase() : path;
+ if(canonical(realCurrent)===canonical(realLegacy))throw Error('The legacy KV checkout must differ from the current checkout.');
+ ({default:legacyScreens}=await import(pathToFileURL(join(realLegacy,'routes/v2/classroom-screens.js')).href));
+}
 
 const working=await prisma.school.create({data:{code:'BJ'+randomBytes(3).toString('hex').toUpperCase(),name:'班笺通知验收学校',teacherAuthMode:'LOCAL_PIN'}});
 const admin=await prisma.account.create({data:{provider:'school-local',providerId:randomUUID(),localUsername:'banjian-manager',name:'教务处'}});
@@ -94,6 +105,8 @@ let historyReads=0, historyWrites=0;
 let historyPublicationId;
 let editSeed, dropEditReplyFor;
 const editAttempts=[],editLookups=[];
+let backend='current', legacySessions=0, legacyFeeds=0, currentSessions=0;
+let legacySessionsWithoutEditCapability=0, currentSessionsWithEditCapability=0;
 let nextHistoryBarrier=null, releaseHistory=null;
 let receiptBarrier=null, releaseReceipt=null;
 const app=express();
@@ -189,7 +202,28 @@ app.use('/api/v2/classroom-screens/publications',(req,res,next)=>{
  next();
 });
 app.use('/api/v2/catalog',catalog);
-app.use('/api/v2/classroom-screens',screens);
+app.use('/api/v2/classroom-screens',(req,res,next)=>{
+ const selectedBackend=backend;
+ const selectedRouter=selectedBackend==='legacy' ? legacyScreens : screens;
+ if(legacyScreens && req.method==='GET' && ['/session','/feed'].includes(req.path)){
+  const path=req.path, json=res.json.bind(res);
+  res.json=payload=>{
+   if(res.statusCode===200 && payload?.success===true && payload.data){
+    if(selectedBackend==='legacy'){
+     if(path==='/session'){
+      legacySessions++;
+      if(!Object.hasOwn(payload.data,'publicationEditReceiptLookup'))legacySessionsWithoutEditCapability++;
+     }else legacyFeeds++;
+    }else if(path==='/session'){
+     currentSessions++;
+     if(payload.data.publicationEditReceiptLookup===true)currentSessionsWithEditCapability++;
+    }
+   }
+   return json(payload);
+  };
+ }
+ return selectedRouter(req,res,next);
+});
 app.use('/api/v2/publications',publications);
 app.post('/__fixture/:op',async(req,res,next)=>{
  if(req.get('X-Fixture-Key')!==control)return res.sendStatus(403);
@@ -197,6 +231,11 @@ app.post('/__fixture/:op',async(req,res,next)=>{
   switch(req.params.op){
    case 'offline':offline=true;break;
    case 'online':offline=false;break;
+   case 'use-legacy-kv':
+   case 'use-current-kv':
+    if(!legacyScreens)return res.sendStatus(404);
+    backend=req.params.op==='use-legacy-kv' ? 'legacy' : 'current';
+    break;
    case 'lose-physics-response':loseSubject=true;break;
    case 'lose-edit-response':
     if(!editSeed)return res.sendStatus(404);
@@ -271,7 +310,9 @@ app.post('/__fixture/:op',async(req,res,next)=>{
     select:{id:true,content:true,revision:true,status:true,contentJson:true,targets:{select:{workspaceId:true}},_count:{select:{revisions:true}}}});
    edit={attempts:editAttempts,lookups:editLookups,receipts,publications};
   }
-  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,originalTargetLinked,history,edit,browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
+  res.json({feedGets,delayedPrevious,entryPosts,receiptReads,writes,originalTargetLinked,history,edit,
+   backend,legacySessions,legacyFeeds,currentSessions,legacySessionsWithoutEditCapability,currentSessionsWithEditCapability,
+   browserBindingIntact:browser?.isActive===true&&browser.deviceFingerprint==='existing-web-browser'});
  }catch(error){next(error)}
 });
 app.use(errorHandler);

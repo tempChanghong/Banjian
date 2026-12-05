@@ -33,14 +33,16 @@ internal static partial class DesktopChecks
     private sealed record EditPublication(string Id, string Content, int Revision, string Status, JsonElement ContentJson, EditTarget[] Targets,
         [property: System.Text.Json.Serialization.JsonPropertyName("_count")] EditVersionCount Versions);
     private sealed record HomeworkEditStats(EditAttempt[] Attempts, string[] Lookups, EditReceipt[] Receipts, EditPublication[] Publications);
-    private sealed record HomeworkEditControlResult(HomeworkEditStats Edit, int EntryPosts);
+    private sealed record HomeworkEditControlResult(HomeworkEditStats Edit, int EntryPosts, string? Backend,
+        int LegacySessions, int LegacyFeeds, int CurrentSessions, int LegacySessionsWithoutEditCapability,
+        int CurrentSessionsWithEditCapability);
     private sealed class HomeworkEditClock(DateOnly today) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => new(today.ToDateTime(new TimeOnly(4, 0)), TimeSpan.Zero);
     }
 
     [SupportedOSPlatform("windows")]
-    private static int CheckSchoolHomeworkEditProcess(string output, string fixturePath, bool seed)
+    private static int CheckSchoolHomeworkEditProcess(string output, string fixturePath, string phase)
     {
         if (!CloakWindows) throw new InvalidOperationException("Run the edit fixture with the native window cloaked.");
         output = Path.GetFullPath(output);
@@ -65,7 +67,8 @@ internal static partial class DesktopChecks
         using var http = new HttpClient(handler) { BaseAddress = origin, Timeout = TimeSpan.FromSeconds(10) };
         string profile = Path.Combine(output, "edit-profile");
         string seedPath = Path.Combine(output, "edit-seed-state.json");
-        if (seed && (File.Exists(seedPath) || Directory.Exists(profile)))
+        bool fresh = phase is "seed" or "rollback";
+        if (fresh && (File.Exists(seedPath) || Directory.Exists(profile)))
             throw new InvalidOperationException("Choose a new fixture output directory.");
 
         using var stop = new CancellationTokenSource();
@@ -78,10 +81,15 @@ internal static partial class DesktopChecks
         {
             try
             {
-                (window, var model) = await Open(profile, seed ? 1280 : 840, seed ? 720 : 600,
+                (window, var model) = await Open(profile, phase == "seed" ? 1280 : 840, phase == "seed" ? 720 : 600,
                     BoardPresentation.Spread, new SchoolNoticeClient(http), schoolClock: schoolClock);
                 nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
-                outcome = seed ? await Seed(window, model) : await Recover(window, model);
+                outcome = phase switch
+                {
+                    "seed" => await Seed(window, model),
+                    "rollback" => await Rollback(window, model),
+                    _ => await Recover(window, model)
+                };
                 Require(IsCloaked(window, handle), "The actual Windows window remained cloaked", checks);
             }
             catch (Exception failure)
@@ -92,8 +100,8 @@ internal static partial class DesktopChecks
             finally
             {
                 window?.Close();
-                File.WriteAllText(Path.Combine(output, seed ? "edit-seed-result.json" : "edit-recover-result.json"),
-                    JsonSerializer.Serialize(new { status = error is null ? "PASSED" : "FAILED", processId = Environment.ProcessId,
+                File.WriteAllText(Path.Combine(output, $"edit-{phase}-result.json"),
+                    JsonSerializer.Serialize(new { status = error is null ? "PASSED" : "FAILED", processId = Environment.ProcessId, os = Environment.OSVersion.VersionString,
                         checks, outcome, error }, new JsonSerializerOptions { WriteIndented = true }));
                 stop.Cancel();
             }
@@ -101,7 +109,7 @@ internal static partial class DesktopChecks
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
 
-        async Task<object> Seed(MainWindow board, BoardViewModel model)
+        async Task<HomeworkEditControlResult> StartPendingEdit(MainWindow board, BoardViewModel model)
         {
             await Connect(board, model);
             await WaitForNotice(() => FindEditButton(board, fixture.Edit.PublicationId) is { IsEffectivelyEnabled: true });
@@ -137,6 +145,13 @@ internal static partial class DesktopChecks
             Require(VisibleButton(board, "SchoolEditDiscardDraft") is null &&
                     VisibleButton(board, "SchoolEditConfirmDiscard") is null,
                 "An unresolved sent edit never offers a discard action", checks);
+            return state;
+        }
+
+        async Task<object> Seed(MainWindow board, BoardViewModel model)
+        {
+            var receipt = (await StartPendingEdit(board, model)).Edit.Receipts.Single();
+            var editor = Named<TextBox>(board, "LiveAssignmentEditor");
             await Snapshot(board, output, "01-edit-pending.png");
 
             string originalDate = model.BoardDateText;
@@ -196,6 +211,112 @@ internal static partial class DesktopChecks
                 both.Edit.Attempts.Length, both.Edit.Lookups.Length)));
             return new { requestId = receipt.ClientRequestId, resultId = receipt.PublicationId, otherRequestId = otherId,
                 window = WindowSize(board) };
+        }
+
+        async Task<object> Rollback(MainWindow board, BoardViewModel model)
+        {
+            var committed = await StartPendingEdit(board, model);
+            var receipt = committed.Edit.Receipts.Single();
+            string requestId = receipt.ClientRequestId;
+            var entry = model.SchoolEditEntries.Single(row => row.IsPending);
+            var originalDraft = new SchoolPublicationEditWorkspace(profile, entry.Scope)
+                .FindDraft(entry.PublicationId, entry.TargetId)?.Draft;
+            string originalDate = model.BoardDateText;
+            nint handle = board.TryGetPlatformHandle()?.Handle ?? 0;
+            Require(committed.Backend == "current" && committed.CurrentSessionsWithEditCapability > 0 &&
+                    originalDraft is { Optional.Length: > 0, Bring.Length: > 0, BringDate.Length: > 0 } &&
+                    originalDraft.Body == fixture.Edit.Updated && PendingDraftOnDisk(),
+                "The current KV committed once, and the original request and draft are pending on disk", checks);
+            await Snapshot(board, output, "rollback-01-pending-current.png");
+
+            var switched = await Control("use-legacy-kv");
+            Require(switched.Backend == "legacy" && SameEditKvActivity(committed, switched),
+                "The same HTTPS origin now serves the legacy KV without changing the committed edit", checks);
+            await Invoke(Named<Button>(board, "SchoolEditLookup"));
+            await WaitForNotice(() => !model.SchoolEditLoading &&
+                model.SchoolEditStatus.Contains("当前不支持修改回执", StringComparison.Ordinal));
+            await RefreshBoard();
+            var legacy = await Control("stats");
+            Require(legacy is { Backend: "legacy" } && legacy.LegacySessions > switched.LegacySessions &&
+                    legacy.LegacySessionsWithoutEditCapability - switched.LegacySessionsWithoutEditCapability ==
+                    legacy.LegacySessions - switched.LegacySessions &&
+                    legacy.LegacyFeeds > switched.LegacyFeeds && legacy.CurrentSessions == switched.CurrentSessions &&
+                    !model.HasNoticeStatus && model.AllCards.Any(card => card.SubjectId == receipt.PublicationId &&
+                        card.Body == fixture.Edit.Updated),
+                "Real legacy KV successfully serves the bound session and feed while lacking the edit receipt capability", checks);
+            Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(committed, legacy) &&
+                    model.SchoolEditStatus.Contains("原编号和草稿已保留", StringComparison.Ordinal),
+                "The capability message leaves the pending request and exact draft intact with zero receipt reads or writes", checks);
+            await Snapshot(board, output, "rollback-02-legacy-capability.png");
+
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            await WaitForNotice(() => model.CanOpenSchoolEditEntries && !model.ShowLiveComposer);
+            Require(model.AllCards.All(card => FindEditButton(board, card.SubjectId) is null),
+                "The legacy board continues to show homework while new edit actions are unavailable", checks);
+            await Invoke(Named<Button>(board, "OpenSchoolEditRecovery"));
+            await WaitForNotice(() => model.ShowSchoolEditRecovery);
+            var reopened = await Control("stats");
+            Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(legacy, reopened),
+                "Closing and reopening from the dock on legacy restores the original draft, date and number without any receipt request", checks);
+            await Snapshot(board, output, "rollback-03-reopened-legacy.png");
+
+            var restored = await Control("use-current-kv");
+            int availability = model.SchoolEditAvailabilityVersion;
+            await RefreshBoard();
+            await WaitForNotice(() => model.SchoolEditAvailabilityVersion != availability && model.CanVerifySchoolEdit);
+            var refreshed = await Control("stats");
+            Require(refreshed.Backend == "current" && refreshed.CurrentSessionsWithEditCapability > restored.CurrentSessionsWithEditCapability &&
+                    refreshed.LegacySessions == restored.LegacySessions && !model.HasNoticeStatus &&
+                    PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(legacy, refreshed),
+                "A successful current KV board refresh alone leaves the same edit pending and sends no receipt or write request", checks);
+
+            await Invoke(Named<Button>(board, "SchoolEditLookup"));
+            await WaitForNotice(() => !model.HasPendingSchoolEdit && !model.ShowLiveComposer &&
+                model.AllCards.Any(card => card.SubjectId == receipt.PublicationId && card.Body == fixture.Edit.Updated),
+                timeoutSeconds: 18);
+            var recovered = await Control("stats");
+            var journal = new SchoolPublicationEditWorkspace(profile, entry.Scope);
+            Require(recovered.Backend == "current" && recovered.Edit.Lookups.SequenceEqual([requestId]) &&
+                    recovered.Edit.Attempts.Length == 1 && recovered.EntryPosts == 0 &&
+                    recovered.Edit.Receipts.SequenceEqual(committed.Edit.Receipts) && SameSplit(recovered.Edit, receipt.PublicationId) &&
+                    journal.FindResult(entry.PublicationId, entry.TargetId) is
+                        { State: SchoolPublicationEditState.Saved, Recovered: true, Receipt: { } accepted } saved &&
+                    saved.Operation.RequestId == entry.RequestId && accepted.ClientRequestId == requestId &&
+                    accepted.PublicationId == receipt.PublicationId && journal.FindDraft(entry.PublicationId, entry.TargetId) is null &&
+                    board.TryGetPlatformHandle()?.Handle == handle && handle != 0,
+                "One GET of the original number resolves the journal in the same window, with one receipt and no additional write or revision", checks);
+            await Snapshot(board, output, "rollback-04-recovered-current.png");
+            return new
+            {
+                requestId, receipt.PublicationId, recoveryReads = recovered.Edit.Lookups.Length,
+                recoveryWrites = recovered.Edit.Attempts.Length - committed.Edit.Attempts.Length + recovered.EntryPosts,
+                receipts = recovered.Edit.Receipts.Length, legacy.LegacySessions, legacy.LegacyFeeds,
+                legacy.LegacySessionsWithoutEditCapability,
+                currentSessionsAfterRestore = refreshed.CurrentSessionsWithEditCapability - restored.CurrentSessionsWithEditCapability,
+                window = WindowSize(board)
+            };
+
+            bool PendingEditor() => model.ShowSchoolEditRecovery && model.HasPendingSchoolEdit &&
+                model.SchoolEditRequestNumber == requestId && model.BoardDateText == originalDate &&
+                Named<TextBox>(board, "LiveAssignmentEditor") is { IsReadOnly: true } editor && editor.Text == fixture.Edit.Updated &&
+                !model.CanPublishLive && !model.CanRetrySchoolEdit && VisibleButton(board, "SchoolEditDiscardDraft") is null &&
+                VisibleButton(board, "SchoolEditRetry") is null;
+
+            bool PendingDraftOnDisk()
+            {
+                var journal = new SchoolPublicationEditWorkspace(profile, entry.Scope);
+                return journal.FindResult(entry.PublicationId, entry.TargetId) is { State: SchoolPublicationEditState.Pending, Receipt: null } pending &&
+                    pending.Operation.RequestId == entry.RequestId && pending.Operation.RequestId.ToString("N") == requestId &&
+                    pending.Operation.Content == fixture.Edit.Updated &&
+                    journal.FindDraft(entry.PublicationId, entry.TargetId)?.Draft == originalDraft;
+            }
+
+            async Task RefreshBoard()
+            {
+                await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+                model.RefreshNoticesCommand.Execute(null);
+                await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+            }
         }
 
         async Task<object> Recover(MainWindow board, BoardViewModel model)
