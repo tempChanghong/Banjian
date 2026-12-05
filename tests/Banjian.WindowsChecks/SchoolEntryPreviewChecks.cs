@@ -32,6 +32,7 @@ internal static partial class DesktopChecks
         int enabled = 1;
         if (handle == 0 || DwmSetWindowAttribute(handle, DwmCloak, in enabled, sizeof(int)) < 0)
             throw new InvalidOperationException("Could not hide the test window before showing it.");
+        AllowCloakedViewports(window);
         return handle;
     }
 
@@ -246,8 +247,7 @@ internal static partial class DesktopChecks
             await WaitForLayout();
             var expected = new Size(width, height);
             await FitCloakedClientArea(window, handle, expected);
-            if (window.ClientSize != expected)
-                throw new InvalidOperationException($"Expected {expected} DIP, got {window.ClientSize} DIP at scale {window.RenderScaling}.");
+            RequireClientSize(window, expected);
             Require(window.TryGetPlatformHandle()?.Handle == handle,
                 $"Native Windows window measures {width}×{height} DIP", checks);
             Require(DwmGetWindowAttribute(handle, DwmCloaked, out uint cloak, sizeof(uint)) == 0 &&

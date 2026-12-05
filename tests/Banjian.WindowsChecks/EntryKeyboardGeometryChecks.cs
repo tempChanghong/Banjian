@@ -122,9 +122,7 @@ internal static partial class DesktopChecks
                 Require(model.LiveComposerMargin.Bottom == 0 && editor.IsFocused && editor.Text == draft &&
                         GetForegroundWindow() == foreground, "A closed notice carrying stale coordinates restores the layout without changing focus or the foreground", checks);
 
-                window.Width = 1280;
-                window.Height = 880;
-                await WaitForLayout();
+                await ResizeTestViewport(window, 1280, 880, cloaked: true);
                 editor.CaretIndex = 1;
                 editor.BringIntoView();
                 await WaitForLayout();
@@ -169,9 +167,7 @@ internal static partial class DesktopChecks
                     "When the pane covers every visible position for the line, the form remains stable and keeps the draft", checks);
 
                 await InputPane(null);
-                window.Width = 840;
-                window.Height = 600;
-                await WaitForLayout();
+                await ResizeTestViewport(window, 840, 600, cloaked: true);
                 editor.BringIntoView();
                 await WaitForLayout();
                 Rect beforeMoving = Caret();

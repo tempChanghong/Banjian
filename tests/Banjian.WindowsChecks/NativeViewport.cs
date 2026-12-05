@@ -30,6 +30,38 @@ internal static partial class DesktopChecks
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
+    private static void AllowCloakedViewports(Window window)
+    {
+        // Avalonia maps finite limits to Win32's maximum tracking size. Preserve room for
+        // windowed fixtures, later resizes and fullscreen restore on a smaller CI monitor.
+        var screen = window.Screens.ScreenFromWindow(window)?.Bounds.Size ?? default;
+        double scale = window.RenderScaling;
+        if (double.IsPositiveInfinity(window.MaxWidth))
+            window.MaxWidth = Math.Max(1920, screen.Width / scale);
+        if (double.IsPositiveInfinity(window.MaxHeight))
+            window.MaxHeight = Math.Max(1080, screen.Height / scale);
+    }
+
+    private static async Task ResizeTestViewport(Window window, int width, int height, bool cloaked)
+    {
+        window.Width = width;
+        window.Height = height;
+        await WaitForLayout();
+        if (!cloaked)
+            return;
+
+        var expected = new Size(width, height);
+        nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        await FitCloakedClientArea(window, handle, expected);
+        RequireClientSize(window, expected);
+    }
+
+    private static void RequireClientSize(Window window, Size expected)
+    {
+        if (window.ClientSize != expected)
+            throw new InvalidOperationException($"Expected {expected} DIP, got {window.ClientSize} DIP at scale {window.RenderScaling}.");
+    }
+
     private static async Task FitCloakedClientArea(Window window, nint handle, Size target)
     {
         var scale = window.RenderScaling;

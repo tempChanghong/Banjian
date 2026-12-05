@@ -289,8 +289,7 @@ internal static partial class DesktopChecks
 
             foreach (int width in new[] { 840, 1280 })
             {
-                window.Width = width;
-                await WaitForLayout();
+                await ResizeTestViewport(window, width, 600, CloakWindows);
                 Button opener = BoardNotice(window, model, urgent.Id);
                 Button[] actions = [opener, BoardNotice(window, model, morning.Id),
                     BoardNotice(window, model, afternoon.Id), Named<Button>(window, "OpenNotices")];
@@ -312,8 +311,7 @@ internal static partial class DesktopChecks
                 await Snapshot(window, output, $"04-notice-band-{width}.png");
             }
 
-            window.Width = 840;
-            await WaitForLayout();
+            await ResizeTestViewport(window, 840, 600, CloakWindows);
             var band = window.GetVisualDescendants().OfType<NoticeStrip>().Single(strip => strip.IsEffectivelyVisible);
             var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
             Rect originalBand = OnWindow(band, window);
@@ -417,15 +415,11 @@ internal static partial class DesktopChecks
             await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
             await WaitForNotice(() => !window.IsReadingOverlayAnimating);
 
-            window.Width = 1280;
-            window.Height = 720;
-            await WaitForLayout();
+            await ResizeTestViewport(window, 1280, 720, CloakWindows);
             Require(board.CaptureLayoutReplay().Pages is [{ Slots.Length: 6 }] && BoardNotice(window, model, urgent.Id).IsEffectivelyVisible,
                 "All six school assignments and the long urgent notice also share the 1280×720 board", checks);
             await Snapshot(window, output, "06-crowded-board-1280x720.png");
-            window.Width = 840;
-            window.Height = 600;
-            await WaitForLayout();
+            await ResizeTestViewport(window, 840, 600, CloakWindows);
 
             var overflow = homework.Concat(Enumerable.Range(6, 36).Select(index => new NoticeReadingFeed.HomeworkRow(
                 $"homework-{index:D2}", subjects[index % subjects.Length], $"第 {index + 1} 份作业：请整理课堂笔记。", false))).ToArray();
@@ -527,9 +521,7 @@ internal static partial class DesktopChecks
             feed.Rows = [];
             feed.Homework = homework;
             await Poll(model, () => model.Notices.Count == 0 && model.AllCards.Count == homework.Length);
-            window.Width = 1280;
-            window.Height = 720;
-            await WaitForLayout();
+            await ResizeTestViewport(window, 1280, 720, CloakWindows);
 
             var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
             const string firstSentence = "请各班课代表明天第一节课前收齐周练，并交到年级办公室。";
@@ -547,9 +539,7 @@ internal static partial class DesktopChecks
             CheckSinglePage(wideNotice, "1280×720");
             await Snapshot(window, output, "10-inline-notice-wide.png");
 
-            window.Width = 840;
-            window.Height = 600;
-            await WaitForLayout();
+            await ResizeTestViewport(window, 840, 600, CloakWindows);
             var narrowNotice = InlineNotice();
             Rect narrowNoticeBounds = WithinWindow(narrowNotice);
             Require(narrowNoticeBounds.Width >= WithinWindow(board).Width * .9 &&
@@ -620,9 +610,7 @@ internal static partial class DesktopChecks
             await Poll(model, () => model.Notices is [{ Id: "inline-urgent", Revision: 2 }] && model.AllCards.Count == sixShort.Length);
             foreach ((int width, int height) in new[] { (1280, 720), (840, 600) })
             {
-                window.Width = width;
-                window.Height = height;
-                await WaitForLayout();
+                await ResizeTestViewport(window, width, height, CloakWindows);
                 Require(board.CaptureLayoutReplay() is { CurrentPage: 0, Pages: [{ Slots: var daily }] } &&
                         daily.Length == sixShort.Length && daily.All(slot => !slot.Preview) &&
                         CardButtons(window).All(card => card.CommandParameter is BoardCard entry &&
