@@ -12,7 +12,7 @@ internal sealed partial class BoardViewModel
     private bool _followSchoolToday = true;
     private DateOnly? _lastSchoolToday;
     private bool _boardDistance;
-    private readonly BoardDisplayPreferences _boardDisplayPreferences;
+    private readonly BoardDisplayPreferences? _boardDisplayPreferences;
     private bool _largeDistanceText;
 
     public bool ShowBoardCorrection => ShowDemoBoardNotice && ReferenceEquals(_trialCards, TrialBoard.Cards);
@@ -25,12 +25,12 @@ internal sealed partial class BoardViewModel
     public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
     private DateOnly SchoolToday => DateOnly.FromDateTime(_schoolClock.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).DateTime);
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
-    public bool ShowBoardDateNavigation => !_schoolNotices || _noticeScreen is not null;
-    public bool CanOpenBoardSchoolConnection => !_entryPreview;
+    public bool ShowBoardDateNavigation => !IsStudyCompanion && (!_schoolNotices || _noticeScreen is not null);
+    public bool CanOpenBoardSchoolConnection => !_entryPreview && !IsStudyCompanion;
     public bool ShowBoardConnect => CanOpenBoardSchoolConnection && !_schoolNotices;
-    internal bool UsesClassroomLayout => _entryPreview || _schoolNotices;
+    internal bool UsesClassroomLayout => _entryPreview || _schoolNotices || IsStudyCompanion;
     internal bool HasBoardForSelectedDate => !_schoolNotices || _noticeSnapshot?.Date == _boardDate;
-    public string BoardEmptyText => !HasBoardForSelectedDate
+    public string BoardEmptyText => IsStudyCompanion ? "本场暂无可显示的作业" : !HasBoardForSelectedDate
         ? (_noticeScreen is null ? "连接学校后查看作业" : "尚未取得这一天的作业")
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
     internal BoardReadingScope ReadingScope => new(_boardDate, _schoolNotices, _noticeScreen?.Origin,
@@ -102,7 +102,7 @@ internal sealed partial class BoardViewModel
 
     private void InitializeBoardPresentation()
     {
-        try { _largeDistanceText = _boardDisplayPreferences.ReadLargeDistanceText(); }
+        try { _largeDistanceText = _boardDisplayPreferences?.ReadLargeDistanceText() ?? false; }
         catch (Exception error) when (IsStorageError(error)) { _largeDistanceText = false; }
         UseStandardBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(false));
         UseLargeBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(true));
@@ -188,7 +188,7 @@ internal sealed partial class BoardViewModel
         }
 
         string notice = "";
-        try { _boardDisplayPreferences.SaveLargeDistanceText(large); }
+        try { _boardDisplayPreferences?.SaveLargeDistanceText(large); }
         catch (Exception error) when (IsStorageError(error)) { notice = "本次已应用，暂未保存到本机。"; }
         if (notice == BoardDistancePreferenceNotice) return;
         BoardDistancePreferenceNotice = notice;

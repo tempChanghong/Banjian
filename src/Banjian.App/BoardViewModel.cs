@@ -86,7 +86,7 @@ internal sealed partial class BoardViewModel : ViewState
     internal event Action? LiveEntryClosingByUser;
     internal event Action? BoardReaderClosingByUser;
 
-    public string ClassName => _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
+    public string ClassName => _studyClassName ?? _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
     public string BoardDateText => FormatBoardDate(_boardDate);
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
@@ -169,12 +169,7 @@ internal sealed partial class BoardViewModel : ViewState
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
         CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
         OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !HistoryOpen && value is BoardCard);
-        OpenDetailCommand = Command(value =>
-        {
-            Detail = value as BoardCard;
-            Changed(nameof(Detail));
-            Changed(nameof(HasDetail));
-        }, value => !HistoryOpen && value is BoardCard);
+        OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
         CloseDetailCommand = Command(_ => CloseDetail());
         InitializeBoardPresentation();
         InitializeHomeworkHistory();
@@ -256,6 +251,13 @@ internal sealed partial class BoardViewModel : ViewState
     {
         if (HasDetail) BoardReaderClosingByUser?.Invoke();
         ClearDetail();
+    }
+
+    private void OpenDetail(object? value)
+    {
+        Detail = value as BoardCard;
+        Changed(nameof(Detail));
+        Changed(nameof(HasDetail));
     }
 
     private void ClearDetail()

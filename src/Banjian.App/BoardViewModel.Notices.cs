@@ -48,7 +48,7 @@ internal sealed partial class BoardViewModel
     public bool NoticeListOpen => !_noticeConnectionOpen;
     public bool NoticeConnectionActive => !_entryPreview && _noticeScreen is not null;
     public bool ShowLocalBoard => !_schoolNotices;
-    public bool ShowSchoolNoticeBoard => _schoolNotices;
+    public bool ShowSchoolNoticeBoard => _schoolNotices || IsStudyCompanion;
     public string NoticeServer { get; set; } = "";
     public string NoticeSchoolCode { get; set; } = "";
     public string NoticeLoginCode { get; set; } = "";
