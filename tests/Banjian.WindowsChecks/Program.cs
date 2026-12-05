@@ -27,6 +27,9 @@ internal static partial class DesktopChecks
             return CheckDisplaySettings(displaySettingsOutput);
         if (OperatingSystem.IsWindows() && args is [var crowdedReadingOutput, "--crowded-reading"])
             return CheckCrowdedReading(crowdedReadingOutput);
+        if (OperatingSystem.IsWindows() && args is [var nativeDisplayOutput, var nativeDisplayPhase] &&
+            nativeDisplayPhase is "--native-display-write" or "--native-display-restart")
+            return CheckNativeDisplay(nativeDisplayOutput, restart: nativeDisplayPhase == "--native-display-restart");
         if (OperatingSystem.IsWindows() && args is [var readingOutput, "--board-reading-ux"])
             return RunBoardReadingUx(readingOutput);
         if (OperatingSystem.IsWindows() && args is [var anchorOutput, "--board-reading-anchor"])
