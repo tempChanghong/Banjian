@@ -168,6 +168,12 @@ internal static partial class DesktopChecks
                     workspace.Results.Single() is { State: SchoolEntryState.Pending } result && result.RequestId == pending.RequestId &&
                     entry.Attempts.Length == 1 && entry.ReceiptRequests.Length == 0,
                     $"{size}: confirmed disconnect clears this login, returns to demo, preserves the original draft and receipt, and sends nothing", checks);
+                Require(window.GetVisualDescendants().OfType<Button>().Any(button =>
+                    button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
+                    AutomationProperties.GetAutomationId(button) == "BoardConnectSchool" &&
+                    button.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                        label.IsEffectivelyVisible && label.Text == "连接学校")),
+                    $"{size}: confirmed disconnect restores the labelled Connect School action on the board", checks);
 
                 await Invoke(Named<Button>(window, "DockNotices"));
                 var connect = Named<Button>(window, "OpenNoticeConnection");

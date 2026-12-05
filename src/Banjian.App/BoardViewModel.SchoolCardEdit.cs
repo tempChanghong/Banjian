@@ -560,9 +560,6 @@ internal sealed partial class BoardViewModel
             if (!SchoolEditRequestIsCurrent(edit, request)) return;
             ExpireSchoolCardEditScope();
             InvalidateNoticeScreen(edit.Screen);
-            _noticeTimer.Stop();
-            SetNoticeStatus("学校大屏绑定已失效，请重新连接");
-            ApplySchoolNoticeBoard();
         }
         catch (SchoolNoticeException error) when (IsUnavailableSchoolPublication(error) && !ShowSchoolEditRecovery)
         {

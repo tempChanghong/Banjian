@@ -176,9 +176,6 @@ internal sealed partial class BoardViewModel
         {
             CloseHomeworkHistory();
             InvalidateNoticeScreen(screen);
-            _noticeTimer.Stop();
-            SetNoticeStatus("学校大屏绑定已失效，请重新连接");
-            ApplySchoolNoticeBoard();
         }
         catch (SchoolNoticeException error) when (Active() && error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or
             HttpStatusCode.NotFound or HttpStatusCode.Conflict)

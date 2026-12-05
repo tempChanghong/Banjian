@@ -288,7 +288,9 @@ internal sealed partial class BoardViewModel : ViewState
             GuardHomeworkHistoryScope();
             return;
         }
+        bool emptyChanged = (AllCards.Count == 0) != (cards.Count == 0);
         AllCards = cards;
+        if (_schoolNotices && emptyChanged) NotifyBoardSync();
         GuardHomeworkHistoryScope();
         if (Detail is { } previous)
         {

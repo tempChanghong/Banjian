@@ -221,7 +221,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         bool onePageOverflow = _onePageOutcome == "overflow-pages";
         _overflowHint.Text = onePageOverflow ? "一页放不下 · 手动续页" : "手动续页";
         _overflowHint.IsVisible = pages.Count > 1 && (onePageOverflow || _model.BoardDistanceActive);
-        if (cards.Count == 0 && (layout.Notice is null || !_model.HasBoardForSelectedDate))
+        if (cards.Count == 0 && !_model.HideBoardEmptyHeadline && (layout.Notice is null || !_model.HasBoardForSelectedDate))
         {
             double statusTop = layout.Notice?.Bounds.Bottom ?? 0;
             var empty = new BoardEmptyState(_model.BoardEmptyText, _model.BoardDistanceActive && statusTop == 0)

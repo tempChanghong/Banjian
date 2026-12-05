@@ -31,12 +31,20 @@ internal sealed partial class BoardSpread : UserControl
         if (BoardClock.Text != time) BoardClock.Text = time;
     }
 
-    private void OpenSchoolConnectionFromTools(object? sender, RoutedEventArgs args)
+    private void OpenSchoolConnectionFromTools(object? sender, RoutedEventArgs args) =>
+        OpenSchoolConnection(ToolsDockButton, hideToolsFlyout: true);
+
+    private void OpenSchoolConnectionFromBoard(object? sender, RoutedEventArgs args)
+    {
+        if (sender is Button opener) OpenSchoolConnection(opener, hideToolsFlyout: false);
+    }
+
+    private void OpenSchoolConnection(Button opener, bool hideToolsFlyout)
     {
         if (DataContext is not BoardViewModel model || !model.CanOpenBoardSchoolConnection ||
             TopLevel.GetTopLevel(this) is not MainWindow window) return;
-        window.RememberBoardOverlayOpener(ToolsDockButton);
-        ToolsDockButton.Flyout?.Hide();
+        window.RememberBoardOverlayOpener(opener);
+        if (hideToolsFlyout) ToolsDockButton.Flyout?.Hide();
         model.OpenBoardSchoolConnectionCommand.Execute(null);
     }
 

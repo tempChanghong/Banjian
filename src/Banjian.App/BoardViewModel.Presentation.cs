@@ -27,6 +27,7 @@ internal sealed partial class BoardViewModel
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
     public bool ShowBoardDateNavigation => !_schoolNotices || _noticeScreen is not null;
     public bool CanOpenBoardSchoolConnection => !_entryPreview;
+    public bool ShowBoardConnect => CanOpenBoardSchoolConnection && !_schoolNotices;
     internal bool UsesClassroomLayout => _entryPreview || _schoolNotices;
     internal bool HasBoardForSelectedDate => !_schoolNotices || _noticeSnapshot?.Date == _boardDate;
     public string BoardEmptyText => !HasBoardForSelectedDate
@@ -34,6 +35,48 @@ internal sealed partial class BoardViewModel
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
     internal BoardReadingScope ReadingScope => new(_boardDate, _schoolNotices, _noticeScreen?.Origin,
         _noticeScreen?.Session?.SchoolId, _noticeScreen?.Session?.BindingId);
+    private enum BoardSyncState { Hidden, Reading, EmptyWithNotices, Unavailable, Cached, Expired, Reconnect }
+    private BoardSyncState BoardSync => !_schoolNotices ? BoardSyncState.Hidden
+        : _noticeScreen is null ? BoardSyncState.Reconnect
+        : _noticeSnapshotExpired ? BoardSyncState.Expired
+        : _noticeReadFailed ? HasBoardForSelectedDate ? BoardSyncState.Cached : BoardSyncState.Unavailable
+        : !HasBoardForSelectedDate ? BoardSyncState.Reading
+        : AllCards.Count == 0 && HasNotice ? BoardSyncState.EmptyWithNotices : BoardSyncState.Hidden;
+    public bool ShowBoardSyncStatus => BoardSync != BoardSyncState.Hidden;
+    public bool ShowBoardSyncInline => BoardSync == BoardSyncState.Cached;
+    public bool IsBoardSyncWarning => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.Expired or BoardSyncState.Reconnect;
+    public bool ShowBoardSyncRetry => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.Expired;
+    public bool ShowBoardSyncReconnect => BoardSync == BoardSyncState.Reconnect;
+    internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Cached or BoardSyncState.Expired or BoardSyncState.Reconnect or BoardSyncState.EmptyWithNotices;
+    public string BoardSyncTitle => BoardSync switch
+    {
+        BoardSyncState.Reading => "正在读取作业",
+        BoardSyncState.EmptyWithNotices => BoardEmptyText,
+        BoardSyncState.Unavailable => "暂未同步作业",
+        BoardSyncState.Cached => "连接中断 · 正在显示缓存",
+        BoardSyncState.Expired => "缓存已过期",
+        BoardSyncState.Reconnect => "学校绑定已失效",
+        _ => ""
+    };
+    public string BoardSyncDetail => BoardSync switch
+    {
+        BoardSyncState.Unavailable => "尚未取得这一天的作业，正在等待重试。",
+        BoardSyncState.Cached => $"上次同步 {_noticeSnapshot?.ObservedAt.ToOffset(TimeSpan.FromHours(8)):HH:mm}",
+        BoardSyncState.Expired => "上次同步已超过 5 分钟，恢复连接后会重新读取。",
+        BoardSyncState.Reconnect => NoticeStatus == UnreadableSchoolCredentialStatus
+            ? "本机无法读取原凭据，请重新连接学校。"
+            : "请重新连接学校以查看作业与通知。",
+        _ => ""
+    };
+
+    private void NotifyBoardSync()
+    {
+        foreach (string name in new[] { nameof(ShowBoardConnect), nameof(ShowBoardSyncStatus), nameof(ShowBoardSyncInline), nameof(BoardSyncTitle),
+            nameof(BoardSyncDetail), nameof(IsBoardSyncWarning), nameof(ShowBoardSyncRetry), nameof(ShowBoardSyncReconnect),
+            nameof(BoardEmptyText) })
+            Changed(name);
+    }
+
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
     public bool BoardDistanceStandardActive => !_largeDistanceText;

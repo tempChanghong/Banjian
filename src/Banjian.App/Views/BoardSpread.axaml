@@ -100,6 +100,83 @@
       <Setter Property="MaxLines" Value="2" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
+
+    <Style Selector="Border.board-sync-strip">
+      <Setter Property="Grid.Row" Value="1"/>
+      <Setter Property="Grid.ColumnSpan" Value="2"/>
+      <Setter Property="Background" Value="#211C16"/>
+      <Setter Property="BorderBrush" Value="#4A3C2C"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="Margin" Value="0,6,0,4"/>
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.18"/>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.18"/>
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.board-sync-strip.warning">
+      <Setter Property="Background" Value="#2D1F17"/>
+      <Setter Property="BorderBrush" Value="#8A5A3B"/>
+    </Style>
+    <Style Selector="Border.board-sync-strip.cached">
+      <Setter Property="Grid.Row" Value="0"/>
+      <Setter Property="Grid.Column" Value="1"/>
+      <Setter Property="Grid.ColumnSpan" Value="1"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="CornerRadius" Value="0"/>
+      <Setter Property="BorderThickness" Value="1,0,0,0"/>
+    </Style>
+    <Style Selector="Border.board-sync-dot">
+      <Setter Property="Width" Value="7"/>
+      <Setter Property="Height" Value="7"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="Background" Value="#D9B46C"/>
+    </Style>
+    <Style Selector="Border.board-sync-strip.warning Border.board-sync-dot">
+      <Setter Property="Background" Value="#E89A63"/>
+    </Style>
+    <Style Selector="TextBlock.board-sync-title">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#F5EFE4"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBlock.board-sync-detail">
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Foreground" Value="#C9BBA8"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="Border.board-sync-strip.warning TextBlock.board-sync-detail">
+      <Setter Property="Foreground" Value="#DFC4AC"/>
+    </Style>
+    <Style Selector="Button.classroom-action.board-sync-action">
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.classroom-action.board-sync-action.reconnect">
+      <Setter Property="Foreground" Value="#F2B56B"/>
+      <Setter Property="BorderBrush" Value="#7A5638"/>
+    </Style>
+    <Style Selector="Border.board-sync-strip.distance TextBlock.board-sync-title">
+      <Setter Property="FontSize" Value="17"/>
+    </Style>
+    <Style Selector="Border.board-sync-strip.distance TextBlock.board-sync-detail">
+      <Setter Property="FontSize" Value="14.5"/>
+    </Style>
+    <Style Selector="Border.board-sync-strip.distance Button.classroom-action.board-sync-action">
+      <Setter Property="FontSize" Value="15"/>
+    </Style>
+    <Style Selector="Button.classroom-action.board-connect-button">
+      <Setter Property="Foreground" Value="#E8C78B"/>
+      <Setter Property="BorderBrush" Value="#6E5739"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
   </UserControl.Styles>
 
 <Grid Margin="32,16,32,5" RowDefinitions="53,Auto,*,Auto">
@@ -167,8 +244,8 @@
     </StackPanel>
   </Grid>
 
-    <Grid Grid.Row="1">
-      <Border x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="86" BorderBrush="#33E8DECC" BorderThickness="0.67,0.67,0.67,0">
+    <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+      <Border Grid.ColumnSpan="2" x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="86" BorderBrush="#33E8DECC" BorderThickness="0.67,0.67,0.67,0">
         <Grid ColumnDefinitions="55*,45*">
           <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
             <StackPanel Margin="18,0,17,0" Spacing="3" VerticalAlignment="Center">
@@ -188,6 +265,36 @@
         </Grid>
       </Border>
       <views:NoticeStrip IsVisible="{Binding ShowSchoolNoticeBoard}"/>
+      <Border IsVisible="{Binding ShowBoardSyncStatus}"
+              Classes="board-sync-strip"
+              Classes.cached="{Binding ShowBoardSyncInline}"
+              Classes.warning="{Binding IsBoardSyncWarning}"
+              Classes.distance="{Binding BoardDistanceActive}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <Border Grid.Column="0" Classes="board-sync-dot" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock AutomationProperties.AutomationId="BoardSyncTitle" AutomationProperties.LiveSetting="Polite"
+                       Classes="board-sync-title"
+                       Text="{Binding BoardSyncTitle}"/>
+            <TextBlock Classes="board-sync-detail"
+                       Text="{Binding BoardSyncDetail}"
+                       IsVisible="{Binding BoardSyncDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button AutomationProperties.AutomationId="BoardSyncRetry"
+                    Classes="classroom-action board-sync-action"
+                    Content="重试同步"
+                    IsVisible="{Binding ShowBoardSyncRetry}"
+                    Command="{Binding RefreshNoticesCommand}"/>
+            <Button AutomationProperties.AutomationId="BoardSyncReconnect"
+                    Classes="classroom-action board-sync-action reconnect"
+                    Content="重新连接"
+                    IsVisible="{Binding ShowBoardSyncReconnect}"
+                    IsEnabled="{Binding CanOpenBoardSchoolConnection}"
+                    Click="OpenSchoolConnectionFromBoard"/>
+          </StackPanel>
+        </Grid>
+      </Border>
     </Grid>
 
     <Grid Grid.Row="2" ClipToBounds="True">
@@ -334,6 +441,13 @@
             </ScrollViewer>
           </views:DockFlyout>
         </FlyoutBase.AttachedFlyout>
+      </Button>
+
+      <Button Classes="classroom-action board-connect-button" Height="48" Padding="14,0"
+              IsVisible="{Binding ShowBoardConnect}" IsEnabled="{Binding CanOpenBoardSchoolConnection}"
+              AutomationProperties.Name="连接学校" AutomationProperties.AutomationId="BoardConnectSchool"
+              ToolTip.Tip="连接学校，同步通知与作业" Click="OpenSchoolConnectionFromBoard">
+        <TextBlock Text="连接学校" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </Button>
 
       <Button Classes="classroom-action primary" Height="48" MinWidth="138" Padding="16,0"
