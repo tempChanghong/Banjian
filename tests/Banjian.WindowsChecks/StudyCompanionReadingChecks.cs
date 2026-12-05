@@ -35,6 +35,9 @@ internal static partial class DesktopChecks
                 try
                 {
                     Require(model.BoardOnePageActive, "Companion starts in one-page mode", checks);
+                    Require(model.NoticeHeading == "学校通知 · 1 条" &&
+                            window.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == model.NoticeHeading),
+                        "A real study notice is labelled as a school notice on the board", checks);
                     int readingChanges = 0;
                     model.BoardReadingModeChangedByUser += () => readingChanges++;
                     var distance = window.GetVisualDescendants().OfType<Button>()

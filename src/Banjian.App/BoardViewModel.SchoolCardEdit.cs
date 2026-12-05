@@ -592,7 +592,6 @@ internal sealed partial class BoardViewModel
         SchoolEditFocusPublicationId = receipt.PublicationId;
         CloseEntry();
         SetLiveSaveNotice(recovered ? $"{edit.Choice.Subject}修改已保存 · 原编号已查回" : $"{edit.Choice.Subject}修改已保存");
-        if (!_noticeConnectionOpen) CancelNoticeRequest();
         RequestLiveBoardRefresh();
     }
 }

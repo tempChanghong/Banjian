@@ -35,6 +35,8 @@ internal static partial class DesktopChecks
                 await CheckCapabilityDuringReceiptRead();
                 await CheckPublishPreflightLoss();
                 await CheckFeedScopeRevalidation();
+                await CheckPublishedBoardRefresh();
+                await CheckEntryContextRevocation();
                 await CheckDeniedPost();
             }
             catch (Exception failure) { error = failure.ToString(); }
@@ -424,6 +426,56 @@ internal static partial class DesktopChecks
             retryBoard.Close();
         }
 
+        async Task CheckPublishedBoardRefresh()
+        {
+            const string body = "保存成功后应立即显示的数学作业";
+            using var feed = new EntryReceiptFeed { LosePostResponse = false, ShowPublishedAssignments = true };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, _) = await OpenScenario(http);
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            Named<TextBox>(board, "LiveAssignmentEditor").Text = body;
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            feed.ReleaseNextFeed = release;
+            int before = feed.FeedReads;
+            await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => feed.FeedReads > before);
+            try
+            {
+                await Invoke(Named<Button>(board, "LivePublish"));
+                await WaitForNotice(() => !model.HasLiveJob && feed.Attempts.Length == 1);
+                Require(feed.FeedReads >= before + 2,
+                    "An accepted write starts a fresh board fetch while the older response is still held", checks);
+                await WaitForNotice(() => model.AllCards.Any(card => card.Body == body));
+            }
+            finally { release.TrySetResult(); }
+            await WaitForLayout();
+            Require(model.AllCards.Single().Body == body && feed.Attempts.Length == 1,
+                "The late pre-save board response cannot replace accepted homework or repeat the write", checks);
+            board.Close();
+        }
+
+        async Task CheckEntryContextRevocation()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            const string draft = "凭据失效前尚未发送的草稿";
+            Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
+            var scope = model.EditableLiveSelection!.Value.Scope;
+            feed.BackgroundSessionRevoked = true;
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => !model.NoticeConnectionActive);
+            Require(!model.NoticeConnectionActive && model.BoardSyncTitle == "学校绑定已失效" &&
+                ReadWorkspace(profile, scope).Drafts.Single().Body == draft &&
+                new SchoolNoticeProfile(profile).Load()?.Session is null && feed.Attempts.Length == 0,
+                "An authenticated context revocation clears the old screen binding immediately and retains its unsent draft", checks);
+            board.Close();
+        }
+
         async Task<(MainWindow Window, BoardViewModel Model, string Profile)> OpenScenario(HttpClient http)
         {
             string profile = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
@@ -509,6 +561,11 @@ internal static partial class DesktopChecks
         private readonly ConcurrentQueue<EntryReceiptPost> _attempts = new();
         private readonly ConcurrentQueue<Guid> _receiptRequests = new();
         private int _sessionReads;
+        private int _feedReads;
+        internal int FeedReads => Volatile.Read(ref _feedReads);
+        internal TaskCompletionSource? ReleaseNextFeed { get; set; }
+        internal bool ShowPublishedAssignments { get; set; }
+        internal bool BackgroundSessionRevoked { get; set; }
         internal int SessionReads => Volatile.Read(ref _sessionReads);
         internal TaskCompletionSource? ReleaseSession { get; set; }
         internal TaskCompletionSource? ReleaseReceipt { get; set; }
@@ -589,7 +646,35 @@ internal static partial class DesktopChecks
                 Interlocked.Increment(ref _sessionReads);
                 if (ReleaseSession is { } heldSession)
                     await heldSession.Task.WaitAsync(cancellationToken);
+                if (BackgroundSessionRevoked)
+                    return new(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { success = false, code = "SCREEN_TOKEN_INVALID" }) };
                 if (Capability == EntryCapabilityReply.Offline) throw new HttpRequestException("Synthetic session interruption.");
+            }
+
+            if (path == screen + "feed")
+            {
+                string? date = System.Web.HttpUtility.ParseQueryString(uri.Query)["boardDate"];
+                object[] items = ShowPublishedAssignments
+                    ? Attempts.Where(post => post.Date == date).Select(post => (object)new
+                    {
+                        id = post.RequestId.ToString("N"), status = "PUBLISHED", type = "ASSIGNMENT", boardDate = date,
+                        title = "作业", content = post.Body, subject = new { id = post.Subject, name = MathName },
+                        publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+                        targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } },
+                    }).ToArray() : [];
+                if (ReleaseNextFeed is { } release)
+                {
+                    ReleaseNextFeed = null;
+                    Interlocked.Increment(ref _feedReads);
+                    await release.Task;
+                }
+                else Interlocked.Increment(ref _feedReads);
+
+                return Success(new
+                {
+                    boardDate = date, generatedAt = DateTimeOffset.UtcNow, workspaceIds = new[] { "room" },
+                    nextAfterId = (string?)null, items
+                });
             }
 
             object data = path switch
@@ -606,12 +691,7 @@ internal static partial class DesktopChecks
                             new { deliveryMode = "ADMIN_CLASS", subjectId }) } }
                 },
                 "/api/v2/catalog/subjects" => new[] { new { id = "math", name = MathName }, new { id = "chinese", name = "语文" } },
-                screen + "feed" => new
-                {
-                    boardDate = System.Web.HttpUtility.ParseQueryString(uri.Query)["boardDate"],
-                    generatedAt = DateTimeOffset.UtcNow, workspaceIds = new[] { "room" },
-                    nextAfterId = (string?)null, items = Array.Empty<object>()
-                },
+
                 _ => throw new InvalidOperationException($"Unexpected request in the original receipt fixture: {path}")
             };
             return Success(data);

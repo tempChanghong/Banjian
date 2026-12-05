@@ -328,6 +328,10 @@ internal sealed partial class BoardViewModel
             _liveContextRateLimited = false;
             ApplyVerifiedLiveContext(saved, session, context);
         }
+        catch (SchoolNoticeException error) when (_liveRead == request && saved == _noticeScreen && error.IsBindingRevoked)
+        {
+            InvalidateNoticeScreen(saved);
+        }
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
             if (_liveRead != request) return;
@@ -780,6 +784,8 @@ internal sealed partial class BoardViewModel
 
     private void RequestLiveBoardRefresh()
     {
+        // A read begun before the saved write may return an older board.
+        if (!_noticeConnectionOpen && _noticeRequest is not null) CancelNoticeRequest();
         if (!_noticeRateLimited) _noticeNextRead = DateTimeOffset.UtcNow;
         if (CanRefreshNotices()) _ = ReadNoticesAsync();
     }
