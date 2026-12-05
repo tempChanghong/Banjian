@@ -281,11 +281,13 @@ internal static partial class DesktopChecks
         var model = new BoardViewModel(profile, notices, trialCards, schoolClock ?? TimeProvider.System);
         if (layoutModes is bool onePage) model.SetLayoutModeReplay(onePage);
         var window = new MainWindow(presentation) { DataContext = model, Width = width, Height = height };
-        if (CloakWindows) CloakBeforeShow(window);
+        nint handle = CloakWindows ? CloakBeforeShow(window) : 0;
         window.Show();
         if (startReplay is bool leaf)
             window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().StartLayoutReplay(leaf);
         await WaitForLayout();
+        if (handle != 0)
+            await FitCloakedClientArea(window, handle, new Size(width, height));
         return (window, model);
     }
 

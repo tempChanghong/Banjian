@@ -244,7 +244,11 @@ internal static partial class DesktopChecks
             current = window;
             window.Show();
             await WaitForLayout();
-            Require(window.TryGetPlatformHandle() is { Handle: not 0 } && window.ClientSize == new Size(width, height),
+            var expected = new Size(width, height);
+            await FitCloakedClientArea(window, handle, expected);
+            if (window.ClientSize != expected)
+                throw new InvalidOperationException($"Expected {expected} DIP, got {window.ClientSize} DIP at scale {window.RenderScaling}.");
+            Require(window.TryGetPlatformHandle()?.Handle == handle,
                 $"Native Windows window measures {width}×{height} DIP", checks);
             Require(DwmGetWindowAttribute(handle, DwmCloaked, out uint cloak, sizeof(uint)) == 0 &&
                 (cloak & 1) != 0 && GetForegroundWindow() != handle,
