@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+<title>Banjian - One note - small</title>
+<path id="note-small-Board" fill="#171918" fill-rule="evenodd" d="M24 14 H94 Q106 14 106 26 V84 Q106 96 94 96 H24 Q12 96 12 84 V26 Q12 14 24 14 Z"/>
+<path id="note-small-Board-margin" fill="#F5EFE4" fill-rule="evenodd" d="M22 25 H88 V35 H30 V75 H20 V29 Q20 25 22 25 Z"/>
+<path id="note-small-Note" fill="#F2B56B" fill-rule="evenodd" d="M51 42 H106 Q118 42 118 54 V94 L95 117 H51 Q39 117 39 105 V54 Q39 42 51 42 Z"/>
+<path id="note-small-Fold" fill="#F5EFE4" fill-rule="evenodd" d="M95 117 V100 Q95 94 101 94 H118 Z"/>
+<path id="note-small-Rule" fill="#171918" fill-rule="evenodd" d="M52 64 H105 V76 H52 Z"/>
+</svg>

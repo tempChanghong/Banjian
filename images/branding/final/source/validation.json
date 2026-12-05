@@ -1,0 +1,90 @@
+{
+  "svg": {
+    "banjian-logo-mono-light.svg": {
+      "paths": 2,
+      "embedded_images": 0
+    },
+    "banjian-logo-mono.svg": {
+      "paths": 2,
+      "embedded_images": 0
+    },
+    "banjian-logo-small.svg": {
+      "paths": 5,
+      "embedded_images": 0,
+      "matches_selected_draft_paths_and_fills": true
+    },
+    "banjian-logo.svg": {
+      "paths": 5,
+      "embedded_images": 0,
+      "matches_selected_draft_paths_and_fills": true
+    }
+  },
+  "color_png_comparison_to_selected_draft": [
+    {
+      "variant": "standard",
+      "size": 128,
+      "different_edge_pixels": 0
+    },
+    {
+      "variant": "standard",
+      "size": 256,
+      "different_edge_pixels": 1
+    },
+    {
+      "variant": "standard",
+      "size": 512,
+      "different_edge_pixels": 3
+    },
+    {
+      "variant": "standard",
+      "size": 1024,
+      "different_edge_pixels": 1
+    },
+    {
+      "variant": "small",
+      "size": 16,
+      "different_edge_pixels": 0
+    },
+    {
+      "variant": "small",
+      "size": 20,
+      "different_edge_pixels": 0
+    },
+    {
+      "variant": "small",
+      "size": 24,
+      "different_edge_pixels": 0
+    },
+    {
+      "variant": "small",
+      "size": 32,
+      "different_edge_pixels": 1
+    },
+    {
+      "variant": "small",
+      "size": 48,
+      "different_edge_pixels": 1
+    },
+    {
+      "variant": "small",
+      "size": 64,
+      "different_edge_pixels": 2
+    },
+    {
+      "variant": "small",
+      "size": 256,
+      "different_edge_pixels": 2
+    }
+  ],
+  "ico_sizes": [
+    16,
+    20,
+    24,
+    32,
+    48,
+    64,
+    128,
+    256
+  ],
+  "ico_exact_rgba_match": true
+}
