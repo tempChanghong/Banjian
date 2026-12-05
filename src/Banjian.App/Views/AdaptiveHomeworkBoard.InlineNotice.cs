@@ -20,6 +20,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private static readonly IBrush NoticeSurface = Brush.Parse("#242018");
     private static readonly Thickness NoticeSidePadding = new(20, 16);
     private static readonly Thickness NoticeRowPadding = new(16, 8);
+    private static readonly Thickness NoticeDistancePadding = new(20, 10);
     private static readonly FuncControlTemplate<Button> InlineNoticeTarget = new((button, _) =>
     {
         var presenter = new ContentPresenter
@@ -38,13 +39,15 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         if (_model is not { ShowSchoolNoticeBoard: true } model) return null;
         if (model.AllCards.Count == 0) return model.Notices.FirstOrDefault();
-        if (!PreferOnePage) return null;
-        if (_requestedInlineNotice is { } requested && requested.Scope == model.ReadingScope &&
+        if (!PreferOnePage && !model.BoardDistanceActive) return null;
+        if (PreferOnePage && _requestedInlineNotice is { } requested && requested.Scope == model.ReadingScope &&
             model.Notices.FirstOrDefault(notice => notice.Id == requested.Id) is { } selected)
             return selected;
         var notices = model.Notices.Where(notice => (notice.IsUrgent || notice.IsImportant) &&
             !string.IsNullOrWhiteSpace(notice.Content) && notice.Content.Trim() != notice.DisplayTitle.Trim());
-        return notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId) ?? notices.FirstOrDefault();
+        return PreferOnePage
+            ? notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId) ?? notices.FirstOrDefault()
+            : notices.OrderByDescending(notice => notice.IsUrgent).FirstOrDefault();
     }
 
     internal bool TryPlaceNoticeOnBoard(SchoolNotice notice)
@@ -81,13 +84,21 @@ internal sealed partial class AdaptiveHomeworkBoard
             QueueRefresh();
             return;
         }
-        if (notice is not null && _lastReplayPages is [{ Notice: { } inline }] && !Equals(inline.Button.CommandParameter, notice))
+        if (notice is not null && _lastReplayPages is [{ Notice: { } inline }, ..] && !Equals(inline.Button.CommandParameter, notice))
         {
-            var content = FitNoticeContent(notice, inline.Bounds, inline.IsSide, inline.Button.Padding, out _, out _);
-            inline.Button.Content = content ?? NoticeReaderLink(notice);
+            var content = inline.IsDistance ? FitDistanceNoticeContent(notice, inline.Bounds)
+                : FitNoticeContent(notice, inline.Bounds, inline.IsSide, inline.Button.Padding, out _, out _) ?? NoticeReaderLink(notice);
+            if (content is null)
+            {
+                _lastReplayKey = null;
+                QueueRefresh();
+                return;
+            }
+            inline.Button.Content = content;
+            _lastInlineCandidate = notice;
             BindInlineNotice(inline, notice);
         }
-        else if (notice is not null && notice != _lastInlineCandidate && _lastReplayPages is [{ Notice: null }])
+        else if (notice is not null && notice != _lastInlineCandidate && _lastReplayPages is [{ Notice: null }, ..])
         {
             _lastReplayKey = null;
             QueueRefresh();
@@ -174,6 +185,12 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (!allowReaderLink || bounds.Height < 100 || bounds.Width < 150) return null;
             content = NoticeReaderLink(notice);
         }
+        return BuildNoticePlacement(notice, bounds, content, padding, side);
+    }
+
+    private InlineNoticePlacement BuildNoticePlacement(SchoolNotice notice, Rect bounds, StackPanel content,
+        Thickness padding, bool side = false, bool distance = false)
+    {
         var button = new Button
         {
             Content = content, Padding = padding, Template = InlineNoticeTarget,
@@ -188,7 +205,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             Child = button, ClipToBounds = true
         };
         AutomationProperties.SetAutomationId(region, "InlineSchoolNotice");
-        var placement = new InlineNoticePlacement(region, button, bounds, side);
+        var placement = new InlineNoticePlacement(region, button, bounds, side, distance);
         BindInlineNotice(placement, notice);
         return placement;
     }
@@ -219,6 +236,43 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (topHeight > 68) yield return (new(0, 0, width, 68), false);
         double expanded = Math.Min(186, Math.Floor(height * .26));
         if (expanded >= topHeight + 22) yield return (new(0, 0, width, expanded), false);
+    }
+
+    private static IEnumerable<Rect> DistanceNoticeRegions(double width, double height)
+    {
+        if (width < 480 || height < 280) yield break;
+        double limit = Math.Min(124, Math.Floor(height * .28));
+        if (limit < 52) yield break;
+        foreach (double size in new[] { 52d, 68d, 86d, limit }.Select(size => Math.Min(size, limit)).Distinct())
+            yield return new(0, 0, width, size);
+    }
+
+    private InlineNoticePlacement? MakeDistanceNoticePlacement(SchoolNotice notice, Rect bounds)
+    {
+        var content = FitDistanceNoticeContent(notice, bounds);
+        return content is null ? null : BuildNoticePlacement(notice, bounds, content, NoticeDistancePadding, distance: true);
+    }
+
+    private static StackPanel? FitDistanceNoticeContent(SchoolNotice notice, Rect bounds)
+    {
+        double width = bounds.Width - NoticeDistancePadding.Left - NoticeDistancePadding.Right - 2;
+        double height = bounds.Height - NoticeDistancePadding.Top - NoticeDistancePadding.Bottom;
+        string original = notice.Content.Trim().ReplaceLineEndings("\n");
+        string source = FirstTextElements(original, NoticeMeasureLimit);
+        int end = LastNoticeSentenceEnd(source, source.Length, first: true);
+        if (end == 0 && source == original) end = original.Length;
+        if (end == 0 || width <= 0 || height <= 0) return null;
+
+        var more = Label(end < original.Length ? "节选 · 阅读全文 →" : "阅读全文 →", 15, Muted, FontWeight.Medium, 1);
+        var action = Label(source[..end].TrimEnd(), 21, Ink, FontWeight.Normal);
+        action.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
+        // The notice strip immediately above already presents the title and priority.
+        var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Children = { action, more } };
+        SetColumn(more, 1);
+        var content = new StackPanel { Children = { row } };
+        content.Measure(new Size(width, double.PositiveInfinity));
+        return content.DesiredSize.Height <= height && new[] { more, action }.All(label =>
+            label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed)) ? content : null;
     }
 
     private static void BindInlineNotice(InlineNoticePlacement placement, SchoolNotice notice)
@@ -288,7 +342,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         return content.DesiredSize.Height <= height ? content : null;
     }
 
-    private static int LastNoticeSentenceEnd(string text, int limit)
+    private static int LastNoticeSentenceEnd(string text, int limit, bool first = false)
     {
         int end = 0;
         var closers = new Stack<char>();
@@ -314,7 +368,11 @@ internal sealed partial class AdaptiveHomeworkBoard
                 if (cutoff >= limit || text[cutoff] != closer) break;
                 cutoff++;
             }
-            if (cutoff - (i + 1) == closers.Count) end = cutoff;
+            if (cutoff - (i + 1) == closers.Count)
+            {
+                if (first) return cutoff;
+                end = cutoff;
+            }
         }
         return end;
     }
@@ -362,5 +420,5 @@ internal sealed partial class AdaptiveHomeworkBoard
             yield return childLabel;
     }
 
-    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide);
+    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool IsDistance = false);
 }

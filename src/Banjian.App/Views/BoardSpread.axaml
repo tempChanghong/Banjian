@@ -253,27 +253,35 @@
           <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Display}" Foreground="{Binding $parent[Button].Foreground}"/>
           <Button.Flyout>
             <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
-              <StackPanel Spacing="4" MinWidth="188">
-                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardPrimaryTabActive}"
-                        AutomationProperties.Name="{Binding BoardPrimaryTabText}" AutomationProperties.AutomationId="DockOnePage"
-                        Command="{Binding BoardPrimaryTabCommand}" Click="CloseDisplayAfterCommand">
+              <StackPanel Spacing="6" MinWidth="204">
+                <TextBlock Text="远观字号" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource ClassroomControlMuted}" Margin="10,2,10,0"/>
+                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardDistanceStandardActive}"
+                        AutomationProperties.Name="标准" AutomationProperties.AutomationId="DockDistanceTextStandard"
+                        Command="{Binding UseStandardBoardDistanceTextCommand}">
                   <Grid ColumnDefinitions="*,20">
-                    <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
+                    <TextBlock Text="标准" VerticalAlignment="Center"/>
                     <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
-                          IsVisible="{Binding BoardPrimaryTabActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                          IsVisible="{Binding BoardDistanceStandardActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
                           StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
                   </Grid>
                 </Button>
-                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardSecondaryTabActive}"
-                        AutomationProperties.Name="{Binding BoardSecondaryTabText}" AutomationProperties.AutomationId="DockDistance"
-                        Command="{Binding BoardSecondaryTabCommand}" Click="CloseDisplayAfterCommand">
+                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardDistanceLargeActive}"
+                        AutomationProperties.Name="加大" AutomationProperties.AutomationId="DockDistanceTextLarge"
+                        Command="{Binding UseLargeBoardDistanceTextCommand}">
                   <Grid ColumnDefinitions="*,20">
-                    <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
+                    <TextBlock Text="加大" VerticalAlignment="Center"/>
                     <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
-                          IsVisible="{Binding BoardSecondaryTabActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                          IsVisible="{Binding BoardDistanceLargeActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
                           StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
                   </Grid>
                 </Button>
+                <Border IsVisible="{Binding HasBoardDistancePreferenceNotice}"
+                        Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,6">
+                  <TextBlock Text="{Binding BoardDistancePreferenceNotice}" TextWrapping="Wrap" MaxWidth="204"
+                             FontSize="12" Foreground="#F2B56B"/>
+                </Border>
+                <Border Height="1" Background="{DynamicResource ClassroomControlOutline}" Margin="4,0"/>
                 <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle"
                         Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDisplayAfterCommand"
                         HorizontalContentAlignment="Left"/>

@@ -155,10 +155,15 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             QueueRefresh();
             return;
         }
+        if (args.PropertyName == nameof(BoardViewModel.BoardDistanceLargeActive) && _model?.BoardDistanceActive == true)
+        {
+            QueueRefresh();
+            return;
+        }
         if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDistanceActive) or
             nameof(BoardViewModel.OnePageLayoutReplay))
         {
-            if (!UseLeafFlow || args.PropertyName == nameof(BoardViewModel.BoardDistanceActive))
+            if (!UseLeafFlow)
                 _page = 0;
             QueueRefresh();
         }
@@ -262,7 +267,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 {
                     // The window can transiently report a near-zero height while it is being resized.
                     // Keep a direct route to the complete record even in that viewport.
-                    var link = MakeCard(cards[start], Densities[^1], preview: true, linkOnly: true);
+                    var densities = _model!.BoardDistanceActive ? DistanceDensities : Densities;
+                    var link = MakeCard(cards[start], densities[^1], preview: true, linkOnly: true);
                     next = new([new(link, new(0, 0, width, pageHeight))]);
                     count = 1;
                 }
@@ -281,9 +287,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         var oversized = cards.Where(card =>
             card.Body.Length + card.Optional.Length + card.Bring.Length + card.Submission.Length > MeasurementLimit ||
             card.Title.Length > 280).ToHashSet();
-        var densities = _model!.BoardDistanceActive
-            ? new[] { new Density(27, 19, 8, 7), new Density(25, 15, 7, 5), new Density(23, 12, 6, 4) }
-            : Densities;
+        var densities = _model!.BoardDistanceActive ? DistanceDensities : Densities;
         var previews = new HashSet<BoardCard>();
         if (oversized.Count == 0)
         {

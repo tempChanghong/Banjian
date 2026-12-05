@@ -154,6 +154,7 @@ internal sealed partial class BoardViewModel : ViewState
         IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false)
     {
         _schoolClock = schoolClock;
+        _boardDisplayPreferences = new(profile);
         _entryPreview = entryPreview;
         _trialCards = trialCards ?? TrialBoard.Cards;
         if (!entryPreview)

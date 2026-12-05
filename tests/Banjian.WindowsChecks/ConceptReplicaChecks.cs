@@ -34,6 +34,8 @@ internal static partial class DesktopChecks
         await Invoke(Named<Button>(window, "BoardToday"));
         var onePage = Named<Button>(window, "BoardModeOnePage");
         var distance = Named<Button>(window, "BoardModeDistance");
+        Require(model.BoardOnePageActive && CurrentMode(onePage) && !CurrentMode(distance),
+            "The board starts in one-page mode and highlights its header tab", checks);
         await Invoke(distance);
         Require(model.BoardDistanceActive && CurrentMode(distance) && !CurrentMode(onePage),
             "Distance mode moves the underline and accessible status to the active touch-sized tab", checks);
@@ -210,20 +212,30 @@ internal static partial class DesktopChecks
         var tools = await Open("DockTools", "classroom-tools-840x600.png");
         tools.Flyout.Hide();
 
-        var display = await Open("DockDisplay", "display-one-page-840x600.png");
+        var display = await Open("DockDisplay", "display-text-standard-840x600.png");
         Button Item(Control panel, string id) => panel.GetVisualDescendants().OfType<Button>()
             .Single(button => AutomationProperties.GetAutomationId(button) == id);
-        bool IsMarked(Button row) => AutomationProperties.GetItemStatus(row) == "当前模式" &&
+        bool IsMarked(Button row) => row.Classes.Contains("selected") &&
             row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Any(mark => mark.IsEffectivelyVisible);
-        var onePage = Item(display.Panel, "DockOnePage");
-        var distance = Item(display.Panel, "DockDistance");
-        Require(IsMarked(onePage) && !IsMarked(distance), "Display menu marks and announces only the current mode", checks);
-        await Invoke(distance);
-        Require(model.BoardDistanceActive && !display.Flyout.IsOpen, "Display menu changes mode and closes", checks);
-        display = await Open("DockDisplay", "display-distance-840x600.png");
-        Require(IsMarked(Item(display.Panel, "DockDistance")) && !IsMarked(Item(display.Panel, "DockOnePage")),
-            "Reopening the display menu marks the newly active mode", checks);
-        await Invoke(Item(display.Panel, "DockOnePage"));
+        const string standardId = "DockDistanceTextStandard";
+        const string largeId = "DockDistanceTextLarge";
+        var standard = Item(display.Panel, standardId);
+        var large = Item(display.Panel, largeId);
+        Require(display.Panel.GetVisualDescendants().OfType<Button>()
+                    .All(row => AutomationProperties.GetAutomationId(row) is standardId or largeId or "FullScreenToggle") &&
+                IsMarked(standard) && !IsMarked(large),
+            "Display menu offers the two distance text sizes and fullscreen, with standard marked initially", checks);
+        Require(large.Focus(), "The larger distance text option accepts keyboard focus", checks);
+        await Invoke(large);
+        Require(model.BoardOnePageActive && model.BoardDistanceLargeActive && display.Flyout.IsOpen && large.IsFocused &&
+                IsMarked(large) && !IsMarked(standard),
+            "Choosing larger distance text leaves one-page mode active and keeps the flyout and focus in place", checks);
+        display.Flyout.Hide();
+        display = await Open("DockDisplay", "display-text-large-840x600.png");
+        Require(IsMarked(Item(display.Panel, largeId)) && !IsMarked(Item(display.Panel, standardId)),
+            "Reopening the display menu marks the chosen distance text size", checks);
+        await Invoke(Item(display.Panel, standardId));
+        display.Flyout.Hide();
     }
 
     private static double Luminance(Color color)

@@ -91,15 +91,20 @@ internal static partial class DesktopChecks
                     await WaitForNotice(() => keyboardClicks == 1 && !onePage.IsPressed && !model.BoardDistanceActive);
                     Require(onePage.IsFocused, $"{size}: releasing Space activates once and keeps focus", checks);
 
-                    var (menu, distanceRow) = await OpenDisplayMenu("DockDistance");
-                    await PressAndRelease(distanceRow, "flyout mode", () => model.BoardDistanceActive && !menu.IsOpen);
+                    var (menu, largeTextRow) = await OpenDisplayMenu("DockDistanceTextLarge");
+                    await PressAndRelease(largeTextRow, "flyout distance text size",
+                        () => model.BoardDistanceLargeActive && model.BoardOnePageActive && menu.IsOpen);
                     Require(sampledIntermediate,
                         $"{size}: press frames contain a scale strictly between rest and the held target", checks);
+                    menu.Hide();
+                    await WaitForLayout();
 
                     window.AnimationPreference = () => false;
-                    await PressWithoutAnimation(onePage, "reduced-motion board", () => !model.BoardDistanceActive);
-                    var (reducedMenu, reducedRow) = await OpenDisplayMenu("DockDistance");
-                    await PressWithoutAnimation(reducedRow, "reduced-motion flyout", () => model.BoardDistanceActive && !reducedMenu.IsOpen);
+                    await PressWithoutAnimation(distance, "reduced-motion board", () => model.BoardDistanceActive);
+                    var (reducedMenu, standardTextRow) = await OpenDisplayMenu("DockDistanceTextStandard");
+                    await PressWithoutAnimation(standardTextRow, "reduced-motion flyout",
+                        () => model.BoardDistanceStandardActive && model.BoardDistanceActive && reducedMenu.IsOpen);
+                    reducedMenu.Hide();
 
                     window.Close();
                     current = null;

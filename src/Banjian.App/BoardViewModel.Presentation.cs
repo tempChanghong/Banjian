@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Input;
+using Banjian.Core;
 
 namespace Banjian;
 
@@ -11,6 +12,8 @@ internal sealed partial class BoardViewModel
     private bool _followSchoolToday = true;
     private DateOnly? _lastSchoolToday;
     private bool _boardDistance;
+    private readonly BoardDisplayPreferences _boardDisplayPreferences;
+    private bool _largeDistanceText;
 
     public bool ShowBoardCorrection => ShowDemoBoardNotice && ReferenceEquals(_trialCards, TrialBoard.Cards);
     public string BoardCorrectionText => TrialBoard.Correction;
@@ -33,6 +36,10 @@ internal sealed partial class BoardViewModel
         _noticeScreen?.Session?.SchoolId, _noticeScreen?.Session?.BindingId);
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
+    public bool BoardDistanceStandardActive => !_largeDistanceText;
+    public bool BoardDistanceLargeActive => _largeDistanceText;
+    public string BoardDistancePreferenceNotice { get; private set; } = "";
+    public bool HasBoardDistancePreferenceNotice => BoardDistancePreferenceNotice.Length > 0;
     internal bool? OnePageLayoutReplay { get; private set; }
     public string BoardPrimaryTabText => OnePageLayoutReplay.HasValue ? "一页模式" : "一页全文";
     public string BoardSecondaryTabText => OnePageLayoutReplay.HasValue ? "适应模式" : "远观";
@@ -46,10 +53,16 @@ internal sealed partial class BoardViewModel
     public ICommand NextBoardDateCommand { get; private set; } = null!;
     public ICommand BoardOnePageCommand { get; private set; } = null!;
     public ICommand BoardDistanceCommand { get; private set; } = null!;
+    public ICommand UseStandardBoardDistanceTextCommand { get; private set; } = null!;
+    public ICommand UseLargeBoardDistanceTextCommand { get; private set; } = null!;
     public ICommand OpenBoardSchoolConnectionCommand { get; private set; } = null!;
 
     private void InitializeBoardPresentation()
     {
+        try { _largeDistanceText = _boardDisplayPreferences.ReadLargeDistanceText(); }
+        catch (Exception error) when (IsStorageError(error)) { _largeDistanceText = false; }
+        UseStandardBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(false));
+        UseLargeBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(true));
         PreviousBoardDateCommand = Command(_ => SelectBoardDate(_boardDate.AddDays(-1), followToday: false),
             _ => ShowBoardDateNavigation && !EntryOpen && !_noticeConnectionOpen && _boardDate > DateOnly.MinValue);
         TodayBoardDateCommand = Command(_ => SelectBoardDate(_schoolNotices ? SchoolToday : TrialBoard.Scope.Date, followToday: true),
@@ -119,6 +132,25 @@ internal sealed partial class BoardViewModel
         Changed(nameof(BoardDistanceActive));
         Changed(nameof(BoardPrimaryTabActive));
         Changed(nameof(BoardSecondaryTabActive));
+    }
+
+    private void SetBoardDistanceText(bool large)
+    {
+        if (_largeDistanceText == large && !HasBoardDistancePreferenceNotice) return;
+        if (_largeDistanceText != large)
+        {
+            _largeDistanceText = large;
+            Changed(nameof(BoardDistanceLargeActive));
+            Changed(nameof(BoardDistanceStandardActive));
+        }
+
+        string notice = "";
+        try { _boardDisplayPreferences.SaveLargeDistanceText(large); }
+        catch (Exception error) when (IsStorageError(error)) { notice = "本次已应用，暂未保存到本机。"; }
+        if (notice == BoardDistancePreferenceNotice) return;
+        BoardDistancePreferenceNotice = notice;
+        Changed(nameof(BoardDistancePreferenceNotice));
+        Changed(nameof(HasBoardDistancePreferenceNotice));
     }
 
     internal void SetLayoutModeReplay(bool onePage)

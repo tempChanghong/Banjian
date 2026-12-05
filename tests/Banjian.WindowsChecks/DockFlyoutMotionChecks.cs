@@ -90,8 +90,10 @@ internal static partial class DesktopChecks
 
                     var school = ((Panel)toolsContent).Children.OfType<Button>()
                         .Single(button => AutomationProperties.GetAutomationId(button) == "DockSchoolConnection");
-                    var mode = ((Panel)displayContent).Children.OfType<Button>()
-                        .Single(button => AutomationProperties.GetAutomationId(button) == "DockDistance");
+                    var largeText = displayContent.GetVisualDescendants().OfType<Button>()
+                        .Single(button => AutomationProperties.GetAutomationId(button) == "DockDistanceTextLarge");
+                    var fullscreen = displayContent.GetVisualDescendants().OfType<Button>()
+                        .Single(button => AutomationProperties.GetAutomationId(button) == "FullScreenToggle");
                     int schoolClicks = 0;
                     school.Click += (_, _) => schoolClicks++;
                     var rapidFrames = await Capture("interrupt-to-tools", async () =>
@@ -141,9 +143,20 @@ internal static partial class DesktopChecks
                         await Tap(displayButton);
                         await Until(() => Display() is not null, "display opens with reduced motion");
                         await Task.Delay(45, stop.Token);
-                        await Tap(mode);
-                        await Until(() => !display.IsOpen && Display() is null && model.BoardDistanceActive,
-                            "the mode activates and dismisses display");
+                        await Tap(largeText);
+                        await Until(() => model.BoardDistanceLargeActive && display.IsOpen && Display() is not null,
+                            "the larger distance text activates without dismissing display");
+                        Require(model.BoardOnePageActive, $"{size}: changing distance text leaves the active board mode in place", checks);
+                        var windowedSize = window.ClientSize;
+                        await Tap(fullscreen);
+                        await Until(() => !display.IsOpen && Display() is null && window.WindowState == WindowState.FullScreen,
+                            "fullscreen activates and dismisses display");
+                        Escape();
+                        await Until(() => window.WindowState != WindowState.FullScreen &&
+                            Math.Abs(window.ClientSize.Width - windowedSize.Width) < 2 &&
+                            Math.Abs(window.ClientSize.Height - windowedSize.Height) < 2,
+                            "Escape restores the window and its client area after fullscreen");
+                        await WaitForLayout();
                         await Tap(toolsButton);
                         await Until(() => Tools() is not null, "tools opens with reduced motion");
                         await Task.Delay(45, stop.Token);
