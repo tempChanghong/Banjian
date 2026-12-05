@@ -20,3 +20,18 @@
 在同一台 Windows x64 设备上覆盖安装较新版本。安装器沿用原产品登记与位置。同版本可覆盖安装用于修复。日常升级前先关闭所有 Windows 会话中的班笺，包括从 NPEduTools 自习打开的只读窗口。需要明确回退时，由管理员在确认资料可由目标版本读取后，用 `/ALLOWDOWNGRADE` 启动旧版安装器。
 
 在 Windows 设置中卸载 Banjian。安装、覆盖、回退与卸载均保留各用户的 `%LOCALAPPDATA%\Banjian`，学校会话仍由原 Windows 用户的 DPAPI 解密。验收时用同一普通账号核对冷启动、覆盖、回退、卸载后重装，以及连接和草稿是否可继续使用。
+
+## NPDownloader 静默安装约定
+
+使用软件中心现有的中文静默参数组 `/VERYSILENT /SP- /LANG=chinesesimplified /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS`。首装使用默认位置，升级可传与登记位置一致的 `/DIR`。安装涉及整台电脑，需管理员权限。静默参数会隐藏安装向导，Windows 仍可能要求提权。
+
+产品登记为 HKLM 64 位视图下的 `Software\Microsoft\Windows\CurrentVersion\Uninstall\NovarkPower.Banjian.Machine_is1`。安装后通过登记路径、`Banjian.App.exe` 的四段文件版本和发行清单中的哈希核对结果。班笺仍在运行时，安装器拒绝覆盖。调用方可加 `/LOG` 保留拒绝原因。
+
+在安装位置空闲的隔离 Win10 22H2 虚拟机中，以管理员身份运行下列验收。两份候选包各自保留同目录的 `banjian-release.json`。用新的证据目录保存结果。
+
+```powershell
+./tests/Test-BanjianSilentSetup.ps1 -OlderSetup '<旧版安装包>' -NewerSetup '<新版安装包>' `
+    -EvidenceDirectory '<新证据目录>'
+```
+
+软件中心的 Banjian 卡片当前预留给正式发布。接入渠道时使用 Banjian 自己的产品登记和签名安装清单。打包产出的 `banjian-release.json` 用于核对构件和验收。
