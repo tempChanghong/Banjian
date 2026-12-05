@@ -25,9 +25,10 @@ internal static partial class DesktopChecks
         {
             try
             {
+                string body = string.Join('\n', Enumerable.Range(1, 65).Select(number => $"第 {number} 段。请仔细阅读并完成本节练习。"));
                 var frame = new StudyBoardFrame(Guid.NewGuid(), new DateOnly(2026, 12, 5), 0, 0, 840, 600,
-                    [new("study-work", "物理", "课堂习题", "写出解题过程。")],
-                    [new("自习提醒", "完成后整理桌面。")], "高二四班");
+                    [new("study-work", "物理", "课堂习题", body)],
+                    [new("自习提醒", body), new("下节课安排", body)], "高二四班");
                 byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(frame,
                     new JsonSerializerOptions(JsonSerializerDefaults.Web)) + "\n");
                 using var firstParent = new CompanionFrameStream(payload);
@@ -35,9 +36,9 @@ internal static partial class DesktopChecks
                 try
                 {
                     Require(model.BoardOnePageActive, "Companion starts in one-page mode", checks);
-                    Require(model.NoticeHeading == "学校通知 · 1 条" &&
+                    Require(model.NoticeHeading == "学校通知 · 2 条" &&
                             window.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == model.NoticeHeading),
-                        "A real study notice is labelled as a school notice on the board", checks);
+                        "Real study notices are labelled as school notices on the board", checks);
                     int readingChanges = 0;
                     model.BoardReadingModeChangedByUser += () => readingChanges++;
                     var distance = window.GetVisualDescendants().OfType<Button>()
@@ -49,13 +50,27 @@ internal static partial class DesktopChecks
                     await Invoke(CardButtons(window).Single());
                     Require(model.HasDetail && Named<Button>(window, "ReturnFromDetail").IsFocused,
                         "Opening an assignment focuses its return control", checks);
+                    ScrollViewer assignment = BodyScroll(window, "StudyCompanionAssignmentBody");
+                    await ScrollToEnd(assignment);
                     await Escape(window, Named<Button>(window, "ReturnFromDetail"));
                     Require(window.IsVisible && !model.HasDetail && distance.IsFocused,
                         "Escape closes the assignment and refocuses the active reading tab", checks);
+                    await Invoke(CardButtons(window).Single());
+                    Require(assignment.Offset.Y == 0, "Reopening an assignment starts from the beginning", checks);
+                    await Escape(window, Named<Button>(window, "ReturnFromDetail"));
 
                     await Invoke(Named<Button>(window, "OpenNotices"));
                     Require(model.NoticeCenterOpen && Named<Button>(window, "ReturnFromNotice").IsFocused,
                         "Opening a notice list focuses its return control", checks);
+                    ScrollViewer notices = BodyScroll(window, "StudyCompanionNoticeBody");
+                    await ScrollToEnd(notices);
+                    await Invoke(window.GetVisualDescendants().OfType<Button>()
+                        .Single(button => Equals(button.Content, "自习提醒")));
+                    Require(notices.Offset.Y > 0, "Reselecting the current notice preserves the reading position", checks);
+                    await Invoke(window.GetVisualDescendants().OfType<Button>()
+                        .Single(button => Equals(button.Content, "下节课安排")));
+                    Require(model.SelectedNotice?.Title == "下节课安排" && notices.Offset.Y == 0,
+                        "A different notice starts from the title after the previous notice was scrolled", checks);
                     await Escape(window, Named<Button>(window, "ReturnFromNotice"));
                     Require(window.IsVisible && !model.NoticeCenterOpen && distance.IsFocused,
                         "Escape closes the notices and keeps the companion open", checks);
@@ -98,6 +113,16 @@ internal static partial class DesktopChecks
             window.Show();
             await WaitForLayout();
             return (window, (BoardViewModel)window.DataContext!);
+        }
+
+        static ScrollViewer BodyScroll(Window window, string body) =>
+            Named<TextBlock>(window, body).GetVisualAncestors().OfType<ScrollViewer>().First();
+
+        async Task ScrollToEnd(ScrollViewer reader)
+        {
+            reader.ScrollToEnd();
+            await WaitForLayout();
+            Require(reader.Offset.Y > 0, "The long reader can be scrolled down", checks);
         }
 
         async Task Escape(Window window, Button focused)

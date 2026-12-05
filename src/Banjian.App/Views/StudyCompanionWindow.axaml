@@ -61,7 +61,7 @@
                       AutomationProperties.AutomationId="StudyCompanionCloseDetail"
                       Command="{Binding CloseDetailCommand}" Content="返回板面"/>
             </Grid>
-            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="AssignmentReader" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="8">
                 <TextBlock Text="{Binding Detail.Title}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding Detail.Group}" FontSize="15" Foreground="#D3C7B5" TextWrapping="Wrap"
@@ -97,7 +97,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="NoticeReader" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="8">
                 <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding SelectedNotice.Content}" FontSize="21" LineHeight="32" TextWrapping="Wrap"
