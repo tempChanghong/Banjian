@@ -456,18 +456,11 @@
                                    Foreground="#D6C8B4" FontSize="12" TextTrimming="CharacterEllipsis"
                                    AutomationProperties.AutomationId="SchoolEditRequestNumber"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Classes="classroom-action primary"
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                        <Button Classes="classroom-action primary" IsVisible="{Binding CanVerifySchoolEdit}"
                                 Command="{Binding VerifySchoolEditCommand}" Content="查原回执"
-                                AutomationProperties.AutomationId="SchoolEditLookup">
-                            <Button.IsVisible>
-                                <MultiBinding Converter="{x:Static BoolConverters.And}">
-                                    <Binding Path="CanVerifySchoolEdit"/>
-                                    <Binding Path="!CanRetrySchoolEdit"/>
-                                </MultiBinding>
-                            </Button.IsVisible>
-                        </Button>
-                        <Button Classes="classroom-action primary" IsVisible="{Binding CanRetrySchoolEdit}"
+                                AutomationProperties.AutomationId="SchoolEditLookup"/>
+                        <Button Classes="classroom-action quiet" IsVisible="{Binding CanRetrySchoolEdit}"
                                 Command="{Binding RetrySchoolEditCommand}" Content="按原编号重试"
                                 AutomationProperties.AutomationId="SchoolEditRetry"/>
                         <Button Classes="classroom-action primary" IsVisible="{Binding ShowSchoolEditReload}"

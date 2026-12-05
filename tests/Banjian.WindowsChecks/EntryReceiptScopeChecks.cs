@@ -13,11 +13,13 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
-    private static int CheckEntryReceiptScope(string output)
+    private static int CheckEntryReceiptScope(string output, Func<AppBuilder, AppBuilder>? configure = null)
     {
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
-        AppBuilder.Configure(() => new App { Profile = output }).UsePlatformDetect().SetupWithoutStarting();
+        var builder = AppBuilder.Configure(() => new App { Profile = output });
+        if (configure is null) builder.UsePlatformDetect().SetupWithoutStarting();
+        else configure(builder).SetupWithoutStarting();
         using var stop = new CancellationTokenSource();
         var checks = new List<string>();
         string? error = null;
@@ -38,6 +40,8 @@ internal static partial class DesktopChecks
                 await CheckScopeChangeWithLockedDraft();
                 await CheckPublishedBoardRefresh();
                 await CheckEntryContextRevocation();
+                await CheckNoHomeworkEditOptional();
+                await CheckUnchangedEditWhitespace();
                 await CheckDeniedPost();
             }
             catch (Exception failure) { error = failure.ToString(); }
@@ -540,6 +544,72 @@ internal static partial class DesktopChecks
             board.Close();
         }
 
+        async Task CheckNoHomeworkEditOptional()
+        {
+            const string optional = "第 8 题选做";
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.NoHomework };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            var field = Named<TextBox>(board, "LiveOptional");
+            var save = Named<Button>(board, "LivePublish");
+            Require(model.EditorText == "本日该科目无作业。" && model.LivePublishLabel == "保存修改",
+                "The no-homework publication opens in the normal card editor", checks);
+            field.Text = optional;
+            await Invoke(save);
+            await WaitForNotice(() => !model.SchoolEditLoading && model.HasSchoolEditStatus);
+            const string instruction = "请先将“今日无作业”改为实际作业内容，再填写选做内容。";
+            Require(model.SchoolEditStatus == instruction && Named<TextBlock>(board, "SchoolEditStatus").Text == instruction,
+                "Saving an optional field on the no-homework marker explains the required body change", checks);
+            Require(model.EntryOpen && model.CanEditLiveDraft && field.Text == optional && model.FlushDrafts() &&
+                    new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).UnsentDrafts is
+                        [{ Draft.Optional: optional, Draft.Body: "本日该科目无作业。" }] &&
+                    feed.EditPatches == 0 && !model.HasPendingSchoolEdit,
+                "No-homework validation retains the unsent draft and creates no PATCH or pending request", checks);
+            board.Close();
+        }
+
+        async Task CheckUnchangedEditWhitespace()
+        {
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, _) = await OpenSchoolEditScenario(http, feed);
+            var optional = Named<TextBox>(board, "LiveOptional");
+            var bring = Named<TextBox>(board, "LiveBring");
+            var save = Named<Button>(board, "LivePublish");
+            Require(optional.Text == "第 9 题" && bring.Text == "直尺" && !save.IsEffectivelyEnabled,
+                "The original optional and bring values are loaded without enabling Save", checks);
+            optional.Text = "  第 9 题  ";
+            await AssertUnchanged("Outer optional whitespace");
+            bring.Text = "  直尺  ";
+            await AssertUnchanged("Outer bring whitespace alongside optional whitespace");
+            optional.Text = "第 9 题";
+            await AssertUnchanged("Outer bring whitespace alone");
+            bring.Text = "直尺和铅笔";
+            await WaitForNotice(() => save.IsEffectivelyEnabled);
+            Require(model.CanPublishLive && model.CanDiscardSchoolEditDraft && feed.EditPatches == 0,
+                "A real bring change still enables Save and creates an unsent draft", checks);
+            board.Close();
+
+            async Task AssertUnchanged(string label)
+            {
+                await WaitForLayout();
+                Require(!model.CanPublishLive && !save.IsEffectivelyEnabled && !model.PublishLiveCommand.CanExecute(null) &&
+                    !model.CanDiscardSchoolEditDraft && !model.HasSchoolEditEntries && feed.EditPatches == 0,
+                    $"{label} neither enables Save nor creates a listed draft", checks);
+            }
+        }
+
+        async Task<(MainWindow Window, BoardViewModel Model, (string Profile, SchoolEntryScope Scope) Workspace)>
+            OpenSchoolEditScenario(HttpClient http, EntryReceiptFeed feed)
+        {
+            var (board, model, profile) = await OpenScenario(http);
+            await WaitForNotice(() => model.AllCards is [var card] && model.CanEditBoardCard(card));
+            await Invoke(CardButtons(board).Single());
+            await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
+            var date = DateOnly.ParseExact(feed.LastFeedDate!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            return (board, model, (profile, new(EntryReceiptFeed.Origin, "school", "term", "original", "room", date)));
+        }
+
         async Task<(MainWindow Window, BoardViewModel Model, string Profile)> OpenScenario(HttpClient http)
         {
             string profile = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
@@ -616,6 +686,7 @@ internal static partial class DesktopChecks
 
     private enum EntryReceiptOutcome { Missing, WrongBinding, Accepted, Rejected }
     private enum EntryCapabilityReply { Enabled, Disabled, Offline, Malformed, WrongBinding }
+    private enum EditFixtureBaseline { NoHomework, WithPreparation }
 
     private sealed record EntryReceiptPost(Guid RequestId, string Binding, string Date, string Subject, string Target, string Body);
 
@@ -626,6 +697,9 @@ internal static partial class DesktopChecks
         private readonly ConcurrentQueue<Guid> _receiptRequests = new();
         private int _sessionReads;
         private int _feedReads;
+        private int _editPatches;
+        internal int EditPatches => Volatile.Read(ref _editPatches);
+        internal EditFixtureBaseline? EditBaseline { get; set; }
         internal int FeedReads => Volatile.Read(ref _feedReads);
         internal string? LastFeedDate { get; private set; }
         internal TaskCompletionSource? ReleaseNextFeed { get; set; }
@@ -685,6 +759,17 @@ internal static partial class DesktopChecks
                 return Success(new { creationRequestId = id.ToString("N"), creationScreenBindingId = binding });
             }
 
+            if (path == screen + "publications/edit-fixture" && EditBaseline is { } edit)
+            {
+                if (request.Method == HttpMethod.Get) return Success(EditPublication(edit, LastFeedDate!));
+                if (request.Method == HttpMethod.Patch)
+                {
+                    Interlocked.Increment(ref _editPatches);
+                    return new(HttpStatusCode.BadRequest)
+                        { Content = JsonContent.Create(new { success = false, code = "PUBLICATION_VALIDATION_FAILED" }) };
+                }
+            }
+
             if (path.StartsWith(screen + "publication-requests/", StringComparison.Ordinal))
             {
                 var id = Guid.ParseExact(path[(screen + "publication-requests/").Length..], "N");
@@ -730,7 +815,7 @@ internal static partial class DesktopChecks
                         title = "作业", content = post.Body, subject = new { id = post.Subject, name = MathName },
                         publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
                         targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } },
-                    }).ToArray() : [];
+                    }).ToArray() : EditBaseline is { } editFeed ? [EditPublication(editFeed, date!)] : [];
                 if (ReleaseNextFeed is { } release)
                 {
                     ReleaseNextFeed = null;
@@ -751,6 +836,7 @@ internal static partial class DesktopChecks
                     publicationReceiptLookup = Capability == EntryCapabilityReply.Malformed ? (object)"false" :
                         Capability == EntryCapabilityReply.Enabled,
                     publicationTerminalRejection = true,
+                    publicationEditReceiptLookup = EditBaseline is not null,
                     binding = new { schoolId = "school", id = Capability == EntryCapabilityReply.WrongBinding ? "foreign" : binding, administrativeClassId = "room",
                         administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = 1 },
                     workspaces = new[] { new { termId = TermId, id = "room", name = RoomName, type = "ADMIN_CLASS",
@@ -763,6 +849,19 @@ internal static partial class DesktopChecks
             };
             return Success(data);
         }
+
+        private object EditPublication(EditFixtureBaseline baseline, string date) => new
+        {
+            id = "edit-fixture", revision = 1, boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
+            subjectId = "math", subject = new { id = "math", name = MathName },
+            title = baseline == EditFixtureBaseline.NoHomework ? "今日无作业" : "课堂练习",
+            content = baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
+            contentJson = baseline == EditFixtureBaseline.NoHomework
+                ? (object)new { kind = "NO_HOMEWORK", version = 1 }
+                : new { optionalContent = "第 9 题", preparation = new { text = "直尺", date } },
+            publishAt = DateTimeOffset.UtcNow.AddMinutes(-1), updatedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } },
+        };
 
         private static HttpResponseMessage Success(object data) =>
             new(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data }) };

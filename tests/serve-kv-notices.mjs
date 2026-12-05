@@ -103,7 +103,7 @@ const control=randomBytes(24).toString('hex');
 let offline=false, feedGets=0, delayedPrevious=0, delayPrevious=false, actualNew, loseSubject=false, entryPosts=0, receiptReads=0;
 let historyReads=0, historyWrites=0;
 let historyPublicationId;
-let editSeed, dropEditReplyFor;
+let editSeed, dropEditReplyFor, missNextEditLookup=false;
 const editAttempts=[],editLookups=[];
 let backend='current', legacySessions=0, legacyFeeds=0, currentSessions=0;
 let legacySessionsWithoutEditCapability=0, currentSessionsWithEditCapability=0;
@@ -113,8 +113,14 @@ const app=express();
 app.use(express.json());
 if(homeworkEdit){
  app.use('/api/v2/classroom-screens/publication-edit-requests',(req,res,next)=>{
-  if(req.method==='GET')editLookups.push(req.path.slice(1));
   if(offline)return res.status(503).json({success:false,code:'FIXTURE_OFFLINE'});
+  if(req.method==='GET'){
+   if(missNextEditLookup){
+    missNextEditLookup=false;
+    return res.status(404).json({success:false,code:'SCREEN_PUBLICATION_EDIT_RECEIPT_NOT_FOUND'});
+   }
+   editLookups.push(req.path.slice(1));
+  }
   next();
  });
  app.use('/api/v2/classroom-screens/publications',(req,res,next)=>{
@@ -240,6 +246,10 @@ app.post('/__fixture/:op',async(req,res,next)=>{
    case 'lose-edit-response':
     if(!editSeed)return res.sendStatus(404);
     dropEditReplyFor=editSeed.publicationId;
+    break;
+   case 'edit-receipt-missing-once':
+    if(!editSeed)return res.sendStatus(404);
+    missNextEditLookup=true;
     break;
    case 'lose-other-edit-response':
     if(!editSeed)return res.sendStatus(404);

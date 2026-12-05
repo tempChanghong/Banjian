@@ -83,6 +83,13 @@ internal static class SchoolPublicationEditWorkspaceChecks
             Expect<InvalidDataException>(() => workspace.BeginRetry(original.RequestId),
                 "reopening cannot reuse an earlier process's permission to resend a request");
             workspace.MarkNotFound(original.RequestId);
+            workspace.BeginReceiptCheck(original.RequestId);
+            Expect<InvalidDataException>(() => workspace.BeginRetry(original.RequestId),
+                "a new receipt check withdraws any earlier permission to resend");
+            Require(workspace.FindResult(publicationId, workspaceId) is { State: SchoolPublicationEditState.Pending } rechecking &&
+                SameFrozenRequest(rechecking.Operation, original) && workspace.FindDraft(publicationId, workspaceId)?.Draft == draft,
+                "rechecking preserves the original number, payload and draft");
+            workspace.MarkNotFound(original.RequestId);
             var retry = workspace.BeginRetry(original.RequestId);
             Require(retry.State == SchoolPublicationEditState.Pending && SameFrozenRequest(retry.Operation, original),
                 "an explicit retry after confirmed absence saves Pending and reuses the original number and frozen payload");

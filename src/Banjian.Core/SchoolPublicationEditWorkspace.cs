@@ -80,13 +80,11 @@ public sealed class SchoolPublicationEditWorkspace
     private IEnumerable<StagedEdit> EnumerateUnsentDrafts()
     {
         var pending = _state.Results.Where(Unresolved).Select(result => TargetOf(result.Operation)).ToHashSet();
-        return _state.Drafts.Where(edit => !pending.Contains(TargetOf(edit)) && HasDraftChanges(edit));
+        return _state.Drafts.Where(edit => !pending.Contains(TargetOf(edit)) && HasDraftChanges(edit.Version, edit.Draft));
     }
 
-    private static bool HasDraftChanges(StagedEdit edit)
+    public static bool HasDraftChanges(SchoolPublicationVersion baseline, SchoolEntryDraft draft)
     {
-        var draft = edit.Draft;
-        var baseline = edit.Version;
         return draft.Body != baseline.Content ||
             draft.Optional.Trim() != (baseline.Optional?.Trim() ?? "") ||
             draft.Bring.Trim() != (baseline.Bring?.Trim() ?? "") ||
@@ -157,6 +155,14 @@ public sealed class SchoolPublicationEditWorkspace
     public SchoolPublicationEditResult MarkNotFound(Guid requestId) =>
         Update(RequireUnresolved(requestId) with { State = SchoolPublicationEditState.NotFound });
 
+    public void BeginReceiptCheck(Guid requestId)
+    {
+        var current = RequireUnresolved(requestId);
+        // A missing receipt only authorizes retry until the next check or restart.
+        if (current.State == SchoolPublicationEditState.NotFound)
+            _state = WithResult(current with { State = SchoolPublicationEditState.Pending });
+    }
+
     public SchoolPublicationEditResult BeginRetry(Guid requestId)
     {
         var current = RequireUnresolved(requestId);
@@ -192,15 +198,17 @@ public sealed class SchoolPublicationEditWorkspace
 
     private SchoolPublicationEditResult Update(SchoolPublicationEditResult updated)
     {
-        Save(_state with
-        {
-            Results = _state.Results.Select(result => result.Operation.RequestId == updated.Operation.RequestId ? updated : result).ToArray(),
-            Drafts = updated.State == SchoolPublicationEditState.Saved
-                ? _state.Drafts.Where(edit => TargetOf(edit) != TargetOf(updated.Operation)).ToArray()
-                : _state.Drafts
-        });
+        Save(WithResult(updated));
         return updated;
     }
+
+    private StateFile WithResult(SchoolPublicationEditResult updated) => _state with
+    {
+        Results = _state.Results.Select(result => result.Operation.RequestId == updated.Operation.RequestId ? updated : result).ToArray(),
+        Drafts = updated.State == SchoolPublicationEditState.Saved
+            ? _state.Drafts.Where(edit => TargetOf(edit) != TargetOf(updated.Operation)).ToArray()
+            : _state.Drafts
+    };
 
     private void Save(StateFile next)
     {

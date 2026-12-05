@@ -113,8 +113,8 @@ internal sealed partial class BoardViewModel
         { State: SchoolPublicationEditState.Rejected } rejected &&
         (_schoolEditBaseline is null || _schoolEditBaseline.Revision <= rejected.Operation.Original.Revision);
     private bool CanSaveSchoolCardDraft => CanEditSchoolCardDraft && _schoolEditAccess == SchoolEditAccess.Available && !SchoolEditConflictNeedsReview &&
-        _schoolCardEdit is { } edit && _schoolEditBaseline is { } baseline && SchoolCardDraft is { IsValid: true } draft &&
-        draft != DraftFromSchoolVersion(baseline, edit.Choice);
+        _schoolEditBaseline is { } baseline && SchoolCardDraft is { IsValid: true } draft &&
+        SchoolPublicationEditWorkspace.HasDraftChanges(baseline, draft);
 
     private void InitializeSchoolCardEdit()
     {
@@ -434,7 +434,7 @@ internal sealed partial class BoardViewModel
         _schoolEditBaseline = review.Latest;
         _schoolEditReview = null;
         _schoolEditConflictReviewed = true;
-        _schoolEditMessage = merged == DraftFromSchoolVersion(review.Latest, edit.Choice)
+        _schoolEditMessage = !SchoolPublicationEditWorkspace.HasDraftChanges(review.Latest, merged)
             ? "已采用学校最新版，当前没有待保存的修改。"
             : "已合入草稿。点「保存修改」即可提交。";
         UpdateLiveEntry();
@@ -504,6 +504,7 @@ internal sealed partial class BoardViewModel
         await RunSchoolEditNetworkAsync(edit, "正在查原修改回执…", "暂时无法查询原修改，请稍后重试。",
             async (session, request) =>
             {
+                edit.Workspace.BeginReceiptCheck(pending.Operation.RequestId);
                 var context = await ReadFreshSchoolEditContextAsync(edit, session, request.Token);
                 if (!SchoolEditRequestIsCurrent(edit, request)) return;
                 var receipt = await _noticeClient.FindPublicationEditAsync(edit.Original.Origin, session, context, pending.Operation, request.Token);
@@ -572,7 +573,7 @@ internal sealed partial class BoardViewModel
                 _schoolEditMessage = SchoolEditDraftUnavailable ? "暂时无法刷新。草稿仍可查看和复制。"
                     : SchoolEditConflictNeedsReview ? CurrentSchoolEditResult?.Error ?? ""
                     : ShowSchoolEditRecovery || _schoolEditAccess == SchoolEditAccess.Unchecked ? unavailable
-                    : error is InvalidOperationException && error.Message.StartsWith("请先将“今日无作业”", StringComparison.Ordinal)
+                    : error is InvalidDataException && error.Message.StartsWith("请先将“今日无作业”", StringComparison.Ordinal)
                         ? error.Message : "未完成本次修改，草稿已保留。";
         }
         finally

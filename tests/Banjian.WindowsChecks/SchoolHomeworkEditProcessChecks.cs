@@ -229,6 +229,19 @@ internal static partial class DesktopChecks
                 "The current KV committed once, and the original request and draft are pending on disk", checks);
             await Snapshot(board, output, "rollback-01-pending-current.png");
 
+            await Control("edit-receipt-missing-once");
+            await Invoke(Named<Button>(board, "SchoolEditLookup"));
+            await WaitForNotice(() => !model.SchoolEditLoading && model.CanRetrySchoolEdit);
+            Require(model.SchoolEditRequestNumber == requestId && PendingDraftOnDisk(),
+                "A missing receipt temporarily permits resending the original request", checks);
+            await Control("offline");
+            await Invoke(Named<Button>(board, "SchoolEditLookup"));
+            await WaitForNotice(() => !model.SchoolEditLoading &&
+                model.SchoolEditStatus.Contains("暂时无法查询原修改", StringComparison.Ordinal));
+            Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(committed, await Control("stats")),
+                "A newer failed lookup withdraws permission to resend while retaining the exact pending request and draft", checks);
+            await Control("online");
+
             var switched = await Control("use-legacy-kv");
             Require(switched.Backend == "legacy" && SameEditKvActivity(committed, switched),
                 "The same HTTPS origin now serves the legacy KV without changing the committed edit", checks);
