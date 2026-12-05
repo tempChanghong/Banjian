@@ -2,16 +2,17 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.VisualTree;
 using Banjian.Core;
 
 namespace Banjian.Views;
 
 internal sealed partial class AdaptiveHomeworkBoard
 {
+    private const int MaximumPagedCards = 8;
     private bool _trackReplay;
     private bool _leafReplay;
     private BoardReadingScope? _readingScope;
+    private string? _readingCardId;
     private ReplayKey? _lastReplayKey;
     private List<Layout>? _lastReplayPages;
     private Dictionary<MeasureKey, Measured>? _leafMeasures;
@@ -50,6 +51,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (_readingScope != scope)
         {
             _readingScope = scope;
+            _readingCardId = null;
             _page = 0;
             _lastReplayKey = null;
             _lastReplayPages = null;
@@ -83,14 +85,17 @@ internal sealed partial class AdaptiveHomeworkBoard
                 if (slot.Button.CommandParameter is BoardCard card)
                     destinationById.TryAdd(card.SubjectId, i);
 
-        string? selectedId = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button focused &&
-            focused.GetVisualAncestors().Contains(_surface) && focused.CommandParameter is BoardCard selected ? selected.SubjectId : null;
+        int oldPage = Math.Clamp(_page, 0, oldPages.Count - 1);
+        string? selectedId = _readingCardId;
+        if (selectedId is not null && !oldPages[oldPage].Cards.Any(slot =>
+                slot.Button.CommandParameter is BoardCard selected && selected.SubjectId == selectedId))
+            selectedId = null;
         if (selectedId is not null && destinationById.TryGetValue(selectedId, out int selectedPage))
             return (selectedPage, selectedId);
 
         var before = oldPages.SelectMany(page => page.Cards).Select(slot => ((BoardCard)slot.Button.CommandParameter!).SubjectId).ToArray();
         int anchor = selectedId is null ? -1 : Array.IndexOf(before, selectedId);
-        if (anchor < 0) anchor = oldPages.Take(Math.Clamp(_page, 0, oldPages.Count - 1)).Sum(page => page.Cards.Count);
+        if (anchor < 0) anchor = oldPages.Take(oldPage).Sum(page => page.Cards.Count);
         // Locate the same record or its nearest surviving neighbor in the original order.
         for (int distance = 0; distance < before.Length; distance++)
         {
@@ -118,7 +123,9 @@ internal sealed partial class AdaptiveHomeworkBoard
             {
                 var one = FindOnePage(cards, width, height, reserve);
                 if (one is not null) return [notice is null ? one : TryFitInlineNotice(cards, one, notice, width, height, reserve) ?? one];
+                var overflow = PlanOnePageOverflow(cards, width, height, reserve);
                 _onePageOutcome = "overflow-pages";
+                if (overflow is not null) return overflow;
             }
             var densities = _model!.BoardDistanceActive ? DistanceDensities : LeafDensities;
             var pages = PlanHomeworkPages(cards, width, height, reserve, densities);
@@ -130,6 +137,27 @@ internal sealed partial class AdaptiveHomeworkBoard
             return pages;
         }
         finally { _leafMeasures = null; }
+    }
+
+    private List<Layout>? PlanOnePageOverflow(IReadOnlyList<BoardCard> cards, double width, double height, double reserve)
+    {
+        double pageHeight = height - PageBarHeight;
+        var pages = new List<Layout>();
+        for (int start = 0; start < cards.Count;)
+        {
+            Layout? page = null;
+            int count = Math.Min(cards.Count - start, MaximumPagedCards);
+            for (; count > 0; count--)
+            {
+                page = FindOnePage(cards.Skip(start).Take(count).ToArray(), width, pageHeight, reserve);
+                if (page is not null) break;
+            }
+            if (page is null) return null;
+
+            pages.Add(page);
+            start += count;
+        }
+        return pages;
     }
 
     private List<Layout> PlanHomeworkPages(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
@@ -149,7 +177,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (mixed is not null) return [mixed];
         }
 
-        if (!_model!.OnePageLayoutReplay.HasValue && requiredPreviews.Count == 0 && cards.Count is > 1 and <= 8 &&
+        if (!_model!.OnePageLayoutReplay.HasValue && requiredPreviews.Count == 0 && cards.Count is > 1 and <= MaximumPagedCards &&
             FindSingleOutlier(cards, width, densities[0]) is { } outlier)
         {
             var mostlyFull = FindLeafLayout(cards, width, height, reserve, densities, [outlier]);
@@ -160,7 +188,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         for (int start = 0; start < cards.Count;)
         {
             Layout? next = null;
-            int count = Math.Min(cards.Count - start, 8);
+            int count = Math.Min(cards.Count - start, MaximumPagedCards);
             for (; count > 0; count--)
             {
                 next = FindLeafLayout(cards.Skip(start).Take(count).ToArray(), width, pageHeight, reserve, densities, requiredPreviews);
@@ -191,17 +219,13 @@ internal sealed partial class AdaptiveHomeworkBoard
             .Select(slot => (BoardCard)slot.Button.CommandParameter!).ToHashSet();
         // Spend at most one regular size step on an important notice. Keep the preset's readable floor and homework contents.
         double bodyFloor = Math.Min(densities[1].Body, SmallestHomeworkBody(baseline));
-        foreach (var bounds in DistanceNoticeRegions(width, height))
+        foreach (var bounds in ActionNoticeRegions(width, height))
         {
-            var placement = MakeDistanceNoticePlacement(notice, bounds);
+            var placement = MakeActionNoticePlacement(notice, bounds);
             if (placement is null) continue;
             var candidate = FindLeafLayout(cards, width, height - bounds.Height, reserve, densities, previews);
             if (candidate is null || SmallestHomeworkBody(candidate) < bodyFloor || !RetainsHomework(baseline, candidate)) continue;
-            return candidate with
-            {
-                Notice = placement,
-                Cards = candidate.Cards.Select(item => item with { Bounds = item.Bounds.Translate(new Vector(0, bounds.Height)) }).ToArray()
-            };
+            return WithInlineNotice(candidate, placement);
         }
         return null;
     }
@@ -209,7 +233,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private Layout? FindLeafLayout(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
         Density[] densities, HashSet<BoardCard> previews)
     {
-        if (height < 64 || width < 120 || cards.Count > 8 ||
+        if (height < 64 || width < 120 || cards.Count > MaximumPagedCards ||
             cards.Any(card => IsOverMeasureBudget(card) && !previews.Contains(card))) return null;
         string? previousTemplate = _lastReplayPages?.ElementAtOrDefault(_page)?.Template;
         int longest = LongestIndex(cards);

@@ -53,7 +53,10 @@ internal sealed partial class BoardViewModel
     public string NoticeLoginCode { get; set; } = "";
     public string NoticePin { get; set; } = "";
     public IReadOnlyList<SchoolNotice> Notices { get; private set; } = [DemoNotice];
-    public IEnumerable<SchoolNotice> NoticeHighlights => Notices.Take(3);
+    private const int NoticeHighlightLimit = 3;
+    public IEnumerable<SchoolNotice> NoticeHighlights => Notices.Take(NoticeHighlightLimit);
+    public int NoticeRemainingCount => Math.Max(0, Notices.Count - NoticeHighlightLimit);
+    public string NoticeArchiveLabel => NoticeRemainingCount > 0 ? $"全部通知 · 另有 {NoticeRemainingCount} 条" : "全部通知";
     public SchoolNotice? SelectedNotice { get; private set; }
     public bool HasSelectedNotice => SelectedNotice is not null;
     public bool HasNotice => Notices.Count > 0;
@@ -71,7 +74,8 @@ internal sealed partial class BoardViewModel
         if (!ShowLocalBoard) throw new InvalidOperationException("A layout replay requires the offline sample board.");
         NoticeListChanging?.Invoke();
         Notices = notices;
-        foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights), nameof(HasNotice) })
+        foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights),
+            nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice) })
             Changed(property);
     }
     public bool HasNoticeStatus => _noticeStatus.Length > 0;
@@ -340,7 +344,8 @@ internal sealed partial class BoardViewModel
         SelectNotice(NoticeCenterOpen ? FindNearbyNotice(visible, previous, selection) :
             visible.FirstOrDefault(notice => notice.Id == selection));
         foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading),
-            nameof(NoticeTitle), nameof(HasNotice), nameof(ShowNoticeEmpty), nameof(ShowNoticeBandStatus) }) Changed(property);
+            nameof(NoticeTitle), nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice),
+            nameof(ShowNoticeEmpty), nameof(ShowNoticeBandStatus) }) Changed(property);
     }
 
     internal static SchoolNotice? FindNearbyNotice(IReadOnlyList<SchoolNotice> current,

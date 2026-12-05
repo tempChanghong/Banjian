@@ -45,9 +45,9 @@ internal sealed partial class AdaptiveHomeworkBoard
             return selected;
         var notices = model.Notices.Where(notice => (notice.IsUrgent || notice.IsImportant) &&
             !string.IsNullOrWhiteSpace(notice.Content) && notice.Content.Trim() != notice.DisplayTitle.Trim());
-        return PreferOnePage
-            ? notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId) ?? notices.FirstOrDefault()
-            : notices.OrderByDescending(notice => notice.IsUrgent).FirstOrDefault();
+        var lead = notices.FirstOrDefault();
+        if (!PreferOnePage || lead is null) return lead;
+        return notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId && notice.Priority == lead.Priority) ?? lead;
     }
 
     internal bool TryPlaceNoticeOnBoard(SchoolNotice notice)
@@ -86,7 +86,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         }
         if (notice is not null && _lastReplayPages is [{ Notice: { } inline }, ..] && !Equals(inline.Button.CommandParameter, notice))
         {
-            var content = inline.IsDistance ? FitDistanceNoticeContent(notice, inline.Bounds)
+            var content = inline.ActionOnly ? FitActionNoticeContent(notice, inline.Bounds)
                 : FitNoticeContent(notice, inline.Bounds, inline.IsSide, inline.Button.Padding, out _, out _) ?? NoticeReaderLink(notice);
             if (content is null)
             {
@@ -150,20 +150,38 @@ internal sealed partial class AdaptiveHomeworkBoard
             var score = (Body: body, Complete: complete, Length: visibleLength);
             if (best is { } previous && score.CompareTo(previous.Score) <= 0) continue;
 
-            var page = candidate with
-            {
-                Notice = placement,
-                Cards = side ? candidate.Cards : candidate.Cards.Select(item => item with
-                {
-                    Bounds = item.Bounds.Translate(new Vector(0, bounds.Height))
-                }).ToArray()
-            };
+            var page = WithInlineNotice(candidate, placement);
             if (complete && body == baselineType) return page;
             best = (page, _onePageOutcome, score);
         }
-        _onePageOutcome = best is { } fitted ? fitted.Outcome : baselineOutcome;
-        return best?.Page;
+        if (best is { } fitted)
+        {
+            _onePageOutcome = fitted.Outcome;
+            return fitted.Page;
+        }
+
+        // On a dense board the actionable sentence can fit in less space than a full notice preview.
+        foreach (var bounds in ActionNoticeRegions(width, height))
+        {
+            var placement = MakeActionNoticePlacement(notice, bounds);
+            if (placement is null) continue;
+            var candidate = FindOnePage(cards, width, height - bounds.Height, reserve, sharesWithNotice: true);
+            if (candidate is not null && RetainsHomework(baseline, candidate)) return WithInlineNotice(candidate, placement);
+            break;
+        }
+
+        _onePageOutcome = baselineOutcome;
+        return null;
     }
+
+    private static Layout WithInlineNotice(Layout homework, InlineNoticePlacement notice) => homework with
+    {
+        Notice = notice,
+        Cards = notice.IsSide ? homework.Cards : homework.Cards.Select(item => item with
+        {
+            Bounds = item.Bounds.Translate(new Vector(0, notice.Bounds.Height))
+        }).ToArray()
+    };
 
     private static double SmallestHomeworkBody(Layout layout) => layout.Cards
         .SelectMany(slot => HomeworkLabels(slot.Button))
@@ -189,7 +207,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private InlineNoticePlacement BuildNoticePlacement(SchoolNotice notice, Rect bounds, StackPanel content,
-        Thickness padding, bool side = false, bool distance = false)
+        Thickness padding, bool side = false, bool actionOnly = false)
     {
         var button = new Button
         {
@@ -205,7 +223,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             Child = button, ClipToBounds = true
         };
         AutomationProperties.SetAutomationId(region, "InlineSchoolNotice");
-        var placement = new InlineNoticePlacement(region, button, bounds, side, distance);
+        var placement = new InlineNoticePlacement(region, button, bounds, side, actionOnly);
         BindInlineNotice(placement, notice);
         return placement;
     }
@@ -238,7 +256,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (expanded >= topHeight + 22) yield return (new(0, 0, width, expanded), false);
     }
 
-    private static IEnumerable<Rect> DistanceNoticeRegions(double width, double height)
+    private static IEnumerable<Rect> ActionNoticeRegions(double width, double height)
     {
         if (width < 480 || height < 280) yield break;
         double limit = Math.Min(124, Math.Floor(height * .28));
@@ -247,13 +265,13 @@ internal sealed partial class AdaptiveHomeworkBoard
             yield return new(0, 0, width, size);
     }
 
-    private InlineNoticePlacement? MakeDistanceNoticePlacement(SchoolNotice notice, Rect bounds)
+    private InlineNoticePlacement? MakeActionNoticePlacement(SchoolNotice notice, Rect bounds)
     {
-        var content = FitDistanceNoticeContent(notice, bounds);
-        return content is null ? null : BuildNoticePlacement(notice, bounds, content, NoticeDistancePadding, distance: true);
+        var content = FitActionNoticeContent(notice, bounds);
+        return content is null ? null : BuildNoticePlacement(notice, bounds, content, NoticeDistancePadding, actionOnly: true);
     }
 
-    private static StackPanel? FitDistanceNoticeContent(SchoolNotice notice, Rect bounds)
+    private static StackPanel? FitActionNoticeContent(SchoolNotice notice, Rect bounds)
     {
         double width = bounds.Width - NoticeDistancePadding.Left - NoticeDistancePadding.Right - 2;
         double height = bounds.Height - NoticeDistancePadding.Top - NoticeDistancePadding.Bottom;
@@ -420,5 +438,5 @@ internal sealed partial class AdaptiveHomeworkBoard
             yield return childLabel;
     }
 
-    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool IsDistance = false);
+    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool ActionOnly = false);
 }

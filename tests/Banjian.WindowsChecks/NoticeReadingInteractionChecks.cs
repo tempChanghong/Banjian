@@ -435,7 +435,7 @@ internal static partial class DesktopChecks
             var paginated = board.CaptureLayoutReplay();
             var firstPage = CardButtons(window).Select(button => ((BoardCard)button.CommandParameter!).SubjectId).ToArray();
             Require(paginated.OnePageOutcome == "overflow-pages" && paginated.Pages.Length > 1 &&
-                    VisibleText(window).Any(text => text.Text == "一页放不下") &&
+                    VisibleText(window).Any(text => text.Text == "一页放不下 · 手动续页") &&
                     paginated.Pages.SelectMany(page => page.Slots).Select(slot => slot.Subject)
                         .SequenceEqual(model.AllCards.Select(card => card.SubjectId)),
                 "Excess school assignments announce manual paging with no skipped or duplicate records", checks);

@@ -25,6 +25,8 @@ internal static partial class DesktopChecks
             return RunLeafReplay(modeOutput, compareModes: true);
         if (OperatingSystem.IsWindows() && args is [var displaySettingsOutput, "--display-settings"])
             return CheckDisplaySettings(displaySettingsOutput);
+        if (OperatingSystem.IsWindows() && args is [var crowdedReadingOutput, "--crowded-reading"])
+            return CheckCrowdedReading(crowdedReadingOutput);
         if (OperatingSystem.IsWindows() && args is [var readingOutput, "--board-reading-ux"])
             return RunBoardReadingUx(readingOutput);
         if (OperatingSystem.IsWindows() && args is [var anchorOutput, "--board-reading-anchor"])
@@ -72,7 +74,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

@@ -204,22 +204,30 @@ internal static partial class DesktopChecks
                         $"{size}: reselecting the current mode preserves a still canvas", checks);
 
                     window.AnimationPreference = () => false;
+                    string? reducedAnchor = null;
                     var reduced = await Record("reduced-motion", async () =>
                     {
                         await TriggerBoardButton(next);
                         await WaitForFrame(() => previous.IsEnabled);
                         Require(Settled() && VisibleCard().SubjectId != model.AllCards[0].SubjectId,
                             $"{size}: reduced motion still turns the homework page", checks);
+                        reducedAnchor = VisibleCard().SubjectId;
                         await TriggerBoardButton(distance);
-                        await WaitForFrame(() => model.BoardDistanceActive && !previous.IsEnabled);
+                        await WaitForFrame(() => model.BoardDistanceActive && ContainsReducedAnchor());
                     });
-                    Require(reduced.All(IsStatic) && model.BoardDistanceActive && VisibleCard().SubjectId == model.AllCards[0].SubjectId,
-                        $"{size}: reduced motion switches layouts directly", checks);
+                    Require(reduced.All(IsStatic) && model.BoardDistanceActive && ContainsReducedAnchor(),
+                        $"{size}: reduced motion switches layouts directly and preserves the reading card", checks);
 
                     await TriggerBoardButton(onePage);
                     await WaitForLayout();
+                    Require(!model.BoardDistanceActive && ContainsReducedAnchor(),
+                        $"{size}: switching back under reduced motion preserves the same reading card", checks);
+                    while (previous.IsEnabled) await TriggerBoardButton(previous);
+                    await WaitForLayout();
                     Require(!model.BoardDistanceActive && !previous.IsEnabled && PageNumber() == 1 && next.IsEnabled,
                         $"{size}: returning to one-page mode arranges the pagination before measuring it", checks);
+                    bool ContainsReducedAnchor() => CardButtons(window).Any(button =>
+                        button.CommandParameter is BoardCard card && card.SubjectId == reducedAnchor);
                     int lastPage = PageCount();
                     for (int page = 1; page < lastPage - 1; page++)
                         await TriggerBoardButton(next);

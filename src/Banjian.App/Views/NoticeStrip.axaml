@@ -74,7 +74,8 @@
             <Border Classes="notice-entry" Classes.urgent="{Binding IsUrgent}" Classes.important="{Binding IsImportant}">
               <Button Classes="notice-band-action" HorizontalAlignment="Stretch"
                       Command="{Binding $parent[ItemsControl].DataContext.OpenNoticeFromBoardCommand}"
-                      CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayTitle}">
+                      CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayTitle}"
+                      ToolTip.Tip="{Binding DisplayTitle}">
                 <StackPanel Spacing="1">
                   <TextBlock Classes="notice-priority" Text="{Binding PriorityLabel}" FontSize="11"
                              FontWeight="SemiBold" Foreground="#D2BC8F" />
@@ -92,8 +93,8 @@
                  FontSize="14" VerticalAlignment="Center" TextWrapping="NoWrap"
                  TextTrimming="CharacterEllipsis" />
       <Border Grid.Column="2" BorderBrush="#14FFFFFF" BorderThickness="1,0,0,0">
-        <Button Classes="notice-band-action" Content="全部通知" Command="{Binding OpenNoticesCommand}"
-                FontSize="13" AutomationProperties.AutomationId="OpenNotices" AutomationProperties.Name="查看全部通知" />
+        <Button Classes="notice-band-action" Content="{Binding NoticeArchiveLabel}" Command="{Binding OpenNoticesCommand}"
+                FontSize="13" AutomationProperties.AutomationId="OpenNotices" AutomationProperties.Name="{Binding NoticeArchiveLabel}" />
       </Border>
     </Grid>
   </Border>

@@ -88,8 +88,8 @@ internal sealed partial class AdaptiveHomeworkBoard
             }
         }
 
-        bool compactSix = !distance && cards.Count == 6 && width is >= 750 and < 940 && !cards.Any(IsOverMeasureBudget);
-        if (compactSix)
+        bool compactSix = !distance && cards.Count == 6 && width is >= 750 and < 940;
+        if (compactSix && !cards.Any(IsOverMeasureBudget))
         {
             foreach (var density in densities)
             {
@@ -125,6 +125,9 @@ internal sealed partial class AdaptiveHomeworkBoard
                 {
                     // Keep the richer preview and the earlier density/template when the full-text count ties.
                     if (option is null || best is not null && option.Cut >= best.Cut) continue;
+                    // Keep readable excerpts when a title-only layout would shorten most of the board.
+                    if (detail == OnePageDetail.SubjectAndDeadline && best is not null &&
+                        bestDetail != detail && option.Cut > cards.Count / 2) continue;
                     var prepared = compact ? FillOnePagePreviews(cards, option, reserve) : null;
                     if (prepared is not null && !KeepsSixSubjectMetadata(prepared)) continue;
                     best = option;

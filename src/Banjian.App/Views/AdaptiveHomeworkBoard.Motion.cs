@@ -42,6 +42,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         bool rapid = IsBoardAnimating || (_lastPageTurn is { } previous &&
             Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds < PageMotionMilliseconds);
         _lastPageTurn = now;
+        _readingCardId = null;
         _page += delta;
         var navigation = delta > 0 ? BoardNavigation.Next : BoardNavigation.Previous;
         Refresh(rapid ? BoardNavigation.None : navigation);

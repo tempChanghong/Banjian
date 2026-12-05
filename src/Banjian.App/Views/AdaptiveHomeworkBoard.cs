@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -36,7 +37,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private readonly Canvas _surface = new() { ClipToBounds = true };
     private readonly TextBlock _overflowHint = new()
     {
-        Text = "一页放不下", VerticalAlignment = VerticalAlignment.Center, Foreground = Muted,
+        VerticalAlignment = VerticalAlignment.Center, Foreground = Muted,
         FontFamily = Sans, FontSize = 13, IsVisible = false
     };
     private readonly TextBlock _pageStatus = new()
@@ -93,6 +94,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         Children.Add(_pager);
         _previous.Click += (_, _) => MovePage(-1);
         _next.Click += (_, _) => MovePage(1);
+        _surface.AddHandler(GotFocusEvent, RememberReadingCard, RoutingStrategies.Bubble, handledEventsToo: true);
+        _surface.AddHandler(Button.ClickEvent, RememberReadingCard, RoutingStrategies.Bubble, handledEventsToo: true);
         SizeChanged += (_, _) => QueueRefresh();
         PropertyChanged += (_, args) =>
         {
@@ -130,6 +133,11 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             _model.BoardReadingModeChangedByUser += QueueModeMotion;
         }
         QueueRefresh();
+    }
+
+    private void RememberReadingCard(object? sender, RoutedEventArgs args)
+    {
+        if (args.Source is Button { CommandParameter: BoardCard card }) _readingCardId = card.SubjectId;
     }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
@@ -191,6 +199,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         bool sameScope = _readingScope == _model.ReadingScope;
         var pages = ReplayOrStandardPages(cards, width, height, out string? anchorId);
         _page = Math.Clamp(_page, 0, Math.Max(0, pages.Count - 1));
+        if (anchorId is not null) _readingCardId = anchorId;
         bool animate = sameScope && (navigation switch
         {
             BoardNavigation.Previous or BoardNavigation.Next => _renderedPage != _page,
@@ -209,7 +218,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         _previous.IsEnabled = _page > 0;
         _next.IsEnabled = _page + 1 < pages.Count;
         _pageStatus.Text = $"作业 {_page + 1} / {pages.Count}";
-        _overflowHint.IsVisible = _onePageOutcome == "overflow-pages";
+        bool onePageOverflow = _onePageOutcome == "overflow-pages";
+        _overflowHint.Text = onePageOverflow ? "一页放不下 · 手动续页" : "手动续页";
+        _overflowHint.IsVisible = pages.Count > 1 && (onePageOverflow || _model.BoardDistanceActive);
         if (cards.Count == 0 && (layout.Notice is null || !_model.HasBoardForSelectedDate))
         {
             double statusTop = layout.Notice?.Bounds.Bottom ?? 0;
@@ -597,7 +608,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private static Button PageButton(bool previous, string id)
     {
-        string name = previous ? "上一页" : "下一页";
+        string name = previous ? "上一页作业" : "下一页作业";
         var chevron = new ClassroomIcon
         {
             Data = previous ? ClassroomIcon.Previous : ClassroomIcon.Next
