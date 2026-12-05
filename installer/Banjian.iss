@@ -177,15 +177,21 @@ end;
 
 function CheckInstalledFiles(const Target: string): string;
 var
-  Exe, AssemblyPath: string;
+  Files: TArrayOfString;
+  Path: string;
+  I: Integer;
 begin
-  Exe := AddBackslash(Target) + '{#MainExe}';
-  AssemblyPath := AddBackslash(Target) + 'Banjian.App.dll';
+  Files := ['{#MainExe}', 'Banjian.App.dll', 'Banjian.Core.dll', 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll'];
   Result := '';
-  if IsRedirected(Exe) or IsRedirected(AssemblyPath) then
-    Result := CustomMessage('UnsafeTarget')
-  else if not FileAvailable(Exe) or not FileAvailable(AssemblyPath) then
-    Result := CustomMessage('Busy');
+  for I := 0 to GetArrayLength(Files) - 1 do begin
+    Path := AddBackslash(Target) + Files[I];
+    if IsRedirected(Path) then
+      Result := CustomMessage('UnsafeTarget')
+    else if not FileAvailable(Path) then
+      Result := CustomMessage('Busy');
+    if Result <> '' then
+      Exit;
+  end;
 end;
 
 function ExplicitDowngrade: Boolean;

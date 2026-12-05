@@ -127,6 +127,17 @@ function Wait-Uninstalled {
     Confirm $false 'Uninstall left the fixed installation directory or registration.'
 }
 
+function Check-LockedFile([string] $Name, [string] $Stage, [string] $Setup, [string[]] $Flags,
+    [int] $ExitCode, [string] $SetupHash, $Installed) {
+    $path = Join-Path $install $Name
+    $before = Sha256 $path
+    $lock = [IO.File]::Open($path, 'Open', 'Read', 'Read')
+    try { Run-Installer $Stage $Setup $Flags $ExitCode $SetupHash }
+    finally { $lock.Dispose() }
+    $null = Owned-Uninstaller $Installed
+    Confirm ((Sha256 $path) -eq $before) 'A refused operation must preserve the occupied file.'
+}
+
 try {
     $computer = Get-CimInstance Win32_ComputerSystem
     $windows = Get-CimInstance Win32_OperatingSystem
@@ -156,16 +167,20 @@ try {
     Run-Installer 'fresh-install' $older.Path $setupFlags 0 $older.Sha256
     $null = Owned-Uninstaller $older
     $upgradeFlags = $setupFlags + ('/DIR="{0}"' -f $install)
-    $lock = [IO.File]::Open((Join-Path $install 'Banjian.App.dll'), 'Open', 'Read', 'Read')
-    try { Run-Installer 'busy-upgrade' $newer.Path $upgradeFlags 7 $newer.Sha256 }
-    finally { $lock.Dispose() }
-    $null = Owned-Uninstaller $older
+    Check-LockedFile 'Banjian.App.dll' 'busy-upgrade' $newer.Path $upgradeFlags 7 $newer.Sha256 $older
+    Check-LockedFile 'Banjian.Core.dll' 'busy-core-upgrade' $newer.Path $upgradeFlags 7 $newer.Sha256 $older
+    Check-LockedFile 'coreclr.dll' 'busy-runtime-upgrade' $newer.Path $upgradeFlags 7 $newer.Sha256 $older
 
     Run-Installer 'upgrade' $newer.Path $upgradeFlags 0 $newer.Sha256
     $null = Owned-Uninstaller $newer
     Run-Installer 'downgrade-blocked' $older.Path $upgradeFlags 7 $older.Sha256
     $uninstaller = Owned-Uninstaller $newer
-    Run-Installer 'uninstall' $uninstaller $uninstallFlags 0 (Sha256 $uninstaller)
+
+    $uninstallHash = Sha256 $uninstaller
+    Check-LockedFile 'Banjian.Core.dll' 'busy-core-uninstall' $uninstaller $uninstallFlags 1 $uninstallHash $newer
+    Check-LockedFile 'coreclr.dll' 'busy-runtime-uninstall' $uninstaller $uninstallFlags 1 $uninstallHash $newer
+
+    Run-Installer 'uninstall' $uninstaller $uninstallFlags 0 $uninstallHash
     Wait-Uninstalled
     $report.cleanup = 'removed-by-verified-uninstaller'
     $report.stage = 'complete'

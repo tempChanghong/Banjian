@@ -25,7 +25,7 @@
 
 使用软件中心现有的中文静默参数组 `/VERYSILENT /SP- /LANG=chinesesimplified /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS`。首装使用默认位置，升级可传与登记位置一致的 `/DIR`。安装涉及整台电脑，需管理员权限。静默参数会隐藏安装向导，Windows 仍可能要求提权。
 
-产品登记为 HKLM 64 位视图下的 `Software\Microsoft\Windows\CurrentVersion\Uninstall\NovarkPower.Banjian.Machine_is1`。安装后通过登记路径、`Banjian.App.exe` 的四段文件版本和发行清单中的哈希核对结果。班笺仍在运行时，安装器拒绝覆盖。调用方可加 `/LOG` 保留拒绝原因。
+产品登记为 HKLM 64 位视图下的 `Software\Microsoft\Windows\CurrentVersion\Uninstall\NovarkPower.Banjian.Machine_is1`。安装后通过登记路径、`Banjian.App.exe` 的四段文件版本和发行清单中的哈希核对结果。主程序、应用程序集、核心程序集或关键 .NET 运行时文件被占用时，安装器会在写入或卸载前拒绝操作。调用方可加 `/LOG` 保留拒绝原因。
 
 在安装位置空闲的隔离 Win10 22H2 虚拟机中，以管理员身份运行下列验收。两份候选包各自保留同目录的 `banjian-release.json`。用新的证据目录保存结果。
 
@@ -34,4 +34,4 @@
     -EvidenceDirectory '<新证据目录>'
 ```
 
-软件中心的 Banjian 卡片当前预留给正式发布。接入渠道时使用 Banjian 自己的产品登记和签名安装清单。打包产出的 `banjian-release.json` 用于核对构件和验收。
+NPDownloader 的 Banjian 卡片支持安装、升级和核对本机。需要在构建下载器时指定 Banjian 的 HTTPS 签名安装清单。打包产出的 `banjian-release.json` 用于核对构件和生成签名安装清单。
