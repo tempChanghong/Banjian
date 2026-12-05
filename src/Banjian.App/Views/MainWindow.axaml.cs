@@ -45,6 +45,7 @@ internal sealed partial class MainWindow : Window
         BoardSurface.Content =
             presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
+        DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
         Opened += (_, _) =>
         {
@@ -171,6 +172,20 @@ internal sealed partial class MainWindow : Window
             nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
             nameof(BoardViewModel.HistoryOpen))
             UpdateBoardOverlayFocus();
+    }
+
+    private void ScrollAssignmentFromKeyboard(object? sender, KeyEventArgs args)
+    {
+        if (args.KeyModifiers != KeyModifiers.None) return;
+        switch (args.Key)
+        {
+            case Key.Up: DetailReader.LineUp(); break;
+            case Key.Down: DetailReader.LineDown(); break;
+            case Key.Home: DetailReader.ScrollToHome(); break;
+            case Key.End: DetailReader.ScrollToEnd(); break;
+            default: return;
+        }
+        args.Handled = true;
     }
 
     private void SyncDetailScroll()
