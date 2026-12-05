@@ -18,6 +18,7 @@ internal sealed partial class BoardViewModel
     private static readonly SchoolNotice DemoNotice = new("demo", 1, "明日第一节课前交齐周练",
         "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本地演示", "高二 4 班", default, null);
     private const string ExpiredBoardStatus = "上次同步已超过 5 分钟 · 正在重试";
+    private const string RateLimitedBoardStatus = "学校暂时限制刷新 · 将自动重试";
     private const string UnreadableSchoolCredentialStatus = "本机大屏凭据无法读取，请重新连接";
 
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -300,9 +301,10 @@ internal sealed partial class BoardViewModel
             _noticeRateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
             _noticeNextRead = DateTimeOffset.UtcNow + (failure?.RetryAfter is { } retry && retry > _noticeBackoff ? retry : _noticeBackoff);
             string status = _noticeSnapshotExpired ? ExpiredBoardStatus :
+                _noticeRateLimited ? RateLimitedBoardStatus :
                 _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
                 _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";
-            SetNoticeStatus(status, _noticeSnapshot is null ? "" : "离线缓存", readFailed: true);
+            SetNoticeStatus(status, _noticeSnapshot is null ? "" : _noticeRateLimited ? "等待重试" : "离线缓存", readFailed: true);
             if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally

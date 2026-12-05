@@ -204,7 +204,10 @@ internal sealed partial class BoardViewModel
         _entryProfile = profile;
         InitializeSchoolCardEdit();
         _saveNoticeTimer.Tick += (_, _) => SetLiveSaveNotice("");
-        RetryLiveDraftSaveCommand = Command(_ => FlushDrafts(), _ => HasLiveDraftStorageError);
+        RetryLiveDraftSaveCommand = Command(_ =>
+        {
+            if (FlushDrafts()) _ = RefreshLiveContextAsync(force: true);
+        }, _ => HasLiveDraftStorageError);
         SelectLiveSubjectCommand = Command(value =>
         {
             var subject = (LiveEntrySubject)value!;
@@ -260,7 +263,14 @@ internal sealed partial class BoardViewModel
         var screen = EntryScreen;
         if (_liveScreen == screen) return;
         ExpireSchoolCardEditScope();
-        if ((_liveWorkspace is not null || IsEditingBoardCard) && !FlushDrafts()) return;
+        if ((_liveWorkspace is not null || IsEditingBoardCard) && !FlushDrafts())
+        {
+            // Keep unsaved text in the old editor, but stop requests for its former binding.
+            StopLiveContextRequest();
+            _liveJob?.Cancel();
+            UpdateLiveEntry();
+            return;
+        }
         StopLiveRequests();
         _lastClosedLiveDraft = null;
         _liveDestinationToReview = null;
@@ -323,10 +333,9 @@ internal sealed partial class BoardViewModel
             if (_liveRead != request || saved != _noticeScreen || IsPublishingLive ||
                 _liveLookup is not null && _liveJobWorkspace is { } lookup &&
                 context.Scope(origin, lookup.Scope.Date) != lookup.Scope) return;
-            _liveReachable = true;
-            _liveNextContextRead = DateTimeOffset.UtcNow.AddMinutes(1);
+            _liveReachable = ApplyVerifiedLiveContext(saved, session, context);
+            _liveNextContextRead = DateTimeOffset.UtcNow.AddSeconds(_liveReachable ? 60 : 5);
             _liveContextRateLimited = false;
-            ApplyVerifiedLiveContext(saved, session, context);
         }
         catch (SchoolNoticeException error) when (_liveRead == request && saved == _noticeScreen && error.IsBindingRevoked)
         {
@@ -352,27 +361,31 @@ internal sealed partial class BoardViewModel
         }
     }
 
-    private void ApplyVerifiedLiveContext(SavedNoticeScreen saved, SchoolScreenSession session, SchoolEntryContext context)
+    private bool ApplyVerifiedLiveContext(SavedNoticeScreen saved, SchoolScreenSession session, SchoolEntryContext context)
     {
-        ApplyLiveContext(saved, context);
+        if (!ApplyLiveContext(saved, context)) return false;
         RunLocal(() => SchoolEntryContextCache.Save(_entryProfile, saved.Origin, session, context), clearFeedback: false);
+        return true;
     }
 
-    private void ApplyLiveContext(SavedNoticeScreen saved, SchoolEntryContext? context)
+    private bool ApplyLiveContext(SavedNoticeScreen saved, SchoolEntryContext? context)
     {
-        if (saved != EntryScreen) return;
+        if (saved != EntryScreen) return false;
         if (_schoolCardEdit is { } edit && context?.Scope(edit.Original.Origin, edit.Workspace.Scope.Date) != edit.Workspace.Scope)
             ExpireSchoolCardEditScope();
         if (_liveWorkspace is { } workspace && !FlushDrafts() &&
             context?.Scope(new Uri(saved.Origin), workspace.Scope.Date) != workspace.Scope)
-            return;
+            return false;
+        var className = ClassName;
         var previous = _liveContext;
         _liveContext = context;
+        if (ClassName != className) Changed(nameof(ClassName));
         UpdateLiveDate();
         if (_liveWorkspace is not null && (previous is null || context is null || !previous.Choices.SequenceEqual(context.Choices)))
             RebuildLiveChoices();
         if (context is null && EntryOpen && !IsSchoolCardEditing)
             ChangeSection(Section.Board);
+        return true;
     }
 
     private void UpdateLiveDate()

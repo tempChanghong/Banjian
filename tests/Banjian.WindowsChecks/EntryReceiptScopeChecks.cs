@@ -35,6 +35,7 @@ internal static partial class DesktopChecks
                 await CheckCapabilityDuringReceiptRead();
                 await CheckPublishPreflightLoss();
                 await CheckFeedScopeRevalidation();
+                await CheckScopeChangeWithLockedDraft();
                 await CheckPublishedBoardRefresh();
                 await CheckEntryContextRevocation();
                 await CheckDeniedPost();
@@ -64,10 +65,15 @@ internal static partial class DesktopChecks
                 "Ordinary 404 leaves the same pending number and offers a same-number retry for a valid destination", checks);
             feed.MathName = "数学课";
             feed.RoomName = "试验班（新名称）";
+            feed.ReportedClassName = feed.RoomName;
             await RefreshTargets(model, () => model.LiveChoices.Any(row =>
                 row.LiveChoice is { Subject: "数学课", Target: "试验班（新名称）" }));
             Require(model.LiveRecovery?.MayRetry == true && model.LiveRecovery.LiveOperation?.RequestId == original.RequestId,
                 "A fresh renamed target still offers the original-number retry", checks);
+            Require(model.ClassName == feed.ReportedClassName &&
+                    SchoolEntryContextCache.Load(profile, EntryReceiptFeed.Origin,
+                        new("token-original", "original", "school", "原试验屏"))?.ClassName == feed.ReportedClassName,
+                "A class rename updates the linked board header and keeps the verified name for restart", checks);
             feed.LosePostResponse = false;
             await Invoke(Named<Button>(board, "LiveRetryOperation"));
             Require(feed.Attempts.Length == 1, "The retry asks for explicit confirmation before sending", checks);
@@ -377,6 +383,64 @@ internal static partial class DesktopChecks
             Require(feed.SessionReads == verifiedSessionReads && !model.RefreshNoticesCommand.CanExecute(null) &&
                     model.LiveSubjects.Count == 0,
                 "A feed rate limit keeps the previous verified context and its own backoff", checks);
+            Require(model.BoardSyncTitle == "学校暂时限制刷新" && !model.ShowBoardSyncRetry,
+                "A rate-limited board reports throttling and does not offer a retry before the deadline", checks);
+            int feedReads = feed.FeedReads;
+            string boardDate = model.BoardDockDate;
+            model.PreviousBoardDateCommand.Execute(null);
+            await WaitForLayout();
+            Require(model.BoardDockDate != boardDate && model.BoardSyncTitle == "学校暂时限制刷新" &&
+                    model.NoticeStatus.Contains("将自动重试", StringComparison.Ordinal) &&
+                    !model.RefreshNoticesCommand.CanExecute(null) && feed.FeedReads == feedReads,
+                "Changing dates during a rate limit preserves the waiting state and sends no feed request", checks);
+            model.TodayBoardDateCommand.Execute(null);
+            await WaitForLayout();
+            Require(model.BoardDockDate == boardDate && model.BoardSyncTitle == "学校暂时限制刷新" &&
+                    feed.FeedReads == feedReads, "Returning to today does not bypass the server cooldown", checks);
+            string previousDate = DateOnly.ParseExact(feed.LastFeedDate!, "yyyy-MM-dd", null).AddDays(-1)
+                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            model.PreviousBoardDateCommand.Execute(null);
+            feed.FeedStatus = HttpStatusCode.OK;
+            typeof(BoardViewModel).GetField("_noticeNextRead", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance)!.SetValue(model, DateTimeOffset.UtcNow);
+            await WaitForNotice(() => feed.FeedReads > feedReads && model.NoticeStatus.Length == 0);
+            Require(feed.FeedReads == feedReads + 1 && feed.LastFeedDate == previousDate &&
+                    model.BoardDockDate != boardDate && !model.ShowBoardSyncStatus,
+                "After the cooldown the timer reads exactly the selected date and clears the waiting state", checks);
+            board.Close();
+        }
+
+        async Task CheckScopeChangeWithLockedDraft()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var session = new SchoolScreenSession("token-original", "original", "school", "原试验屏");
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            var editor = Named<TextBox>(board, "LiveAssignmentEditor");
+            var scope = model.EditableLiveSelection!.Value.Scope;
+            editor.Text = "原学期已写入本机的作业";
+            Require(model.FlushDrafts(), "The original term has a saved journal before the local write fails", checks);
+            string journal = Directory.EnumerateFiles(Path.Combine(profile, "school-homework"), "*.json")
+                .Single(path => !Path.GetFileName(path).StartsWith("targets-", StringComparison.Ordinal));
+            const string latestDraft = "学校切换学期时还没保存的数学作业";
+            using (File.Open(journal, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                editor.Text = latestDraft;
+                feed.TermId = "new-term";
+                await RefreshTargets(model, () => model.HasLiveDraftStorageError);
+                Require(model.EntryOpen && model.EditorText == latestDraft &&
+                    SchoolEntryContextCache.Load(profile, EntryReceiptFeed.Origin, session)?.TermId == scope.TermId,
+                    "A locked draft keeps the original editor and cache until the new term can be applied", checks);
+            }
+            int previousReads = feed.SessionReads;
+            model.RetryLiveDraftSaveCommand.Execute(null);
+            await WaitForNotice(() => feed.SessionReads > previousReads && !model.EntryOpen &&
+                SchoolEntryContextCache.Load(profile, EntryReceiptFeed.Origin, session)?.TermId == feed.TermId);
+            Require(ReadWorkspace(profile, scope).Drafts.Single().Body == latestDraft && !model.HasLiveDraftStorageError &&
+                    feed.Attempts.Length == 0,
+                "Retry saves the original draft, then refreshes to the new term without sending homework", checks);
             board.Close();
         }
 
@@ -563,6 +627,7 @@ internal static partial class DesktopChecks
         private int _sessionReads;
         private int _feedReads;
         internal int FeedReads => Volatile.Read(ref _feedReads);
+        internal string? LastFeedDate { get; private set; }
         internal TaskCompletionSource? ReleaseNextFeed { get; set; }
         internal bool ShowPublishedAssignments { get; set; }
         internal bool BackgroundSessionRevoked { get; set; }
@@ -575,6 +640,8 @@ internal static partial class DesktopChecks
         internal Guid[] ReceiptRequests => _receiptRequests.ToArray();
         internal string MathName { get; set; } = "数学";
         internal string RoomName { get; set; } = "试验班";
+        internal string? ReportedClassName { get; set; }
+        internal string TermId { get; set; } = "term";
         internal bool MathRemoved { get; set; }
         internal bool LosePostResponse { get; set; } = true;
         internal (HttpStatusCode Status, string Code, bool Canonical)? PostDenial { get; set; }
@@ -635,6 +702,7 @@ internal static partial class DesktopChecks
                     { RejectionCode = rejected ? "DUPLICATE_ASSIGNMENT_SUSPECTED" : null });
             }
 
+            if (path == screen + "feed") Interlocked.Increment(ref _feedReads);
             if (path == screen + "feed" && FeedStatus != HttpStatusCode.OK)
                 return new(FeedStatus)
                 {
@@ -654,6 +722,7 @@ internal static partial class DesktopChecks
             if (path == screen + "feed")
             {
                 string? date = System.Web.HttpUtility.ParseQueryString(uri.Query)["boardDate"];
+                LastFeedDate = date;
                 object[] items = ShowPublishedAssignments
                     ? Attempts.Where(post => post.Date == date).Select(post => (object)new
                     {
@@ -665,10 +734,8 @@ internal static partial class DesktopChecks
                 if (ReleaseNextFeed is { } release)
                 {
                     ReleaseNextFeed = null;
-                    Interlocked.Increment(ref _feedReads);
                     await release.Task;
                 }
-                else Interlocked.Increment(ref _feedReads);
 
                 return Success(new
                 {
@@ -685,8 +752,8 @@ internal static partial class DesktopChecks
                         Capability == EntryCapabilityReply.Enabled,
                     publicationTerminalRejection = true,
                     binding = new { schoolId = "school", id = Capability == EntryCapabilityReply.WrongBinding ? "foreign" : binding, administrativeClassId = "room",
-                        administrativeClass = new { termId = "term" }, credentialVersion = 1 },
-                    workspaces = new[] { new { termId = "term", id = "room", name = RoomName, type = "ADMIN_CLASS",
+                        administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = 1 },
+                    workspaces = new[] { new { termId = TermId, id = "room", name = RoomName, type = "ADMIN_CLASS",
                         subjectRules = (MathRemoved ? new[] { "chinese" } : ["math", "chinese"]).Select(subjectId =>
                             new { deliveryMode = "ADMIN_CLASS", subjectId }) } }
                 },

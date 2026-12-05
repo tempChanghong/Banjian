@@ -35,25 +35,30 @@ internal sealed partial class BoardViewModel
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
     internal BoardReadingScope ReadingScope => new(_boardDate, _schoolNotices, _noticeScreen?.Origin,
         _noticeScreen?.Session?.SchoolId, _noticeScreen?.Session?.BindingId);
-    private enum BoardSyncState { Hidden, Reading, EmptyWithNotices, Unavailable, Cached, Expired, Reconnect }
+    private enum BoardSyncState { Hidden, Reading, EmptyWithNotices, Unavailable, Cached, RateLimited, Expired, Reconnect }
     private BoardSyncState BoardSync => !_schoolNotices ? BoardSyncState.Hidden
         : _noticeScreen is null ? BoardSyncState.Reconnect
         : _noticeSnapshotExpired ? BoardSyncState.Expired
+        : _noticeRateLimited ? BoardSyncState.RateLimited
         : _noticeReadFailed ? HasBoardForSelectedDate ? BoardSyncState.Cached : BoardSyncState.Unavailable
         : !HasBoardForSelectedDate ? BoardSyncState.Reading
         : AllCards.Count == 0 && HasNotice ? BoardSyncState.EmptyWithNotices : BoardSyncState.Hidden;
     public bool ShowBoardSyncStatus => BoardSync != BoardSyncState.Hidden;
-    public bool ShowBoardSyncInline => BoardSync == BoardSyncState.Cached;
-    public bool IsBoardSyncWarning => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.Expired or BoardSyncState.Reconnect;
+    public bool ShowBoardSyncInline => BoardSync == BoardSyncState.Cached ||
+        BoardSync == BoardSyncState.RateLimited && HasBoardForSelectedDate;
+    public bool IsBoardSyncWarning => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or
+        BoardSyncState.RateLimited or BoardSyncState.Expired or BoardSyncState.Reconnect;
     public bool ShowBoardSyncRetry => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.Expired;
     public bool ShowBoardSyncReconnect => BoardSync == BoardSyncState.Reconnect;
-    internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Cached or BoardSyncState.Expired or BoardSyncState.Reconnect or BoardSyncState.EmptyWithNotices;
+    internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Cached or BoardSyncState.RateLimited or
+        BoardSyncState.Expired or BoardSyncState.Reconnect or BoardSyncState.EmptyWithNotices;
     public string BoardSyncTitle => BoardSync switch
     {
         BoardSyncState.Reading => "正在读取作业",
         BoardSyncState.EmptyWithNotices => BoardEmptyText,
         BoardSyncState.Unavailable => "暂未同步作业",
         BoardSyncState.Cached => "连接中断 · 正在显示缓存",
+        BoardSyncState.RateLimited => "学校暂时限制刷新",
         BoardSyncState.Expired => "缓存已过期",
         BoardSyncState.Reconnect => "学校绑定已失效",
         _ => ""
@@ -62,6 +67,9 @@ internal sealed partial class BoardViewModel
     {
         BoardSyncState.Unavailable => "尚未取得这一天的作业，正在等待重试。",
         BoardSyncState.Cached => $"上次同步 {_noticeSnapshot?.ObservedAt.ToOffset(TimeSpan.FromHours(8)):HH:mm}",
+        BoardSyncState.RateLimited => HasBoardForSelectedDate
+            ? "正在显示上次同步的内容，稍后自动重试。"
+            : "稍后自动重试，读取所选日期的作业。",
         BoardSyncState.Expired => "上次同步已超过 5 分钟，恢复连接后会重新读取。",
         BoardSyncState.Reconnect => NoticeStatus == UnreadableSchoolCredentialStatus
             ? "本机无法读取原凭据，请重新连接学校。"
@@ -160,8 +168,12 @@ internal sealed partial class BoardViewModel
         if (_schoolNotices)
         {
             CancelNoticeRequest();
-            if (!_noticeRateLimited) _noticeNextRead = DateTimeOffset.UtcNow;
-            SetNoticeStatus("正在读取所选日期的作业", "读取中…");
+            if (_noticeRateLimited) NotifyBoardSync();
+            else
+            {
+                _noticeNextRead = DateTimeOffset.UtcNow;
+                SetNoticeStatus("正在读取所选日期的作业", "读取中…");
+            }
             if (CanRefreshNotices()) _ = ReadNoticesAsync();
         }
         RaiseCommandStates();

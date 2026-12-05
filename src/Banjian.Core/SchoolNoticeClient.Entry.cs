@@ -10,6 +10,7 @@ public sealed record SchoolEntryChoice(string SubjectId, string Subject, string 
 public sealed record SchoolEntryContext(string SchoolId, string TermId, string BindingId, string ClassId, long CredentialVersion,
     SchoolEntryChoice[] Choices)
 {
+    public string? ClassName { get; init; }
     public bool SupportsPublication { get; init; } = true;
     public bool SupportsTerminalRejection { get; init; }
     public bool SupportsPublicationEditReceiptLookup { get; init; }
@@ -54,7 +55,10 @@ public sealed partial class SchoolNoticeClient
         JsonElement binding = data.GetProperty("binding");
         string schoolId = RequiredString(binding, "schoolId"), bindingId = RequiredString(binding, "id");
         string classId = RequiredString(binding, "administrativeClassId");
-        string termId = RequiredString(binding.GetProperty("administrativeClass"), "termId");
+        var room = binding.GetProperty("administrativeClass");
+        string termId = RequiredString(room, "termId");
+        var className = OptionalString(room, "name");
+        if (string.IsNullOrWhiteSpace(className)) className = null;
         long credentialVersion = binding.GetProperty("credentialVersion").GetInt64();
         if (schoolId != session.SchoolId || bindingId != session.BindingId || credentialVersion < 1)
             throw new InvalidDataException("大屏录入范围与当前会话不符。");
@@ -65,6 +69,7 @@ public sealed partial class SchoolNoticeClient
         if (!canPublish)
             return new(schoolId, termId, bindingId, classId, credentialVersion, [])
             {
+                ClassName = className,
                 SupportsPublication = false,
                 SupportsPublicationEditReceiptLookup = canEditWithReceipt,
                 EditReceiptOrigin = canEditWithReceipt ? origin : null,
@@ -100,6 +105,7 @@ public sealed partial class SchoolNoticeClient
         }
         return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray())
         {
+            ClassName = className,
             SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
                 terminal.ValueKind == JsonValueKind.True,
             SupportsPublicationEditReceiptLookup = canEditWithReceipt,

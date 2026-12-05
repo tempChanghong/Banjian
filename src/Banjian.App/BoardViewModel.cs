@@ -86,7 +86,9 @@ internal sealed partial class BoardViewModel : ViewState
     internal event Action? LiveEntryClosingByUser;
     internal event Action? BoardReaderClosingByUser;
 
-    public string ClassName => _studyClassName ?? _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
+    public string ClassName => _studyClassName
+        ?? (_noticeScreen is not null && _noticeScreen == _liveScreen ? _liveContext?.ClassName : null)
+        ?? _noticeScreen?.Session?.ClassName ?? (_schoolNotices ? "学校大屏" : "高二 4 班");
     public string BoardDateText => FormatBoardDate(_boardDate);
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
