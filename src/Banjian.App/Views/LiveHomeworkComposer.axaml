@@ -406,7 +406,7 @@
             <Border x:Name="RecoveryStrip" Grid.Row="2" IsVisible="{Binding ShowLiveRecovery}" Background="#332A1E"
                     ToolTip.Tip="{Binding LiveRecoveryDetail}"
                     AutomationProperties.AutomationId="LiveRecovery">
-                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4"
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4"
                       VerticalAlignment="Center">
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Classes="expanded-line" Foreground="#F2B56B" TextWrapping="Wrap">
@@ -428,7 +428,10 @@
                             Classes.quiet="{Binding LiveRecovery.HasPending}" IsVisible="{Binding LiveRecovery.MayRetry}"
                             Command="{Binding RetryLiveCommand}" CommandParameter="{Binding LiveRecovery}"
                             Content="{Binding LiveRecovery.RetryLabel}" AutomationProperties.AutomationId="LiveRetryOperation"/>
-                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
+                    <Button Grid.Column="3" Classes="classroom-action quiet" MinHeight="44" IsVisible="{Binding HasMultipleLiveRecoveries}"
+                            Command="{Binding CycleLiveRecoveryCommand}" Content="{Binding LiveRecoveryCycleLabel}"
+                            AutomationProperties.AutomationId="LiveNextRecovery"/>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Text="{Binding LiveRecoveryDetail}" Foreground="#E9D3B6"
                                FontSize="12" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                AutomationProperties.AutomationId="LiveRecoveryDetail" AutomationProperties.LiveSetting="Polite"/>
                 </Grid>
