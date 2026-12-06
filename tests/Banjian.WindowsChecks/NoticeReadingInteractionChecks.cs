@@ -874,8 +874,7 @@ internal static partial class DesktopChecks
         {
             await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
             // Advance only the deadline so the real periodic reader applies the response.
-            typeof(BoardViewModel).GetField("_noticeNextRead", System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance)!.SetValue(model, DateTimeOffset.UtcNow.AddSeconds(-1));
+            model.ResetNoticeNextRead();
             await WaitForNotice(refreshed);
         }
 

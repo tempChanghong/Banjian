@@ -41,7 +41,7 @@ internal sealed partial class BoardViewModel
     private string? _liveSubjectId;
     private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _lastClosedLiveDraft;
     private bool _liveReachable;
-    private DateTimeOffset _liveNextContextRead;
+    private long _liveNextContextReadAt;
     private bool _liveContextRateLimited;
     private string _liveDraftStorageError = "";
     private Guid? _checkedMissing;
@@ -292,7 +292,7 @@ internal sealed partial class BoardViewModel
         _liveScreen = screen;
         _liveSubjectId = null;
         _liveReachable = false;
-        _liveNextContextRead = default;
+        ResetLiveContextRead();
         _liveContextRateLimited = false;
         _liveContext = null;
         SetFeedback("");
@@ -336,7 +336,7 @@ internal sealed partial class BoardViewModel
         if (!_schoolNotices) return;
         SyncLiveBinding();
         if (_liveRead is not null || IsPublishingLive || _liveScreen is not { Session: { } session } saved ||
-            saved != _noticeScreen || (DateTimeOffset.UtcNow < _liveNextContextRead && (!force || _liveContextRateLimited))) return;
+            saved != _noticeScreen || (!IsLiveContextReadDue() && (!force || _liveContextRateLimited))) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(18));
         _liveRead = request;
         try
@@ -347,7 +347,7 @@ internal sealed partial class BoardViewModel
                 _liveLookup is not null && _liveJobWorkspace is { } lookup &&
                 context.Scope(origin, lookup.Scope.Date) != lookup.Scope) return;
             _liveReachable = ApplyVerifiedLiveContext(saved, session, context);
-            _liveNextContextRead = DateTimeOffset.UtcNow.AddSeconds(_liveReachable ? 60 : 5);
+            ScheduleLiveContextRead(TimeSpan.FromSeconds(_liveReachable ? 60 : 5));
             _liveContextRateLimited = false;
         }
         catch (SchoolNoticeException error) when (_liveRead == request && saved == _noticeScreen && error.IsBindingRevoked)
@@ -362,7 +362,7 @@ internal sealed partial class BoardViewModel
             TimeSpan timeout = TimeSpan.FromSeconds(15);
             if (_liveContextRateLimited && error is SchoolNoticeException { RetryAfter: { } retry } && retry > timeout)
                 timeout = retry;
-            _liveNextContextRead = DateTimeOffset.UtcNow + timeout;
+            ScheduleLiveContextRead(timeout);
         }
         finally
         {
@@ -373,6 +373,22 @@ internal sealed partial class BoardViewModel
             }
         }
     }
+
+    private void ScheduleLiveContextRead(TimeSpan delay)
+    {
+        long frequency = _schoolClock.TimestampFrequency > 0 ? _schoolClock.TimestampFrequency : TimeSpan.TicksPerSecond;
+        double ticks = Math.Max(0, delay.TotalSeconds) * frequency;
+        long offset = ticks >= long.MaxValue ? long.MaxValue : (long)Math.Ceiling(ticks);
+        long now = _schoolClock.GetTimestamp();
+        _liveNextContextReadAt = now > long.MaxValue - offset ? long.MaxValue : now + offset;
+    }
+
+    internal void ResetLiveContextRead()
+    {
+        _liveNextContextReadAt = _schoolClock.GetTimestamp();
+    }
+
+    private bool IsLiveContextReadDue() => _schoolClock.GetElapsedTime(_liveNextContextReadAt) >= TimeSpan.Zero;
 
     private bool ApplyVerifiedLiveContext(SavedNoticeScreen saved, SchoolScreenSession session, SchoolEntryContext context)
     {
@@ -620,6 +636,8 @@ internal sealed partial class BoardViewModel
             nameof(HasSchoolEditStatus), nameof(SchoolEditRequestNumber), nameof(SchoolEditReloadLabel), nameof(CanVerifySchoolEdit),
             nameof(CanRetrySchoolEdit), nameof(CanReloadSchoolEditVersion), nameof(ShowSchoolEditReload), nameof(ShowSchoolEditReview),
             nameof(SchoolEditReviewFields), nameof(CanOpenSchoolEditEntries), nameof(SchoolEditDraftUnavailable), nameof(CanDiscardSchoolEditDraft),
+            nameof(HasSchoolEditRecoveries), nameof(HasUnreadableSchoolEditWorkspaces), nameof(UnreadableSchoolEditWorkspaces),
+            nameof(SchoolEditDiscoveryStatus),
             nameof(LiveValidationText), nameof(HasLiveValidationText) })
             Changed(property);
         RaiseCommandStates();
@@ -851,7 +869,7 @@ internal sealed partial class BoardViewModel
     {
         // A read begun before the saved write may return an older board.
         if (!_noticeConnectionOpen && _noticeRequest is not null) CancelNoticeRequest();
-        if (!_noticeRateLimited) _noticeNextRead = DateTimeOffset.UtcNow;
+        if (!NoticeRateLimited) ResetNoticeNextRead();
         if (CanRefreshNotices()) _ = ReadNoticesAsync();
     }
 

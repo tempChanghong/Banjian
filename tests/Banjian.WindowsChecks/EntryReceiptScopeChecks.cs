@@ -466,8 +466,7 @@ internal static partial class DesktopChecks
                 .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             model.PreviousBoardDateCommand.Execute(null);
             feed.FeedStatus = HttpStatusCode.OK;
-            typeof(BoardViewModel).GetField("_noticeNextRead", System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance)!.SetValue(model, DateTimeOffset.UtcNow);
+            model.ResetNoticeNextRead();
             await WaitForNotice(() => feed.FeedReads > feedReads && model.NoticeStatus.Length == 0);
             Require(feed.FeedReads == feedReads + 1 && feed.LastFeedDate == previousDate &&
                     model.BoardDockDate != boardDate && !model.ShowBoardSyncStatus,

@@ -404,41 +404,53 @@
       </StackPanel>
 
       <Button x:Name="SchoolEditDockButton" Classes="classroom-action" Height="48" Padding="12,0" Foreground="#F2B56B"
-              IsVisible="{Binding HasSchoolEditEntries}" IsEnabled="{Binding CanOpenSchoolEditEntries}"
+              IsVisible="{Binding HasSchoolEditRecoveries}" IsEnabled="{Binding CanOpenSchoolEditEntries}"
               Content="{Binding SchoolEditEntriesLabel}" ToolTip.Tip="继续写草稿或核对修改结果"
               AutomationProperties.Name="{Binding SchoolEditEntriesLabel}" AutomationProperties.AutomationId="OpenSchoolEditRecovery"
               Click="OpenSchoolEditEntries">
         <FlyoutBase.AttachedFlyout>
           <views:DockFlyout Placement="Top" UseOverlayLayer="True" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
-            <ScrollViewer AutomationProperties.AutomationId="SchoolEditPendingList" MaxHeight="216"
-                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-              <ScrollViewer.Styles>
-                <Style Selector="TextBlock.edit-status">
-                  <Setter Property="Foreground" Value="#C9BBA8"/>
-                </Style>
-                <Style Selector="TextBlock.edit-status.pending-edit">
-                  <Setter Property="Foreground" Value="#F2B56B"/>
-                </Style>
-              </ScrollViewer.Styles>
-              <ItemsControl ItemsSource="{Binding SchoolEditEntries}" Width="268">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Classes="classroom-action menu-row" Margin="0,2" Padding="10,6" MinHeight="48"
-                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ChooseSchoolEditEntry"
-                            AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding AccessibleLabel}">
-                      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2">
-                        <TextBlock Text="{Binding SubjectLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="12" Foreground="#C9BBA8" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Row="1" Text="{Binding TargetLabel}" Foreground="#C9BBA8"
-                                   FontSize="12" TextWrapping="Wrap"/>
-                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding StatusLabel}" FontSize="12"
-                                   Classes="edit-status" Classes.pending-edit="{Binding IsPending}" HorizontalAlignment="Right"/>
-                      </Grid>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
+            <StackPanel Spacing="6">
+              <Border IsVisible="{Binding HasUnreadableSchoolEditWorkspaces}"
+                      Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="{Binding SchoolEditDiscoveryStatus}" TextWrapping="Wrap" MaxWidth="248"
+                             FontSize="12" Foreground="#F2B56B"/>
+                  <Button Classes="classroom-action menu-row" Content="重新扫描本机修改"
+                          AutomationProperties.AutomationId="RetrySchoolEditDiscovery"
+                          Command="{Binding RetrySchoolEditDiscoveryCommand}" HorizontalContentAlignment="Left"/>
+                </StackPanel>
+              </Border>
+              <ScrollViewer AutomationProperties.AutomationId="SchoolEditPendingList" MaxHeight="216"
+                            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer.Styles>
+                  <Style Selector="TextBlock.edit-status">
+                    <Setter Property="Foreground" Value="#C9BBA8"/>
+                  </Style>
+                  <Style Selector="TextBlock.edit-status.pending-edit">
+                    <Setter Property="Foreground" Value="#F2B56B"/>
+                  </Style>
+                </ScrollViewer.Styles>
+                <ItemsControl ItemsSource="{Binding SchoolEditEntries}" Width="268">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Classes="classroom-action menu-row" Margin="0,2" Padding="10,6" MinHeight="48"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ChooseSchoolEditEntry"
+                              AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding AccessibleLabel}">
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2">
+                          <TextBlock Text="{Binding SubjectLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="12" Foreground="#C9BBA8" VerticalAlignment="Center"/>
+                          <TextBlock Grid.Row="1" Text="{Binding TargetLabel}" Foreground="#C9BBA8"
+                                     FontSize="12" TextWrapping="Wrap"/>
+                          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding StatusLabel}" FontSize="12"
+                                     Classes="edit-status" Classes.pending-edit="{Binding IsPending}" HorizontalAlignment="Right"/>
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
           </views:DockFlyout>
         </FlyoutBase.AttachedFlyout>
       </Button>

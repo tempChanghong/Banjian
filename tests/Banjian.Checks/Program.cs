@@ -124,25 +124,19 @@ try
         "the keyboard inset stays active when the editor switches to full width");
 
     await SchoolReadChecks.RunAsync();
+    NoticeRefreshScheduleChecks.Run();
 
-    Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout and school board reads.");
+    Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout, fault-tolerant recovery timing and school board reads.");
 }
 finally
 {
-    // The OS names the isolated directory. Delete only the paths created by this test.
-    if (Directory.Exists(profile))
+    // The OS names the isolated directory. Delete only the profile this test created.
+    try
     {
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(profile, "boards"))) File.Delete(file);
-        Directory.Delete(Path.Combine(profile, "boards"));
-        File.Delete(Path.Combine(profile, "trial-receipts.json"));
-        string schoolDrafts = Path.Combine(profile, "school-homework");
-        if (Directory.Exists(schoolDrafts))
-        {
-            foreach (string file in Directory.EnumerateFiles(schoolDrafts)) File.Delete(file);
-            Directory.Delete(schoolDrafts);
-        }
-        Directory.Delete(profile);
+        if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true);
     }
+    catch (IOException) { }
+    catch (UnauthorizedAccessException) { }
 }
 
 static void Require(bool condition, string description)

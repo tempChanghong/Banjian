@@ -39,7 +39,7 @@ internal sealed partial class BoardViewModel
     private BoardSyncState BoardSync => !_schoolNotices ? BoardSyncState.Hidden
         : _noticeScreen is null ? BoardSyncState.Reconnect
         : _noticeSnapshotExpired ? BoardSyncState.Expired
-        : _noticeRateLimited ? BoardSyncState.RateLimited
+        : _noticeRefresh.RateLimited ? BoardSyncState.RateLimited
         : _noticeReadFailed ? HasBoardForSelectedDate ? BoardSyncState.Cached : BoardSyncState.Unavailable
         : !HasBoardForSelectedDate ? BoardSyncState.Reading
         : AllCards.Count == 0 && HasNotice ? BoardSyncState.EmptyWithNotices : BoardSyncState.Hidden;
@@ -168,10 +168,10 @@ internal sealed partial class BoardViewModel
         if (_schoolNotices)
         {
             CancelNoticeRequest();
-            if (_noticeRateLimited) NotifyBoardSync();
+            if (_noticeRefresh.RateLimited) NotifyBoardSync();
             else
             {
-                _noticeNextRead = DateTimeOffset.UtcNow;
+                ResetNoticeNextRead();
                 SetNoticeStatus("正在读取所选日期的作业", "读取中…");
             }
             if (CanRefreshNotices()) _ = ReadNoticesAsync();

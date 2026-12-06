@@ -30,9 +30,8 @@ internal sealed partial class BoardViewModel
     private long _noticeReceivedAt;
     private bool _noticeSnapshotExpired;
     private bool _noticeReadFailed;
-    private DateTimeOffset _noticeNextRead;
+    private NoticeRefreshSchedule _noticeRefresh = null!;
     private TimeSpan _noticeBackoff;
-    private bool _noticeRateLimited;
     private bool _schoolNotices;
     private readonly bool _entryPreview;
     private bool _noticeConnectionOpen;
@@ -132,8 +131,8 @@ internal sealed partial class BoardViewModel
         {
             RefreshSchoolDate();
             UpdateNoticeList();
-            if (CanRefreshNotices() && DateTimeOffset.UtcNow >= _noticeNextRead) _ = ReadNoticesAsync();
-            else if (_noticeRateLimited && DateTimeOffset.UtcNow >= _noticeNextRead) RaiseCommandStates();
+            if (CanRefreshNotices() && IsNoticeReadDue()) _ = ReadNoticesAsync();
+            else if (NoticeRateLimited && IsNoticeReadDue()) RaiseCommandStates();
         };
         if (_entryPreview) return;
 
@@ -180,7 +179,12 @@ internal sealed partial class BoardViewModel
     }
 
     private bool CanRefreshNotices() => !_entryPreview && _noticeScreen is not null && _noticeRequest is null && !_noticeConnectionOpen &&
-        (!_noticeRateLimited || DateTimeOffset.UtcNow >= _noticeNextRead);
+        (!NoticeRateLimited || IsNoticeReadDue());
+
+    private bool NoticeRateLimited => _noticeRefresh.RateLimited;
+    private void ScheduleNoticeRead(TimeSpan delay) => _noticeRefresh.Schedule(delay);
+    internal void ResetNoticeNextRead() => _noticeRefresh.Reset();
+    private bool IsNoticeReadDue() => _noticeRefresh.IsDue();
 
     private async Task ConnectNoticesAsync()
     {
@@ -222,7 +226,8 @@ internal sealed partial class BoardViewModel
             _noticeSnapshot = null;
             _noticeSnapshotExpired = false;
             _noticeBackoff = default;
-            _noticeRateLimited = false;
+            _noticeRefresh.ClearRateLimit();
+            _noticeRefresh.Reset();
             _schoolNotices = true;
             _boardDate = SchoolToday;
             _followSchoolToday = true;
@@ -273,11 +278,11 @@ internal sealed partial class BoardViewModel
             _noticeSnapshotExpired = false;
             _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
-            _noticeRateLimited = false;
+            _noticeRefresh.ClearRateLimit();
             TimeSpan delay = TimeSpan.FromSeconds(15);
             if (snapshot.NextTransitionAt is { } transition && transition - snapshot.ObservedAt < delay)
                 delay = TimeSpan.FromSeconds(Math.Max(2, (transition - snapshot.ObservedAt).TotalSeconds));
-            _noticeNextRead = DateTimeOffset.UtcNow + delay;
+            ScheduleNoticeRead(delay);
             SetNoticeStatus("");
             _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
@@ -298,13 +303,13 @@ internal sealed partial class BoardViewModel
                 _noticeSnapshotExpired = false;
             }
             _noticeBackoff = TimeSpan.FromSeconds(Math.Clamp(_noticeBackoff.TotalSeconds * 2, 10, 60));
-            _noticeRateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
-            _noticeNextRead = DateTimeOffset.UtcNow + (failure?.RetryAfter is { } retry && retry > _noticeBackoff ? retry : _noticeBackoff);
+            bool rateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
+            _noticeRefresh.Failed(_noticeBackoff, failure?.RetryAfter, rateLimited);
             string status = _noticeSnapshotExpired ? ExpiredBoardStatus :
-                _noticeRateLimited ? RateLimitedBoardStatus :
+                rateLimited ? RateLimitedBoardStatus :
                 _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
                 _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";
-            SetNoticeStatus(status, _noticeSnapshot is null ? "" : _noticeRateLimited ? "等待重试" : "离线缓存", readFailed: true);
+            SetNoticeStatus(status, _noticeSnapshot is null ? "" : rateLimited ? "等待重试" : "离线缓存", readFailed: true);
             if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally

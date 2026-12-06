@@ -57,7 +57,7 @@ internal sealed partial class BoardSpread : UserControl
     private void OpenSchoolEditEntries(object? sender, RoutedEventArgs args)
     {
         if (DataContext is not BoardViewModel { CanOpenSchoolEditEntries: true } model) return;
-        if (model.SchoolEditEntries is [var only]) OpenSchoolEditEntry(model, only);
+        if (model.SchoolEditEntries is [var only] && !model.HasUnreadableSchoolEditWorkspaces) OpenSchoolEditEntry(model, only);
         else FlyoutBase.ShowAttachedFlyout(SchoolEditDockButton);
     }
 

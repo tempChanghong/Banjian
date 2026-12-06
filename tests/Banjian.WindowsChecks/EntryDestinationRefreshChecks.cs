@@ -189,9 +189,8 @@ internal static partial class DesktopChecks
                 {
                     feed.Targets = targets;
                     // Only move polling deadlines. The production dispatcher timer performs the refresh.
-                    const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
-                    foreach (string deadline in new[] { "_noticeNextRead", "_liveNextContextRead" })
-                        typeof(BoardViewModel).GetField(deadline, fields)!.SetValue(model, DateTimeOffset.UtcNow.AddSeconds(-1));
+                    model.ResetNoticeNextRead();
+                    model.ResetLiveContextRead();
                     await WaitForNotice(() => model.LiveChoices.Select(row => (row.LiveChoice!.TargetId, row.LiveChoice.Target))
                         .SequenceEqual(targets));
                 }

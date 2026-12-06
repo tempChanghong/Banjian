@@ -191,8 +191,9 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             }
             catch (JsonException) { }
             RetryConditionHeaderValue? retryAfter = response.Headers.RetryAfter;
-            throw new SchoolNoticeException(response.StatusCode, code,
-                retryAfter?.Delta ?? (retryAfter?.Date - _time.GetUtcNow()))
+            TimeSpan? retryDelay = retryAfter?.Delta ?? (retryAfter?.Date - _time.GetUtcNow());
+            if (retryDelay < TimeSpan.Zero) retryDelay = TimeSpan.Zero;
+            throw new SchoolNoticeException(response.StatusCode, code, retryDelay)
             {
                 IsKvFailure = kvFailure,
                 IsBindingRevoked = kvFailure && token is not null && root == ScreenRoot &&
