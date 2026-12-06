@@ -69,7 +69,12 @@ internal static partial class DesktopChecks
         bool complete = false;
         MainWindow? current = null;
         var desktop = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        AppBuilder.Configure(() => new App { Profile = profile, EntryPreview = preview }).UsePlatformDetect().SetupWithLifetime(desktop);
+        AppBuilder.Configure(() => new App
+        {
+            Profile = profile,
+            EntryPreview = preview,
+            StartupPolicy = StartupLoginPolicy.BoardOnly
+        }).UsePlatformDetect().SetupWithLifetime(desktop);
         Dispatcher.UIThread.Post(async () =>
         {
             try

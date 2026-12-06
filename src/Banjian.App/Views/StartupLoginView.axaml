@@ -1,0 +1,298 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:Banjian.Views"
+             x:Class="Banjian.Views.StartupLoginView"
+             x:CompileBindings="False"
+             KeyboardNavigation.TabNavigation="Cycle">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.startup-eyebrow">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="LetterSpacing" Value="2.2"/>
+      <Setter Property="Foreground" Value="#D9B46C"/>
+    </Style>
+    <Style Selector="TextBlock.startup-muted">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Foreground" Value="#C9BBA8"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="Border.startup-feature">
+      <Setter Property="Background" Value="#1D1A16"/>
+      <Setter Property="BorderBrush" Value="#3B3329"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="14,11"/>
+    </Style>
+    <Style Selector="Border#StartupPresetCard">
+      <Setter Property="Background" Value="#211C18"/>
+      <Setter Property="BorderBrush" Value="#4F6E7D"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="14"/>
+    </Style>
+    <Style Selector="Border.startup-code-badge">
+      <Setter Property="Background" Value="#17242A"/>
+      <Setter Property="BorderBrush" Value="#35515E"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Padding" Value="7,2"/>
+    </Style>
+    <Style Selector="Border#StartupFeedback">
+      <Setter Property="Background" Value="#2D1F17"/>
+      <Setter Property="BorderBrush" Value="#8A5A3B"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="12,9"/>
+    </Style>
+    <Style Selector="Border#StartupFeedback.advice">
+      <Setter Property="Background" Value="#1B272C"/>
+      <Setter Property="BorderBrush" Value="#4F7180"/>
+    </Style>
+    <Style Selector="TextBlock#StartupFeedbackText">
+      <Setter Property="Foreground" Value="#E7AA94"/>
+    </Style>
+    <Style Selector="Border#StartupFeedback.advice TextBlock#StartupFeedbackText">
+      <Setter Property="Foreground" Value="#B9D8E7"/>
+    </Style>
+    <Style Selector="Button.startup-link">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="#A9D1EE"/>
+      <Setter Property="Padding" Value="8,0"/>
+      <Setter Property="MinHeight" Value="44"/>
+    </Style>
+    <Style Selector="Button.startup-link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1B272C"/>
+      <Setter Property="Foreground" Value="#D7EDF8"/>
+    </Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="LoginRoot" ClipToBounds="True" AutomationProperties.AutomationId="StartupLoginRoot">
+    <Grid.Background>
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Color="#201D17" Offset="0"/>
+        <GradientStop Color="#181612" Offset="0.58"/>
+        <GradientStop Color="#141310" Offset="1"/>
+      </LinearGradientBrush>
+    </Grid.Background>
+
+    <ScrollViewer x:Name="LoginScroll"
+                  AutomationProperties.AutomationId="StartupLoginScroll"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  Padding="0">
+      <Grid x:Name="LoginLayout"
+            MaxWidth="1240"
+            Margin="48,36"
+            ColumnDefinitions="1.05*,1*"
+            ColumnSpacing="44"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+        <StackPanel x:Name="BrandColumn" VerticalAlignment="Center" Spacing="20" Margin="0,0,8,0">
+          <StackPanel Orientation="Horizontal" Spacing="14">
+            <Border Width="58" Height="58" CornerRadius="16" Background="#26211B" BorderBrush="#514638" BorderThickness="1">
+              <Image Width="34" Height="34"
+                     Source="avares://Banjian.App/Assets/banjian-titlebar.png"
+                     RenderOptions.BitmapInterpolationMode="HighQuality"/>
+            </Border>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="班笺" FontSize="27" FontWeight="Bold" Foreground="#F5EDE1"/>
+              <TextBlock Text="BANJIAN CLASSROOM BOARD" FontFamily="Spotify Mix, Segoe UI"
+                         FontSize="11" FontWeight="SemiBold" LetterSpacing="1.7" Foreground="#D9B46C"/>
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Spacing="10">
+            <TextBlock Text="让教室大屏，先安顿下来。" FontSize="38" FontWeight="Bold"
+                       Foreground="#F5EDE1" TextWrapping="Wrap" MaxWidth="470"/>
+            <TextBlock Text="连接学校后，作业与通知会汇总到同一块板面。&#10;本机草稿始终留在本机。"
+                       FontSize="15" LineHeight="25" Foreground="#C9BBA8"
+                       TextWrapping="Wrap" MaxWidth="500"/>
+          </StackPanel>
+
+          <StackPanel Spacing="8" MaxWidth="470">
+            <Border Classes="startup-feature">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+                <TextBlock Text="01" FontFamily="Spotify Mix, Segoe UI" FontSize="12" FontWeight="Bold"
+                           Foreground="#D9B46C" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="作业与通知同屏一页，远看也清楚。" FontSize="14"
+                           Foreground="#E4D8C8" TextWrapping="Wrap"/>
+              </Grid>
+            </Border>
+            <Border Classes="startup-feature">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+                <TextBlock Text="02" FontFamily="Spotify Mix, Segoe UI" FontSize="12" FontWeight="Bold"
+                           Foreground="#D9B46C" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="本机草稿与待核实记录离线保留。" FontSize="14"
+                           Foreground="#E4D8C8" TextWrapping="Wrap"/>
+              </Grid>
+            </Border>
+            <Border Classes="startup-feature">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+                <TextBlock Text="03" FontFamily="Spotify Mix, Segoe UI" FontSize="12" FontWeight="Bold"
+                           Foreground="#D9B46C" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="独立教室大屏账号，不使用网页管理员登录。" FontSize="14"
+                           Foreground="#E4D8C8" TextWrapping="Wrap"/>
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <TextBlock Text="本机演示不需要网络。学校接入后，课表与通知仍由学校服务器管理。"
+                     FontSize="12" Foreground="#8F877B" TextWrapping="Wrap" MaxWidth="470"/>
+        </StackPanel>
+
+        <Border x:Name="LoginCard"
+                Grid.Column="1"
+                MaxWidth="520"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="#26211B"
+                BorderBrush="#514638"
+                BorderThickness="1"
+                CornerRadius="18"
+                Padding="30">
+          <StackPanel x:Name="LoginCardStack" Spacing="16">
+            <StackPanel x:Name="CompactBrand" IsVisible="False" Orientation="Horizontal" Spacing="11">
+              <Image Width="28" Height="28" Source="avares://Banjian.App/Assets/banjian-titlebar.png"
+                     RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Center"/>
+              <StackPanel VerticalAlignment="Center" Spacing="0">
+                <TextBlock Text="班笺" FontSize="20" FontWeight="Bold" Foreground="#F5EDE1"/>
+                <TextBlock Text="BANJIAN CLASSROOM BOARD" FontSize="9" FontWeight="SemiBold"
+                           LetterSpacing="1.3" Foreground="#D9B46C"/>
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="StartupHeaderStack" Spacing="6">
+              <TextBlock x:Name="StartupEyebrow" Text="学校大屏" Classes="startup-eyebrow"/>
+              <TextBlock x:Name="StartupTitle" Text="连接学校大屏" FontSize="30" FontWeight="Bold" Foreground="#F5EDE1"
+                         TextWrapping="Wrap"/>
+              <TextBlock x:Name="StartupSubtitle" Text="使用学校分配给这台教室大屏的账号。&#10;不会使用网页管理员登录，也不会读取网页密码。"
+                         Classes="startup-muted" LineHeight="21"/>
+            </StackPanel>
+
+            <Border x:Name="StartupPresetCard" IsVisible="{Binding ShowStartupPresetCard}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Border Width="42" Height="42" CornerRadius="12" Background="#17242A"
+                        BorderBrush="#35515E" BorderThickness="1" VerticalAlignment="Top">
+                  <TextBlock Text="校" FontSize="19" FontWeight="Bold" Foreground="#A9D1EE"
+                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding StartupPresetSchoolName}" FontSize="18" FontWeight="SemiBold"
+                             Foreground="#F5EDE1" TextWrapping="Wrap" MaxLines="2"/>
+                  <TextBlock Text="{Binding StartupServerSummary}" FontFamily="Cascadia Mono, Consolas, monospace"
+                             FontSize="12" Foreground="#A9D1EE" TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding StartupServerSummary}"/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Classes="startup-code-badge">
+                      <TextBlock Text="{Binding StartupPresetCodeLabel}" FontSize="11" Foreground="#B9D8E7"/>
+                    </Border>
+                    <Border Classes="startup-code-badge">
+                      <TextBlock Text="{Binding StartupPresetSourceLabel}" FontSize="11" Foreground="#C9BBA8"/>
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+                <Button x:Name="StartupChangeServer" Grid.Column="2" Content="更换"
+                        Classes="classroom-action quiet" MinWidth="56" Height="44"
+                        AutomationProperties.AutomationId="StartupChangeServer"
+                        AutomationProperties.Name="更换学校服务器"
+                        IsEnabled="{Binding !StartupLoginBusy}"
+                        Command="{Binding ToggleChangeServerCommand}"
+                        VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+
+            <StackPanel x:Name="StartupPresetHint">
+              <StackPanel IsVisible="{Binding ShowStartupPresetCard}" Spacing="3" Margin="2,-6,2,0">
+                <TextBlock Text="未自动登录。请在这台大屏上输入学校分配的大屏账号与 PIN。"
+                           FontSize="12" Foreground="#A9D1EE" TextWrapping="Wrap"/>
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel x:Name="StartupServerBlock" IsVisible="{Binding ShowStartupServerEditor}" Spacing="5">
+              <TextBlock Text="HTTPS 后端地址" FontSize="13" Foreground="#DDD2C2"/>
+              <TextBox x:Name="StartupServerBox" Text="{Binding NoticeServer}"
+                       Classes="classroom-field" MinHeight="48"
+                       AutomationProperties.AutomationId="StartupServer"
+                       AutomationProperties.Name="HTTPS 后端地址"
+                       PlaceholderText="https://school.example.edu"/>
+              <Button x:Name="UseDetectedPresetButton" Content="使用已识别的学校服务器" Classes="startup-link"
+                      IsVisible="{Binding HasStartupPreset}" HorizontalAlignment="Left"
+                      AutomationProperties.AutomationId="UseDetectedPresetButton"
+                      Command="{Binding ToggleChangeServerCommand}"/>
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,16,*">
+              <StackPanel Spacing="5">
+                <TextBlock Text="学校代码" FontSize="13" Foreground="#DDD2C2"/>
+                <TextBox x:Name="StartupSchoolCodeBox" Text="{Binding NoticeSchoolCode}"
+                         Classes="classroom-field" MinHeight="48"
+                         AutomationProperties.AutomationId="StartupSchoolCode"
+                         AutomationProperties.Name="学校代码"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="5">
+                <TextBlock Text="大屏账号" FontSize="13" Foreground="#DDD2C2"/>
+                <TextBox x:Name="StartupLoginCodeBox" Text="{Binding NoticeLoginCode}"
+                         Classes="classroom-field" MinHeight="48"
+                         AutomationProperties.AutomationId="StartupLoginCode"
+                         AutomationProperties.Name="大屏账号"/>
+              </StackPanel>
+            </Grid>
+
+            <StackPanel x:Name="StartupPinBlock" Spacing="5">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <TextBlock Text="PIN" FontSize="13" Foreground="#DDD2C2"/>
+                <TextBlock x:Name="StartupPinHint" Grid.Column="1" Text="4–8 位数字，仅保存在这台 Windows 用户的加密凭据中"
+                           FontSize="11" Foreground="#9F9588" TextWrapping="Wrap" VerticalAlignment="Center"/>
+              </Grid>
+              <TextBox x:Name="StartupPinBox" Text="{Binding NoticePin}" PasswordChar="●"
+                       MaxLength="8" Classes="classroom-field" MinHeight="48"
+                       AutomationProperties.AutomationId="StartupPin"
+                       AutomationProperties.Name="PIN"/>
+            </StackPanel>
+
+            <Border x:Name="StartupFeedback" IsVisible="{Binding HasStartupFeedback}"
+                    Classes.advice="{Binding StartupFeedbackIsAdvice}">
+              <TextBlock x:Name="StartupFeedbackText" Text="{Binding StartupFeedback}"
+                         FontSize="13" LineHeight="20" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="StartupFeedbackText"
+                         AutomationProperties.LiveSetting="Polite"/>
+            </Border>
+
+            <StackPanel IsVisible="{Binding StartupLoginBusy}" Spacing="7">
+              <ProgressBar IsIndeterminate="True" Height="4" Foreground="#E8BA78"/>
+              <TextBlock Text="正在验证学校大屏账号…" FontSize="12" Foreground="#A9D1EE"
+                         AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+
+            <Button x:Name="StartupConnectButton" Content="{Binding StartupActionLabel}"
+                    Classes="classroom-action primary" Height="48" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    AutomationProperties.AutomationId="StartupConnectButton"
+                    AutomationProperties.Name="连接学校"
+                    Command="{Binding ConnectNoticesCommand}"/>
+
+            <StackPanel x:Name="StartupSecondaryActions" Spacing="8" Margin="0,2,0,0">
+              <Button x:Name="StartupEnterDemoButton" Content="先进入本机演示板"
+                      Classes="classroom-action quiet" MinHeight="44" HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      AutomationProperties.AutomationId="StartupEnterDemoButton"
+                      AutomationProperties.Name="先进入本机演示板"
+                      Command="{Binding EnterDemoBoardCommand}"/>
+              <Button x:Name="StartupImportPresetButton" Content="导入学校配置文件（.np-school.json）"
+                      Classes="startup-link" MinHeight="44" HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      AutomationProperties.AutomationId="StartupImportPresetButton"
+                      AutomationProperties.Name="导入学校配置文件"
+                      IsEnabled="{Binding !StartupLoginBusy}"
+                      Click="ImportPresetClicked"/>
+            </StackPanel>
+
+            <TextBlock x:Name="StartupFootnote" Text="仅本次运行有效：先进入演示板不会写入学校凭据，也不会跳过下次启动的登录页。"
+                       FontSize="11" Foreground="#8F877B" TextWrapping="Wrap" LineHeight="17"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

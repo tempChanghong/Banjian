@@ -19,7 +19,7 @@ internal enum BoardPresentation { Spread, Ledger }
 
 internal sealed partial class MainWindow : Window
 {
-    private enum BoardOverlay { None, Detail, History, Notices, Connection, DisconnectConfirmation }
+    private enum BoardOverlay { None, StartupLogin, Detail, History, Notices, Connection, DisconnectConfirmation }
     private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
 
     private IInputPane? _inputPane;
@@ -47,6 +47,11 @@ internal sealed partial class MainWindow : Window
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
+        Activated += (_, _) =>
+        {
+            if (DataContext is BoardViewModel model)
+                model.RefreshStartupPresetOnActivation();
+        };
         Opened += (_, _) =>
         {
             _inputPane = InputPane;
@@ -132,6 +137,7 @@ internal sealed partial class MainWindow : Window
             overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
         model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
         LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
+        StartupLoginPanel.AvoidKeyboard(overlap, docked, ClientSize);
     }
 
     private void FinishMotionBeforeLayout()
@@ -168,9 +174,11 @@ internal sealed partial class MainWindow : Window
             SyncDetailScroll();
         if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
             HistoryPanel.ResetReader();
+        if (args.PropertyName == nameof(BoardViewModel.StartupLoginOpen) && Model.StartupLoginOpen)
+            StartupLoginPanel.ResetKeyboardInset();
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
-            nameof(BoardViewModel.HistoryOpen))
+            nameof(BoardViewModel.HistoryOpen) or nameof(BoardViewModel.StartupLoginOpen))
             UpdateBoardOverlayFocus();
     }
 
@@ -208,6 +216,7 @@ internal sealed partial class MainWindow : Window
     {
         BoardOverlay next = Model switch
         {
+            { StartupLoginOpen: true } => BoardOverlay.StartupLogin,
             { HistoryOpen: true } => BoardOverlay.History,
             { NoticeCenterOpen: true, NoticeDisconnectConfirmationOpen: true } => BoardOverlay.DisconnectConfirmation,
             { NoticeCenterOpen: true, NoticeConnectionOpen: true } => BoardOverlay.Connection,
@@ -235,6 +244,7 @@ internal sealed partial class MainWindow : Window
     {
         switch (_boardOverlay)
         {
+            case BoardOverlay.StartupLogin: StartupLoginPanel.FocusInitial(); break;
             case BoardOverlay.Detail: DetailReader.Focus(); break;
             case BoardOverlay.History: HistoryPanel.FocusInitial(); break;
             case BoardOverlay.Connection: NoticePanel.FocusConnection(previous == BoardOverlay.DisconnectConfirmation); break;
@@ -302,6 +312,7 @@ internal sealed partial class MainWindow : Window
         if (args.Key != Key.Tab) return;
         Control surface = _boardOverlay switch
         {
+            BoardOverlay.StartupLogin => StartupLoginPanel,
             BoardOverlay.Detail => DetailOverlay,
             BoardOverlay.History => HistoryPanel,
             _ => NoticePanel
@@ -357,6 +368,11 @@ internal sealed partial class MainWindow : Window
     {
         base.OnKeyDown(e);
         if (e.Handled || DataContext is not BoardViewModel model) return;
+        if (e.Key == Key.F11 && model.StartupLoginOpen)
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.F11)
         {
             ToggleFullScreen();

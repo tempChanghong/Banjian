@@ -93,7 +93,8 @@ internal sealed partial class BoardViewModel : ViewState
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
     public string ActiveSubject => CardEditChoice?.Subject ?? _liveSelected?.Subject ?? "选择科目";
-    public string SyncLabel => _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
+    public string SyncLabel => StartupLoginOpen ? "连接学校" :
+        _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
     public bool Editing => _section == Section.Editing;
@@ -153,8 +154,10 @@ internal sealed partial class BoardViewModel : ViewState
     }
 
     internal BoardViewModel(string profile, SchoolNoticeClient? noticeClient,
-        IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false)
+        IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false,
+        StartupSchoolContext? startup = null)
     {
+        _startup = startup;
         _schoolClock = schoolClock;
         _noticeRefresh = new NoticeRefreshSchedule(schoolClock);
         _boardDisplayPreferences = new(profile);
@@ -213,6 +216,11 @@ internal sealed partial class BoardViewModel : ViewState
 
     public bool Back()
     {
+        if (StartupLoginOpen)
+        {
+            if (CollapseStartupServerForBack()) return true;
+            return false;
+        }
         if (HistoryOpen) { CloseHomeworkHistory(byUser: true); return true; }
         if (NoticeCenterOpen && NoticeDisconnectConfirmationOpen) { SetNoticeDisconnectConfirmation(false); return true; }
         if (NoticeCenterOpen && NoticeConnectionOpen) { CloseNoticeConnection(); return true; }
