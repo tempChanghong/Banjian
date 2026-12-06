@@ -49,10 +49,62 @@ internal sealed partial class BoardViewModel
     public bool NoticeConnectionActive => !_entryPreview && _noticeScreen is not null;
     public bool ShowLocalBoard => !_schoolNotices;
     public bool ShowSchoolNoticeBoard => _schoolNotices || IsStudyCompanion;
-    public string NoticeServer { get; set; } = "";
-    public string NoticeSchoolCode { get; set; } = "";
-    public string NoticeLoginCode { get; set; } = "";
-    public string NoticePin { get; set; } = "";
+    private string _noticeServer = "";
+    private string _noticeSchoolCode = "";
+    private string _noticeLoginCode = "";
+    private string _noticePin = "";
+
+    public string NoticeServer
+    {
+        get => _noticeServer;
+        set
+        {
+            value ??= "";
+            if (string.Equals(_noticeServer, value, StringComparison.Ordinal)) return;
+            _noticeServer = value;
+            MarkStartupLoginEdited();
+            Changed();
+            Changed(nameof(StartupServerSummary));
+        }
+    }
+
+    public string NoticeSchoolCode
+    {
+        get => _noticeSchoolCode;
+        set
+        {
+            value ??= "";
+            if (string.Equals(_noticeSchoolCode, value, StringComparison.Ordinal)) return;
+            _noticeSchoolCode = value;
+            MarkStartupLoginEdited();
+            Changed();
+            Changed(nameof(StartupPresetCodeLabel));
+        }
+    }
+
+    public string NoticeLoginCode
+    {
+        get => _noticeLoginCode;
+        set
+        {
+            value ??= "";
+            if (string.Equals(_noticeLoginCode, value, StringComparison.Ordinal)) return;
+            _noticeLoginCode = value;
+            Changed();
+        }
+    }
+
+    public string NoticePin
+    {
+        get => _noticePin;
+        set
+        {
+            value ??= "";
+            if (string.Equals(_noticePin, value, StringComparison.Ordinal)) return;
+            _noticePin = value;
+            Changed();
+        }
+    }
     public IReadOnlyList<SchoolNotice> Notices { get; private set; } = [DemoNotice];
     private const int NoticeHighlightLimit = 3;
     public IEnumerable<SchoolNotice> NoticeHighlights => Notices.Take(NoticeHighlightLimit);
@@ -96,6 +148,8 @@ internal sealed partial class BoardViewModel
     public ICommand CancelNoticeDisconnectCommand { get; private set; } = null!;
     public ICommand DisconnectNoticesCommand { get; private set; } = null!;
     public ICommand SelectNoticeCommand { get; private set; } = null!;
+    public ICommand EnterDemoBoardCommand { get; private set; } = null!;
+    public ICommand ToggleChangeServerCommand { get; private set; } = null!;
 
     private void InitializeNotices(string profile, SchoolNoticeClient? client)
     {
@@ -119,7 +173,8 @@ internal sealed partial class BoardViewModel
         OpenNoticeConnectionCommand = Command(_ => SetNoticeConnection(true), _ => !_entryPreview);
         CloseNoticeConnectionCommand = Command(_ => CloseNoticeConnection());
         ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(),
-            _ => !_entryPreview && !_noticeDisconnectConfirmationOpen && _noticeRequest is null);
+            _ => !_entryPreview && !_noticeDisconnectConfirmationOpen && _noticeRequest is null &&
+                !StartupRetryLimited);
         RefreshNoticesCommand = Command(_ => _ = ReadNoticesAsync(refreshEntryContext: true), _ => CanRefreshNotices());
         RequestNoticeDisconnectCommand = Command(_ => SetNoticeDisconnectConfirmation(true),
             _ => CanDisconnectNotices() && !_noticeDisconnectConfirmationOpen);
@@ -127,6 +182,9 @@ internal sealed partial class BoardViewModel
         DisconnectNoticesCommand = Command(_ => DisconnectNotices(),
             _ => CanDisconnectNotices() && _noticeDisconnectConfirmationOpen);
         SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
+        EnterDemoBoardCommand = Command(_ => EnterDemoBoard(), _ => StartupLoginOpen);
+        ToggleChangeServerCommand = Command(_ => ToggleChangeServer(),
+            _ => StartupLoginOpen && _startupPreset is not null);
         _noticeTimer.Tick += (_, _) =>
         {
             RefreshSchoolDate();
@@ -135,6 +193,12 @@ internal sealed partial class BoardViewModel
             else if (NoticeRateLimited && IsNoticeReadDue()) RaiseCommandStates();
         };
         if (_entryPreview) return;
+
+        if (_startup is { Policy: StartupLoginPolicy.Auto })
+        {
+            InitializeStartupCredential();
+            return;
+        }
 
         try
         {
@@ -163,7 +227,7 @@ internal sealed partial class BoardViewModel
 
     internal void StartNotices()
     {
-        if (_entryPreview || _noticeScreen is null) return;
+        if (_entryPreview || StartupLoginOpen || _noticeScreen is null) return;
         _noticeTimer.Start();
         RefreshSchoolDate();
         _ = RefreshLiveContextAsync();
@@ -173,6 +237,7 @@ internal sealed partial class BoardViewModel
     internal void StopNotices()
     {
         _noticeTimer.Stop();
+        _startupRetryTimer.Stop();
         CloseHomeworkHistory();
         CancelNoticeRequest();
         StopLiveRequests();
@@ -188,6 +253,8 @@ internal sealed partial class BoardViewModel
 
     private async Task ConnectNoticesAsync()
     {
+        SetStartupFeedback("");
+        SetStartupRetry(null);
         string school = NoticeSchoolCode.Trim(), account = NoticeLoginCode.Trim(), pin = NoticePin;
         NoticePin = "";
         Changed(nameof(NoticePin));
@@ -235,6 +302,13 @@ internal sealed partial class BoardViewModel
             SelectNotice(null);
             if (EntryOpen) ChangeSection(Section.Board);
             SetNoticeConnection(false);
+            SetConnectionFeedback("");
+            SetStartupFeedback("");
+            SetStartupRetry(null);
+            _startupPreset = null;
+            _startupServerEditor = false;
+            _startupFirstReadPending = false;
+            SetStartupLoginOpen(false);
             SetNoticeStatus("正在读取学校作业板");
             ApplySchoolNoticeBoard();
             UpdateNoticeList();
@@ -242,17 +316,29 @@ internal sealed partial class BoardViewModel
         }
         catch (SchoolNoticeException error) when (_noticeRequest == request)
         {
-            SetConnectionFeedback(error.Code switch
+            if (error.Status == HttpStatusCode.TooManyRequests)
             {
-                "SCREEN_DEVICE_MISMATCH" or "SCREEN_DEVICE_ALREADY_BOUND" => "该账号或设备已有绑定。请使用分配给班笺的独立大屏账号。",
-                "SCREEN_LOGIN_FAILED" => "学校代码、大屏账号或 PIN 不正确。",
-                "SCREEN_BINDING_INACTIVE" => "该大屏对应的班级或学期已停用。",
-                _ when error.Status == HttpStatusCode.TooManyRequests => "学校暂时限制登录，请稍后再试。",
-                _ => "学校未能确认这个大屏账号，请检查后端地址或联系管理员。"
-            });
+                SetStartupRetry(error.RetryAfter);
+                int seconds = StartupRetrySeconds;
+                SetConnectionFeedback(seconds > 0
+                    ? $"学校暂时限制登录，请 {seconds} 秒后重试。"
+                    : "学校暂时限制登录，请稍后再试。");
+            }
+            else
+            {
+                SetStartupRetry(null);
+                SetConnectionFeedback(error.Code switch
+                {
+                    "SCREEN_DEVICE_MISMATCH" or "SCREEN_DEVICE_ALREADY_BOUND" => "该账号或设备已有绑定。请使用分配给班笺的独立大屏账号。",
+                    "SCREEN_LOGIN_FAILED" => "学校代码、大屏账号或 PIN 不正确。",
+                    "SCREEN_BINDING_INACTIVE" => "该大屏对应的班级或学期已停用。",
+                    _ => "学校未能确认这个大屏账号，请检查后端地址或联系管理员。"
+                });
+            }
         }
         catch (Exception error) when (IsNoticeReadError(error) || IsNoticeStorageError(error))
         {
+            SetStartupRetry(null);
             if (_noticeRequest == request) SetConnectionFeedback("暂时无法完成学校连接，请检查地址、网络和本机资料。");
         }
         finally { EndNoticeRequest(request); }
@@ -319,6 +405,7 @@ internal sealed partial class BoardViewModel
                 UpdateBoard();
                 UpdateNoticeList();
             }
+            _startupFirstReadPending = false;
             EndNoticeRequest(request);
         }
     }
@@ -464,6 +551,7 @@ internal sealed partial class BoardViewModel
         CloseNotices();
         ApplySchoolNoticeBoard();
         UpdateNoticeList();
+        ReturnToStartupLoginAfterDisconnect();
     }
 
     private void InvalidateNoticeScreen(SavedNoticeScreen previous)
@@ -487,6 +575,9 @@ internal sealed partial class BoardViewModel
         SetNoticeStatus("学校大屏绑定已失效，请重新连接");
         ApplySchoolNoticeBoard();
         UpdateNoticeList();
+        if (StartupLoginEnabled && _startupFirstReadPending &&
+            !EntryOpen && !NoticeCenterOpen && !HasDetail && !HistoryOpen)
+            OpenStartupLoginForExpiredCredential(previous);
     }
 
     private void SetNoticeStatus(string status, string bandStatus = "", bool readFailed = false)
@@ -510,12 +601,17 @@ internal sealed partial class BoardViewModel
         _noticeConnectionFeedback = feedback;
         Changed(nameof(NoticeConnectionFeedback));
         Changed(nameof(HasNoticeConnectionFeedback));
+        Changed(nameof(StartupFeedback));
+        Changed(nameof(HasStartupFeedback));
     }
 
     private CancellationTokenSource BeginNoticeRequest()
     {
         var request = new CancellationTokenSource(TimeSpan.FromSeconds(24));
         _noticeRequest = request;
+        Changed(nameof(StartupLoginBusy));
+        Changed(nameof(StartupActionLabel));
+        Changed(nameof(HasStartupFeedback));
         RaiseCommandStates();
         return request;
     }
@@ -524,6 +620,9 @@ internal sealed partial class BoardViewModel
     {
         if (_noticeRequest != request) return;
         _noticeRequest = null;
+        Changed(nameof(StartupLoginBusy));
+        Changed(nameof(StartupActionLabel));
+        Changed(nameof(HasStartupFeedback));
         RaiseCommandStates();
     }
 
@@ -531,6 +630,9 @@ internal sealed partial class BoardViewModel
     {
         var request = _noticeRequest;
         _noticeRequest = null;
+        Changed(nameof(StartupLoginBusy));
+        Changed(nameof(StartupActionLabel));
+        Changed(nameof(HasStartupFeedback));
         request?.Cancel();
         RaiseCommandStates();
     }

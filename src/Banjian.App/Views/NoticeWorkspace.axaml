@@ -195,7 +195,7 @@
           <Border VerticalAlignment="Top" Padding="16" Background="#2B211E" BorderBrush="#6E433B"
                   BorderThickness="1" CornerRadius="12">
             <StackPanel Spacing="10">
-              <TextBlock Text="将清除当前 Windows 用户保存的学校登录，并返回演示板。"
+              <TextBlock Text="{Binding DisconnectExplanationText}"
                          AutomationProperties.AutomationId="NoticeDisconnectExplanation"
                          FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
                          Foreground="{DynamicResource ClassroomControlText}" />
@@ -218,7 +218,7 @@
 
           <Grid IsVisible="{Binding NoticeConnectionFormOpen}" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,10,0,0">
             <Button x:Name="DisconnectRequest" HorizontalAlignment="Left"
-                    Content="断开并返回演示…" Classes="classroom-action notice-disconnect"
+                    Content="{Binding DisconnectRequestLabel}" Classes="classroom-action notice-disconnect"
                     IsVisible="{Binding ShowSchoolNoticeBoard}"
                     AutomationProperties.AutomationId="RequestNoticeDisconnect" Command="{Binding RequestNoticeDisconnectCommand}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
@@ -233,7 +233,7 @@
                       Spacing="8" HorizontalAlignment="Right" Margin="0,10,0,0">
             <Button x:Name="CancelDisconnect" Content="取消" Classes="classroom-action quiet"
                     AutomationProperties.AutomationId="CancelNoticeDisconnect" Command="{Binding CancelNoticeDisconnectCommand}" />
-            <Button Content="断开并返回演示" Classes="classroom-action notice-disconnect-confirm"
+            <Button Content="{Binding DisconnectConfirmLabel}" Classes="classroom-action notice-disconnect-confirm"
                     AutomationProperties.AutomationId="ConfirmNoticeDisconnect" Command="{Binding DisconnectNoticesCommand}" />
           </StackPanel>
         </StackPanel>

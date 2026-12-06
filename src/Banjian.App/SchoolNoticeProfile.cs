@@ -7,8 +7,13 @@ namespace Banjian;
 
 internal sealed record SavedNoticeScreen(string Origin, string SchoolCode, string LoginCode, SchoolScreenSession? Session);
 
+internal enum SavedNoticeState { Missing, Usable, SessionMissing, MalformedOrUnreadable }
+
+internal sealed record NoticeStartupRead(SavedNoticeState State, SavedNoticeScreen? Saved);
+
 internal sealed class SchoolNoticeProfile(string profile)
 {
+    private const int MaxSessionBytes = 64 * 1024;
     private readonly string _sessionPath = Path.Combine(profile, "notice-screen.dpapi");
     private readonly string _seedPath = Path.Combine(profile, "notice-screen-id");
 
@@ -18,6 +23,42 @@ internal sealed class SchoolNoticeProfile(string profile)
         byte[] clear = ProtectedData.Unprotect(File.ReadAllBytes(_sessionPath), null, DataProtectionScope.CurrentUser);
         try { return JsonSerializer.Deserialize<SavedNoticeScreen>(clear); }
         finally { CryptographicOperations.ZeroMemory(clear); }
+    }
+
+    /// <summary>
+    /// Read-only startup diagnosis. Unlike <see cref="Load"/>, this never throws for a damaged
+    /// profile and never deletes the original file.
+    /// </summary>
+    public NoticeStartupRead ReadStartup()
+    {
+        if (!OperatingSystem.IsWindows() || !File.Exists(_sessionPath)) return new(SavedNoticeState.Missing, null);
+        try
+        {
+            var file = new FileInfo(_sessionPath);
+            if (file.Length is < 1 or > MaxSessionBytes) return new(SavedNoticeState.MalformedOrUnreadable, null);
+            byte[] protectedBytes = File.ReadAllBytes(_sessionPath);
+            byte[] clear = ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+            try
+            {
+                SavedNoticeScreen? saved = JsonSerializer.Deserialize<SavedNoticeScreen>(clear);
+                if (saved is null || !SchoolNoticeClient.TryOrigin(saved.Origin, out _) ||
+                    string.IsNullOrWhiteSpace(saved.SchoolCode) || string.IsNullOrWhiteSpace(saved.LoginCode) ||
+                    saved.SchoolCode.Length > 512 || saved.LoginCode.Length > 512)
+                    return new(SavedNoticeState.MalformedOrUnreadable, null);
+                if (saved.Session is not { } session ||
+                    string.IsNullOrWhiteSpace(session.Token) || string.IsNullOrWhiteSpace(session.BindingId) ||
+                    string.IsNullOrWhiteSpace(session.SchoolId) || string.IsNullOrWhiteSpace(session.ClassName))
+                    return new(SavedNoticeState.SessionMissing, saved);
+                return new(SavedNoticeState.Usable, saved);
+            }
+            finally { CryptographicOperations.ZeroMemory(clear); }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            CryptographicException or JsonException or NotSupportedException or ArgumentException or
+            InvalidOperationException)
+        {
+            return new(SavedNoticeState.MalformedOrUnreadable, null);
+        }
     }
 
     public void Save(SavedNoticeScreen connection)

@@ -8,6 +8,14 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Contains(SchoolAccessPresetStore.ProvisionArgument, StringComparer.Ordinal))
+        {
+            Environment.ExitCode = args is [SchoolAccessPresetStore.ProvisionArgument, var envelope]
+                ? SchoolAccessPresetStore.ProvisionMachine(envelope)
+                : 2;
+            return;
+        }
+
         if (args.Contains("--study-companion", StringComparer.Ordinal))
         {
             Environment.ExitCode = args is ["--study-companion"] ? StartStudyCompanion() : 2;
@@ -19,6 +27,7 @@ internal static class Program
             ? BoardPresentation.Ledger : BoardPresentation.Spread;
 
         bool entryPreview = args.Contains("--vs-entry-preview", StringComparer.Ordinal);
+        bool boardOnlyPreview = entryPreview || args.Contains("--vs-local-profile", StringComparer.Ordinal);
         string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian");
         int option = Array.IndexOf(args, "--profile");
         if (entryPreview)
@@ -40,7 +49,13 @@ internal static class Program
         using var session = new Mutex(true, $"Local\\Banjian-{key}", out bool first);
         if (!first) return;
 
-        AppBuilder.Configure(() => new App { Profile = profile, Presentation = presentation, EntryPreview = entryPreview })
+        AppBuilder.Configure(() => new App
+            {
+                Profile = profile,
+                Presentation = presentation,
+                EntryPreview = entryPreview,
+                StartupPolicy = boardOnlyPreview ? StartupLoginPolicy.BoardOnly : StartupLoginPolicy.Auto
+            })
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime([]);
     }

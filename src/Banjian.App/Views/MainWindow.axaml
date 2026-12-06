@@ -162,6 +162,7 @@
                             <Binding Path="!HasDetail" />
                             <Binding Path="!NoticeCenterOpen" />
                             <Binding Path="!HistoryOpen" />
+                            <Binding Path="!StartupLoginOpen" />
                         </MultiBinding>
                     </ContentControl.IsEnabled>
                 </ContentControl>
@@ -287,6 +288,9 @@
                                            KeyboardNavigation.TabNavigation="Cycle" />
                 <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="False" IsEnabled="False"
                                        KeyboardNavigation.TabNavigation="Cycle" />
+                <views:StartupLoginView x:Name="StartupLoginPanel"
+                                        IsVisible="{Binding StartupLoginOpen}"
+                                        KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>
             <Button x:Name="KeyboardCloseEntry" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Top"
                     Classes="classroom-action choice" MinHeight="44" MinWidth="112"

@@ -58,6 +58,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "{commonprograms}\Banjian"; Filename: "{app}\{#MainExe}"; WorkingDir: "{app}"; Comment: "{cm:ShortcutComment}"
 Name: "{commondesktop}\Banjian"; Filename: "{app}\{#MainExe}"; WorkingDir: "{app}"; Comment: "{cm:ShortcutComment}"; Tasks: desktopicon
 
+[Registry]
+Root: HKLM64; Subkey: "Software\Banjian\Installer"; ValueType: dword; ValueName: "SchoolAccessProvisioningVersion"; ValueData: "1"; Flags: uninsdeletevalue
+
 [CustomMessages]
 chinesesimplified.ShortcutComment=班笺作业板
 chinesesimplified.Busy=请在所有 Windows 会话中关闭班笺（包括自习内打开的班笺），并关闭其他班笺安装或卸载窗口，再重试。安装程序不会关闭正在运行的班笺。
@@ -273,4 +276,24 @@ end;
 procedure DeinitializeUninstall;
 begin
   UnlockMaintenance;
+end;
+
+procedure DeliverSchoolAccess;
+var
+  Preset: String;
+  Index, ResultCode: Integer;
+begin
+  Preset := ExpandConstant('{param:NPSCHOOLACCESS|}');
+  if (Length(Preset) = 0) or (Length(Preset) > 10923) then Exit;
+  for Index := 1 to Length(Preset) do
+    if Pos(Preset[Index], 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_') = 0 then Exit;
+  if not Exec(ExpandConstant('{app}\{#MainExe}'), '--provision-school-access ' + Preset,
+              ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+    Log('School access preset could not be delivered.');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    DeliverSchoolAccess;
 end;
