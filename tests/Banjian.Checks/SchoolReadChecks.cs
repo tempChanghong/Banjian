@@ -21,7 +21,29 @@ internal static class SchoolReadChecks
         await ExpireNoticeBetweenPagesAsync();
         await ReadTerminalRejectionAsync();
         await ReadPublicationHistoryAsync();
+        await ReadRetryAfterAsync();
         await SchoolPublicationEditChecks.RunAsync();
+    }
+
+    private static async Task ReadRetryAfterAsync()
+    {
+        using var http = new HttpClient(new ScriptedHandler(() =>
+        {
+            HttpResponseMessage response = Json(HttpStatusCode.TooManyRequests, """{"success":false,"code":"RATE_LIMITED"}""");
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(60));
+            return response;
+        }));
+        try
+        {
+            await new SchoolNoticeClient(http).ReadAsync(Origin, Session, BoardDate, CancellationToken.None);
+        }
+        catch (SchoolNoticeException error)
+        {
+            Require(error.Status == HttpStatusCode.TooManyRequests && error.RetryAfter == TimeSpan.FromSeconds(60),
+                "a delta-seconds Retry-After is captured once as a cooldown duration");
+            return;
+        }
+        throw new InvalidOperationException("a 429 response must surface its Retry-After cooldown");
     }
 
     private static async Task ReadTerminalRejectionAsync()

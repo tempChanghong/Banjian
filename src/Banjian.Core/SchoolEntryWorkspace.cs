@@ -20,6 +20,10 @@ public sealed class SchoolEntryWorkspace
     public IReadOnlyList<SchoolEntryDraft> Drafts => _state.Drafts;
     public IReadOnlyList<SchoolEntryOperation> Results => _state.Results;
     public bool HasUnresolved => _state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
+    public bool HasUnresolvedFor(SchoolEntryChoice choice) => HasUnresolvedFor(choice.SubjectId, choice.TargetId);
+    public bool HasUnresolvedFor(string subjectId, string targetId) =>
+        _state.Results.Any(item => item.Draft.SubjectId == subjectId && item.Draft.TargetId == targetId &&
+            item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
 
     public SchoolEntryWorkspace(string profile, SchoolEntryScope scope, IReadOnlyList<SchoolEntryDraft>? initialDrafts = null)
     {
@@ -55,7 +59,7 @@ public sealed class SchoolEntryWorkspace
     public SchoolEntryOperation Queue(SchoolEntryChoice choice)
     {
         var draft = _state.Drafts.SingleOrDefault(item => IsTarget(item, choice));
-        if (HasUnresolved || draft is null || !draft.IsValid)
+        if (HasUnresolvedFor(choice) || draft is null || !draft.IsValid)
             throw new InvalidDataException("当前作业无法发布，原草稿已保留。");
         var queued = new SchoolEntryOperation(Guid.NewGuid(), Normalize(draft), choice, SchoolEntryState.Unsent);
         // Keep the last settled operation per target, including across application restarts.

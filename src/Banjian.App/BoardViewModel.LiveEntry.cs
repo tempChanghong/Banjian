@@ -41,10 +41,11 @@ internal sealed partial class BoardViewModel
     private string? _liveSubjectId;
     private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _lastClosedLiveDraft;
     private bool _liveReachable;
-    private DateTimeOffset _liveNextContextRead;
+    private long _liveNextContextReadAt;
     private bool _liveContextRateLimited;
     private string _liveDraftStorageError = "";
     private Guid? _checkedMissing;
+    private Guid? _selectedLiveRecovery;
     private Guid? _confirmRetry;
     private Guid? _liveLookup;
     private Guid? _liveRetry;
@@ -94,8 +95,8 @@ internal sealed partial class BoardViewModel
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
     public bool CanPublishLive => !HasLiveJob && CanEditLiveDraft && (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
         ? LocalCardDraft is { IsValid: true } edited && edited != _localCardEdit!.Original
-        : _schoolNotices && _liveWorkspace is { HasUnresolved: false } &&
-            _liveSelected?.LiveChoice is { } choice && DraftFor(choice) is { IsValid: true });
+        : _schoolNotices && _liveWorkspace is { } workspace &&
+            _liveSelected?.LiveChoice is { } choice && !workspace.HasUnresolvedFor(choice) && DraftFor(choice) is { IsValid: true });
     public IReadOnlyList<LiveEntrySubject> LiveSubjects { get; private set; } = [];
     public IReadOnlyList<EntryRow> LiveTargets { get; private set; } = [];
     public bool HasSingleLiveTarget => LiveTargets.Count == 1;
@@ -132,7 +133,7 @@ internal sealed partial class BoardViewModel
     public bool ShowLiveChooseTargetHint => _schoolNotices && !IsEditingBoardCard && _liveContext is { SupportsPublication: true } &&
         HasMultipleLiveTargets && _liveSelected is null && !LiveDestinationNeedsConfirmation &&
         !HasLiveJob && !HasLiveRecovery && !HasFeedback && !HasLiveDraftStorageError;
-    public bool ShowLiveFooterStatus => !ShowLiveRecovery && !ShowLiveBringDateLink && !ShowLiveChooseTargetHint;
+    public bool ShowLiveFooterStatus => (!ShowLiveRecovery || HasFeedback) && !ShowLiveBringDateLink && !ShowLiveChooseTargetHint;
     public IReadOnlyList<EntryRow> LiveChoices { get; private set; } = [];
     public ICommand SelectLiveChoiceCommand { get; private set; } = null!;
     public ICommand RetryLiveCommand { get; private set; } = null!;
@@ -141,6 +142,10 @@ internal sealed partial class BoardViewModel
     public string LiveDraftStorageError => _liveDraftStorageError;
     public bool HasLiveDraftStorageError => _liveDraftStorageError.Length > 0;
     public EntryRow? LiveRecovery { get; private set; }
+    public int LiveRecoveryCount { get; private set; }
+    public bool HasMultipleLiveRecoveries => LiveRecoveryCount > 1;
+    public string LiveRecoveryCycleLabel { get; private set; } = "";
+    public ICommand CycleLiveRecoveryCommand { get; private set; } = null!;
     public bool HasLiveRecovery => LiveRecovery is not null;
     public bool ShowLiveRecovery => !IsEditingBoardCard && HasLiveRecovery && (!HasLiveJob || _liveLookup is not null || _liveRetry is not null);
     public string LiveRecoveryDetail
@@ -160,10 +165,10 @@ internal sealed partial class BoardViewModel
             bool available = IsLiveDestinationAvailable(operation.Choice);
             if (_checkedMissing == id)
                 return available ? "暂未查到原回执，原提交仍待核实。"
-                    : "暂未查到原回执，原去向已失效。请稍后再查。";
+                    : "暂未查到原回执，原去向已失效（已转为只读归档，其他科目可照常发布）。";
             return available
-                ? "请先查原回执。结案前暂不能发布新作业。"
-                : "原去向已失效。请查原回执，确认后才能发布新作业。";
+                ? "请先查原回执。此去向结案前暂不能重复发布。"
+                : "原去向已失效，原提交已转为只读归档，可继续查原回执；其他科目可照常发布。";
         }
     }
     public event Action? LiveSelectionChangedByUser;
@@ -213,6 +218,7 @@ internal sealed partial class BoardViewModel
             var subject = (LiveEntrySubject)value!;
             if (subject.Id == _liveSubjectId || !FlushDrafts()) return;
             SetFeedback("");
+            _selectedLiveRecovery = null;
             SetLiveSubject(subject.Id);
             UpdateLiveEntry();
             LiveSelectionChangedByUser?.Invoke();
@@ -223,6 +229,7 @@ internal sealed partial class BoardViewModel
             var row = (EntryRow)value!;
             bool changed = _liveSelected != row;
             SetFeedback("");
+            _selectedLiveRecovery = null;
             _liveDestinationToReview = null;
             _liveSelected = row;
             UpdateLiveEntry();
@@ -255,6 +262,8 @@ internal sealed partial class BoardViewModel
         },
             value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
                 operation.RequestId == LiveRecovery?.LiveOperation?.RequestId && CanRetryLiveOperation(operation));
+        CycleLiveRecoveryCommand = Command(_ => CycleLiveRecovery(),
+            _ => _schoolNotices && Editing && !IsEditingBoardCard && !HasLiveJob && HasMultipleLiveRecoveries);
         SyncLiveBinding();
     }
 
@@ -283,11 +292,15 @@ internal sealed partial class BoardViewModel
         _liveScreen = screen;
         _liveSubjectId = null;
         _liveReachable = false;
-        _liveNextContextRead = default;
+        ResetLiveContextRead();
         _liveContextRateLimited = false;
         _liveContext = null;
         SetFeedback("");
         _liveWorkspace = null;
+        _checkedMissing = null;
+        _selectedLiveRecovery = null;
+        _confirmRetry = null;
+        _liveRecoveryDetail = null;
         SyncSchoolEditWorkspace();
         RebuildLiveChoices();
         if (!_schoolNotices && screen is not null)
@@ -323,7 +336,7 @@ internal sealed partial class BoardViewModel
         if (!_schoolNotices) return;
         SyncLiveBinding();
         if (_liveRead is not null || IsPublishingLive || _liveScreen is not { Session: { } session } saved ||
-            saved != _noticeScreen || (DateTimeOffset.UtcNow < _liveNextContextRead && (!force || _liveContextRateLimited))) return;
+            saved != _noticeScreen || (!IsLiveContextReadDue() && (!force || _liveContextRateLimited))) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(18));
         _liveRead = request;
         try
@@ -334,7 +347,7 @@ internal sealed partial class BoardViewModel
                 _liveLookup is not null && _liveJobWorkspace is { } lookup &&
                 context.Scope(origin, lookup.Scope.Date) != lookup.Scope) return;
             _liveReachable = ApplyVerifiedLiveContext(saved, session, context);
-            _liveNextContextRead = DateTimeOffset.UtcNow.AddSeconds(_liveReachable ? 60 : 5);
+            ScheduleLiveContextRead(TimeSpan.FromSeconds(_liveReachable ? 60 : 5));
             _liveContextRateLimited = false;
         }
         catch (SchoolNoticeException error) when (_liveRead == request && saved == _noticeScreen && error.IsBindingRevoked)
@@ -349,7 +362,7 @@ internal sealed partial class BoardViewModel
             TimeSpan timeout = TimeSpan.FromSeconds(15);
             if (_liveContextRateLimited && error is SchoolNoticeException { RetryAfter: { } retry } && retry > timeout)
                 timeout = retry;
-            _liveNextContextRead = DateTimeOffset.UtcNow + timeout;
+            ScheduleLiveContextRead(timeout);
         }
         finally
         {
@@ -360,6 +373,22 @@ internal sealed partial class BoardViewModel
             }
         }
     }
+
+    private void ScheduleLiveContextRead(TimeSpan delay)
+    {
+        long frequency = _schoolClock.TimestampFrequency > 0 ? _schoolClock.TimestampFrequency : TimeSpan.TicksPerSecond;
+        double ticks = Math.Max(0, delay.TotalSeconds) * frequency;
+        long offset = ticks >= long.MaxValue ? long.MaxValue : (long)Math.Ceiling(ticks);
+        long now = _schoolClock.GetTimestamp();
+        _liveNextContextReadAt = now > long.MaxValue - offset ? long.MaxValue : now + offset;
+    }
+
+    internal void ResetLiveContextRead()
+    {
+        _liveNextContextReadAt = _schoolClock.GetTimestamp();
+    }
+
+    private bool IsLiveContextReadDue() => _schoolClock.GetElapsedTime(_liveNextContextReadAt) >= TimeSpan.Zero;
 
     private bool ApplyVerifiedLiveContext(SavedNoticeScreen saved, SchoolScreenSession session, SchoolEntryContext context)
     {
@@ -394,6 +423,7 @@ internal sealed partial class BoardViewModel
         {
             _liveWorkspace = null;
             _liveSelected = null;
+            _selectedLiveRecovery = null;
             _liveDestinationToReview = null;
             RebuildLiveChoices();
         }
@@ -414,6 +444,7 @@ internal sealed partial class BoardViewModel
                 RunLocal(() => _liveWorkspace = _liveJobWorkspace?.Scope == scope
                     ? _liveJobWorkspace : new SchoolEntryWorkspace(_entryProfile, scope, initialDrafts), clearFeedback: false);
                 _checkedMissing = null;
+                _selectedLiveRecovery = null;
                 _confirmRetry = null;
                 _liveRecoveryDetail = null;
                 RebuildLiveChoices();
@@ -528,11 +559,44 @@ internal sealed partial class BoardViewModel
         UpdateLiveEntry();
     }
 
+    private void CycleLiveRecovery()
+    {
+        var unresolved = _liveWorkspace?.Results
+            .Where(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent)
+            .ToArray();
+        if (unresolved is not { Length: > 1 }) return;
+        int current = Array.FindIndex(unresolved, item => item.RequestId == _selectedLiveRecovery);
+        _selectedLiveRecovery = unresolved[(current + 1) % unresolved.Length].RequestId;
+        _confirmRetry = null;
+        UpdateLiveEntry();
+    }
+
     private EntryRow? FindLiveRecovery()
     {
-        var operation = _liveWorkspace?.Results.FirstOrDefault(item => item.State == SchoolEntryState.Pending) ??
-            _liveWorkspace?.Results.FirstOrDefault(item => item.State == SchoolEntryState.Unsent);
-        if (operation is null) return null;
+        var unresolved = _liveWorkspace?.Results
+            .Where(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent)
+            .ToArray();
+        LiveRecoveryCount = unresolved?.Length ?? 0;
+        var operation = unresolved is { Length: > 0 }
+            ? (_selectedLiveRecovery is { } pinned
+                ? unresolved.FirstOrDefault(item => item.RequestId == pinned)
+                : null)
+              ?? (_liveSelected?.LiveChoice is { } selected
+                  ? unresolved.FirstOrDefault(item => SameLiveDestination(item.Choice, selected))
+                  : null)
+              ?? unresolved.FirstOrDefault(item => item.State == SchoolEntryState.Pending && IsLiveDestinationAvailable(item.Choice))
+              ?? unresolved.FirstOrDefault(item => item.State == SchoolEntryState.Pending)
+              ?? unresolved[0]
+            : null;
+        if (operation is null)
+        {
+            _selectedLiveRecovery = null;
+            LiveRecoveryCycleLabel = "";
+            return null;
+        }
+        _selectedLiveRecovery = operation.RequestId;
+        int index = Array.IndexOf(unresolved!, operation);
+        LiveRecoveryCycleLabel = unresolved!.Length > 1 ? $"切换 ({index + 1}/{unresolved.Length})" : "";
         bool mayRetry = CanRetryLiveOperation(operation);
         if (!mayRetry && _confirmRetry == operation.RequestId)
         {
@@ -565,12 +629,15 @@ internal sealed partial class BoardViewModel
             nameof(LiveNeedsBringDate), nameof(ShowLiveBringDateLink),
             nameof(ShowLiveBodyCaption), nameof(HasLiveOptionalText), nameof(LiveBodyCaption), nameof(LivePublishLabel),
             nameof(LiveFooterStatus), nameof(ShowLiveFooterStatus), nameof(ShowLiveChooseTargetHint), nameof(HasLiveJob),
-            nameof(LiveRecovery), nameof(ShowLiveRecovery), nameof(LiveRecoveryDetail),
+            nameof(LiveRecovery), nameof(HasMultipleLiveRecoveries), nameof(LiveRecoveryCycleLabel),
+            nameof(ShowLiveRecovery), nameof(LiveRecoveryDetail),
             nameof(ShowEntryAction), nameof(EntryActionLabel), nameof(SyncLabel), nameof(ActiveSubject),
             nameof(IsSchoolCardEditing), nameof(SchoolEditLoading), nameof(ShowSchoolEditRecovery), nameof(SchoolEditStatus),
             nameof(HasSchoolEditStatus), nameof(SchoolEditRequestNumber), nameof(SchoolEditReloadLabel), nameof(CanVerifySchoolEdit),
             nameof(CanRetrySchoolEdit), nameof(CanReloadSchoolEditVersion), nameof(ShowSchoolEditReload), nameof(ShowSchoolEditReview),
             nameof(SchoolEditReviewFields), nameof(CanOpenSchoolEditEntries), nameof(SchoolEditDraftUnavailable), nameof(CanDiscardSchoolEditDraft),
+            nameof(HasSchoolEditRecoveries), nameof(HasUnreadableSchoolEditWorkspaces), nameof(UnreadableSchoolEditWorkspaces),
+            nameof(SchoolEditDiscoveryStatus),
             nameof(LiveValidationText), nameof(HasLiveValidationText) })
             Changed(property);
         RaiseCommandStates();
@@ -639,6 +706,7 @@ internal sealed partial class BoardViewModel
                 : workspace.Queue(currentChoice);
             var sending = workspace.Begin(item.RequestId);
             postedId = item.RequestId;
+            _selectedLiveRecovery = item.RequestId;
             UpdateLiveEntry();
             try
             {
@@ -771,7 +839,9 @@ internal sealed partial class BoardViewModel
 
     private void CompleteLiveSave(string message)
     {
-        if (_liveWorkspace?.HasUnresolved == true)
+        if (_liveWorkspace?.Results.Any(item =>
+                item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent &&
+                IsLiveDestinationAvailable(item.Choice)) == true)
         {
             SetFeedback(message);
             return;
@@ -799,7 +869,7 @@ internal sealed partial class BoardViewModel
     {
         // A read begun before the saved write may return an older board.
         if (!_noticeConnectionOpen && _noticeRequest is not null) CancelNoticeRequest();
-        if (!_noticeRateLimited) _noticeNextRead = DateTimeOffset.UtcNow;
+        if (!NoticeRateLimited) ResetNoticeNextRead();
         if (CanRefreshNotices()) _ = ReadNoticesAsync();
     }
 

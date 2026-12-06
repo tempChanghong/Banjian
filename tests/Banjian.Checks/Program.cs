@@ -95,6 +95,27 @@ try
     Require(live.HasUnresolved && live.Results.Any(item => item.RequestId == oldUnsent.RequestId && item.State == SchoolEntryState.Unsent) &&
         live.Drafts.Any(item => item == mathDraft), "legacy unsent operations keep their original IDs and lookup preserves a newer draft");
 
+    // Per-destination isolation: an unresolved operation for one destination must not block queueing or saving another destination.
+    var isoScope = liveScope with { Date = liveScope.Date.AddDays(-2) };
+    var chinese = new SchoolEntryChoice("chinese", "语文", "class", "高二 4 班", false);
+    var iso = new SchoolEntryWorkspace(profile, isoScope);
+    iso.Stage(mathDraft);
+    iso.Stage(new SchoolEntryDraft("chinese", "class", "语文正常作业", "", "", ""));
+    var mathOp = iso.Queue(math);
+    iso.Begin(mathOp.RequestId);
+    Require(iso.HasUnresolvedFor(math) && !iso.HasUnresolvedFor(chinese),
+        "unresolved live operation is isolated to its affected destination");
+    RequireThrows<InvalidDataException>(() => iso.Queue(math),
+        "same pending destination still refuses duplicate queue");
+    var chineseOp = iso.Queue(chinese);
+    iso.Begin(chineseOp.RequestId);
+    iso.Accept(chineseOp.RequestId);
+    var reloadedIso = new SchoolEntryWorkspace(profile, isoScope);
+    Require(reloadedIso.Results.Any(item => item.RequestId == mathOp.RequestId && item.State == SchoolEntryState.Pending) &&
+        reloadedIso.Results.Any(item => item.RequestId == chineseOp.RequestId && item.State == SchoolEntryState.Saved) &&
+        reloadedIso.Drafts.Single() == mathDraft,
+        "independent subject saves cleanly while preserving unresolved destination draft and original ID across reload");
+
     Require(BoardLayout.Calculate(1600, 900, false, 0, false).Columns == 3, "wide board uses three columns");
     Require(BoardLayout.Calculate(1150, 720, false, 0, false).Columns == 2, "narrow board uses two readable columns");
     Require(BoardLayout.Calculate(1520, 880, true, 0, false).Split, "wide editor retains a two-column board");
@@ -103,25 +124,19 @@ try
         "the keyboard inset stays active when the editor switches to full width");
 
     await SchoolReadChecks.RunAsync();
+    NoticeRefreshScheduleChecks.Run();
 
-    Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout and school board reads.");
+    Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout, fault-tolerant recovery timing and school board reads.");
 }
 finally
 {
-    // The OS names the isolated directory. Delete only the paths created by this test.
-    if (Directory.Exists(profile))
+    // The OS names the isolated directory. Delete only the profile this test created.
+    try
     {
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(profile, "boards"))) File.Delete(file);
-        Directory.Delete(Path.Combine(profile, "boards"));
-        File.Delete(Path.Combine(profile, "trial-receipts.json"));
-        string schoolDrafts = Path.Combine(profile, "school-homework");
-        if (Directory.Exists(schoolDrafts))
-        {
-            foreach (string file in Directory.EnumerateFiles(schoolDrafts)) File.Delete(file);
-            Directory.Delete(schoolDrafts);
-        }
-        Directory.Delete(profile);
+        if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true);
     }
+    catch (IOException) { }
+    catch (UnauthorizedAccessException) { }
 }
 
 static void Require(bool condition, string description)

@@ -31,6 +31,7 @@ internal static partial class DesktopChecks
             {
                 await CheckRenamedDestination();
                 await CheckRemovedDestination();
+                await CheckMultipleRemovedArchives();
                 await CheckRejectedAfterRebinding();
                 await CheckCapabilityLoss();
                 await CheckLockedCapabilityCache();
@@ -112,14 +113,14 @@ internal static partial class DesktopChecks
             await EditChinese(board, model, "核对旧作业时录入的语文草稿");
             await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
             Require(model.LiveRecovery?.LiveOperation is { State: SchoolEntryState.Pending, RequestId: var pending } &&
-                    pending == original.RequestId && model.CanEditLiveDraft && !model.CanPublishLive,
-                "Ordinary 404 preserves the pending number after its destination is removed", checks);
+                    pending == original.RequestId && model.CanEditLiveDraft && model.CanPublishLive,
+                "Ordinary 404 preserves the pending number after its destination is removed while allowing other subjects to publish", checks);
 
             Require(model.LiveRecovery is { MayRetry: false } && !model.RetryLiveCommand.CanExecute(model.LiveRecovery) &&
                     Named<Button>(board, "LiveVerifyReceipt").IsEffectivelyEnabled &&
                     !board.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible &&
                         AutomationProperties.GetAutomationId(button) == "LiveRetryOperation"),
-                "The original lookup remains available but retry is hidden and disabled for an invalid destination", checks);
+                "The original lookup remains available as a read-only archive while retry is hidden and disabled for an invalid destination", checks);
             AssertRecoveryUI(board, model, Named<Button>(board, "LiveVerifyReceipt"), "原去向已失效");
             await Snapshot(board, output, "01-missing-historical-receipt.png");
             model.RetryLiveCommand.Execute(model.LiveRecovery);
@@ -129,22 +130,82 @@ internal static partial class DesktopChecks
                     { RequestId: var retained, State: SchoolEntryState.Pending } && retained == original.RequestId,
                 "A removed destination cannot produce a POST, a new request number or a new publication", checks);
 
+            // Publish the independent Chinese subject while the revoked Math destination stays archived as Pending (404).
+            feed.LosePostResponse = false;
+            await Invoke(Named<Button>(board, "LivePublish"));
+            await WaitForNotice(() => !model.HasLiveJob && !model.EntryOpen);
+            var afterChinese = ReadWorkspace(profile, original.Scope);
+            Guid chineseId = feed.Attempts.Length >= 2 ? feed.Attempts[1].RequestId : Guid.Empty;
+            Require(feed.Attempts.Length == 2 && feed.Attempts[1].Subject == "chinese" &&
+                    chineseId != original.RequestId &&
+                    afterChinese.Results.Any(r => r.RequestId == original.RequestId && r.State == SchoolEntryState.Pending) &&
+                    afterChinese.Results.Any(r => r.RequestId == chineseId && r.State == SchoolEntryState.Saved) &&
+                    afterChinese.Drafts.Single().SubjectId == "math" && model.ShowEntryAction,
+                "Other subjects publish with their own request ID while preserving the revoked destination archive and draft", checks);
+
+            // Reopen and verify that a late receipt for the revoked Math destination still settles by original RequestId.
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            Require(model.LiveRecovery?.LiveOperation is { RequestId: var stillPending, State: SchoolEntryState.Pending } &&
+                    stillPending == original.RequestId,
+                "Reopening still presents the revoked destination read-only archive", checks);
+
             feed.Receipt = EntryReceiptOutcome.WrongBinding;
             await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
             Require(model.LiveRecovery?.LiveOperation is { RequestId: var mismatch, State: SchoolEntryState.Pending } &&
-                    mismatch == original.RequestId && !model.CanPublishLive,
+                    mismatch == original.RequestId,
                 "A well-formed original-number reply with a different binding cannot settle the pending request", checks);
 
             feed.Receipt = EntryReceiptOutcome.Accepted;
             await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
             await WaitForNotice(() => !model.HasLiveJob && !model.HasLiveRecovery);
             var settled = ReadWorkspace(profile, original.Scope);
-            Require(settled.Results.Single() is
+            Require(settled.Results.Single(r => r.RequestId == original.RequestId) is
                         { RequestId: var accepted, State: SchoolEntryState.Saved, Recovered: true } && accepted == original.RequestId &&
-                    model.EntryOpen && model.CanPublishLive && model.EditorText == "核对旧作业时录入的语文草稿" &&
-                    settled.Drafts.Single().SubjectId == "chinese" && feed.Attempts.Length == 1 &&
+                    settled.Results.Single(r => r.RequestId == chineseId).State == SchoolEntryState.Saved &&
+                    settled.Drafts.Count == 0 && feed.Attempts.Length == 2 &&
                     feed.ReceiptRequests.SequenceEqual([original.RequestId, original.RequestId, original.RequestId]),
-                "A matching historical success resolves the old number without a POST and unlocks the intact second draft", checks);
+                "A matching historical success resolves the old number without a POST and preserves the published Chinese assignment", checks);
+            board.Close();
+        }
+
+        async Task CheckMultipleRemovedArchives()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var first = await PublishWithoutReply(board, model, feed);
+            await EditChinese(board, model, "回包丢失的语文作业");
+            await Invoke(Named<Button>(board, "LivePublish"));
+            await WaitForNotice(() => !model.HasLiveJob && model.HasMultipleLiveRecoveries);
+            Guid secondId = feed.Attempts[1].RequestId;
+            feed.MathRemoved = true;
+            feed.ChineseRemoved = true;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 0);
+            Guid activeFirst = model.LiveRecovery?.LiveOperation?.RequestId ?? Guid.Empty;
+            Guid activeOther = activeFirst == first.RequestId ? secondId : first.RequestId;
+            Require(model.HasMultipleLiveRecoveries &&
+                    (activeFirst == first.RequestId || activeFirst == secondId) &&
+                    model.LiveRecovery is { MayRetry: false },
+                "Two revoked pending operations expose a switcher while keeping read-only archives", checks);
+
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            Require(model.LiveRecovery?.LiveOperation?.RequestId == activeFirst &&
+                    model.LiveRecoveryDetail.Contains("原去向已失效", StringComparison.Ordinal),
+                "A missing receipt on the first revoked archive leaves it inspectable", checks);
+
+            await Invoke(Named<Button>(board, "LiveNextRecovery"));
+            Require(model.LiveRecovery?.LiveOperation?.RequestId == activeOther &&
+                    model.LiveRecovery is { MayRetry: false },
+                "Switching archives exposes the second revoked pending destination for lookup", checks);
+
+            feed.Receipt = EntryReceiptOutcome.Accepted;
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !model.HasLiveJob && !model.HasMultipleLiveRecoveries);
+            var stored = ReadWorkspace(profile, first.Scope);
+            Require(model.LiveRecovery?.LiveOperation?.RequestId == activeFirst &&
+                    stored.Results.Single(r => r.RequestId == activeFirst) is { State: SchoolEntryState.Pending } &&
+                    stored.Results.Single(r => r.RequestId == activeOther) is { State: SchoolEntryState.Saved, Recovered: true },
+                "Settling the second revoked archive leaves only the first pending archive reachable", checks);
             board.Close();
         }
 
@@ -405,8 +466,7 @@ internal static partial class DesktopChecks
                 .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             model.PreviousBoardDateCommand.Execute(null);
             feed.FeedStatus = HttpStatusCode.OK;
-            typeof(BoardViewModel).GetField("_noticeNextRead", System.Reflection.BindingFlags.NonPublic |
-                System.Reflection.BindingFlags.Instance)!.SetValue(model, DateTimeOffset.UtcNow);
+            model.ResetNoticeNextRead();
             await WaitForNotice(() => feed.FeedReads > feedReads && model.NoticeStatus.Length == 0);
             Require(feed.FeedReads == feedReads + 1 && feed.LastFeedDate == previousDate &&
                     model.BoardDockDate != boardDate && !model.ShowBoardSyncStatus,
@@ -654,8 +714,8 @@ internal static partial class DesktopChecks
             await Invoke(SubjectButton(board, "语文"));
             if (!model.CanEditLiveDraft) await Invoke(Target(board, "行政班 · 试验班"));
             Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
-            Require(model.CanEditLiveDraft && !model.CanPublishLive && model.EditorText == draft,
-                "An unrelated same-day draft remains editable while the original number is pending", checks);
+            Require(model.CanEditLiveDraft && model.CanPublishLive && model.EditorText == draft,
+                "An unrelated same-day draft remains editable and publishable while another destination's original number is pending", checks);
         }
 
         async Task Rebind(MainWindow board, BoardViewModel model, string login, string className)
@@ -717,6 +777,7 @@ internal static partial class DesktopChecks
         internal string? ReportedClassName { get; set; }
         internal string TermId { get; set; } = "term";
         internal bool MathRemoved { get; set; }
+        internal bool ChineseRemoved { get; set; }
         internal bool LosePostResponse { get; set; } = true;
         internal (HttpStatusCode Status, string Code, bool Canonical)? PostDenial { get; set; }
         internal EntryReceiptOutcome Receipt { get; set; }
@@ -840,7 +901,9 @@ internal static partial class DesktopChecks
                     binding = new { schoolId = "school", id = Capability == EntryCapabilityReply.WrongBinding ? "foreign" : binding, administrativeClassId = "room",
                         administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = 1 },
                     workspaces = new[] { new { termId = TermId, id = "room", name = RoomName, type = "ADMIN_CLASS",
-                        subjectRules = (MathRemoved ? new[] { "chinese" } : ["math", "chinese"]).Select(subjectId =>
+                        subjectRules = new[] { "math", "chinese" }
+                            .Where(subjectId => (subjectId != "math" || !MathRemoved) && (subjectId != "chinese" || !ChineseRemoved))
+                            .Select(subjectId =>
                             new { deliveryMode = "ADMIN_CLASS", subjectId }) } }
                 },
                 "/api/v2/catalog/subjects" => new[] { new { id = "math", name = MathName }, new { id = "chinese", name = "语文" } },

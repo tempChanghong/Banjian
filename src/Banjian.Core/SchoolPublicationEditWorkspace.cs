@@ -13,6 +13,11 @@ public sealed record SchoolPublicationEditResult(SchoolPublicationEditOperation 
     SchoolPublicationEditReceipt? Receipt = null, string Error = "", bool Recovered = false,
     string SubjectLabel = "", string TargetLabel = "");
 
+public sealed record UnreadableSchoolPublicationEditWorkspace(DateOnly Date, string Path, string Message, bool IsTransient);
+
+public sealed record SchoolPublicationEditDiscovery(IReadOnlyList<SchoolPublicationEditWorkspace> Workspaces,
+    IReadOnlyList<UnreadableSchoolPublicationEditWorkspace> Unreadable);
+
 public sealed class SchoolPublicationEditWorkspace
 {
     // Keep the raw baseline metadata in the edit journal without serializing it on public history views.
@@ -54,15 +59,45 @@ public sealed class SchoolPublicationEditWorkspace
     }
 
     public static SchoolPublicationEditWorkspace? FindPendingWorkspace(string profile, SchoolEntryScope scope) =>
-        EnumerateWorkspaces(profile, scope).FirstOrDefault(workspace => workspace.HasUnresolved);
+        DiscoverPendingWorkspaces(profile, scope).Workspaces.FirstOrDefault();
 
     public static IReadOnlyList<SchoolPublicationEditWorkspace> FindPendingWorkspaces(string profile, SchoolEntryScope scope) =>
-        EnumerateWorkspaces(profile, scope).Where(workspace => workspace.HasUnresolved).ToArray();
+        DiscoverPendingWorkspaces(profile, scope).Workspaces;
 
     public static IReadOnlyList<SchoolPublicationEditWorkspace> FindRecoverableWorkspaces(string profile, SchoolEntryScope scope) =>
-        EnumerateWorkspaces(profile, scope).Where(workspace => workspace.HasUnresolved || workspace.EnumerateUnsentDrafts().Any()).ToArray();
+        DiscoverRecoverableWorkspaces(profile, scope).Workspaces;
 
-    private static IEnumerable<SchoolPublicationEditWorkspace> EnumerateWorkspaces(string profile, SchoolEntryScope scope)
+    public static SchoolPublicationEditDiscovery DiscoverPendingWorkspaces(string profile, SchoolEntryScope scope) =>
+        DiscoverWorkspaces(profile, scope, workspace => workspace.HasUnresolved);
+
+    public static SchoolPublicationEditDiscovery DiscoverRecoverableWorkspaces(string profile, SchoolEntryScope scope) =>
+        DiscoverWorkspaces(profile, scope, workspace => workspace.HasUnresolved || workspace.UnsentDrafts.Count > 0);
+
+    private static SchoolPublicationEditDiscovery DiscoverWorkspaces(string profile, SchoolEntryScope scope,
+        Func<SchoolPublicationEditWorkspace, bool> include)
+    {
+        var workspaces = new List<SchoolPublicationEditWorkspace>();
+        var unreadable = new List<UnreadableSchoolPublicationEditWorkspace>();
+        foreach (var (date, path) in EnumerateWorkspaceFiles(profile, scope))
+        {
+            try
+            {
+                var workspace = new SchoolPublicationEditWorkspace(profile, scope with { Date = date });
+                if (include(workspace)) workspaces.Add(workspace);
+            }
+            catch (Exception error) when (IsUnreadable(error))
+            {
+                // A damaged or temporarily locked date never hides the other healthy dates and is never rewritten.
+                unreadable.Add(new(date, path, error.Message, error is IOException or UnauthorizedAccessException));
+            }
+        }
+        return new(workspaces.ToArray(), unreadable.ToArray());
+    }
+
+    private static bool IsUnreadable(Exception error) =>
+        error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException;
+
+    private static IEnumerable<(DateOnly Date, string Path)> EnumerateWorkspaceFiles(string profile, SchoolEntryScope scope)
     {
         if (!ValidScope(scope)) throw new InvalidDataException("作业修改范围不完整。");
         string directory = ScopeDirectory(profile, scope);
@@ -73,7 +108,7 @@ public sealed class SchoolPublicationEditWorkspace
         {
             if (!DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(path), "yyyyMMdd", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var date)) continue;
-            yield return new(profile, scope with { Date = date });
+            yield return (date, path);
         }
     }
 

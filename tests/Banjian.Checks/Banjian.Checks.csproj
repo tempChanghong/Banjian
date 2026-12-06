@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Banjian.Core/Banjian.Core.csproj" />
+    <ProjectReference Include="../../src/Banjian.App/Banjian.App.csproj" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Banjian;
 using Banjian.Core;
 
 internal static class SchoolPublicationEditWorkspaceChecks
@@ -121,18 +122,19 @@ internal static class SchoolPublicationEditWorkspaceChecks
 
             CheckMultiplePending(profile, workspace, tomorrow, current, next, draft, original);
             CheckUnsentDrafts(profile, current, next, draft, original);
+            CheckFaultTolerantDiscovery(current, next, draft, original);
 
             const string damaged = "{ invalid private edit journal";
             File.WriteAllText(journal, damaged);
-            Expect<JsonException>(() => SchoolPublicationEditWorkspace.FindPendingWorkspace(profile, tomorrow),
-                "a damaged journal in the current binding fails closed during pending discovery");
-            Expect<JsonException>(() => SchoolPublicationEditWorkspace.FindPendingWorkspaces(profile, tomorrow),
-                "the pending list surfaces corrupt journals rather than silently hiding them");
-            Expect<JsonException>(() => SchoolPublicationEditWorkspace.FindRecoverableWorkspaces(profile, tomorrow),
-                "the recovery list surfaces corrupt journals rather than silently hiding them");
-            Require(File.ReadAllText(journal) == damaged &&
-                SchoolPublicationEditWorkspace.FindPendingWorkspace(profile, tomorrow with { BindingId = "rear" }) is null,
-                "unreadable evidence stays on disk and cannot affect another binding");
+            var damagedDiscovery = SchoolPublicationEditWorkspace.DiscoverRecoverableWorkspaces(profile, tomorrow);
+            Require(damagedDiscovery.Unreadable.Single() is { IsTransient: false } damagedEntry &&
+                damagedEntry.Date == scope.Date && damagedEntry.Path == journal &&
+                damagedDiscovery.Workspaces.All(item => item.Scope.Date == tomorrow.Date),
+                "a damaged journal is reported per date without aborting discovery of healthy dates");
+            Require(File.ReadAllText(journal) == damaged, "the damaged journal remains on disk");
+            var rearDiscovery = SchoolPublicationEditWorkspace.DiscoverRecoverableWorkspaces(profile, tomorrow with { BindingId = "rear" });
+            Require(rearDiscovery.Workspaces.Count == 0 && rearDiscovery.Unreadable.Count == 0,
+                "unreadable evidence cannot affect another binding");
         }
         finally
         {
@@ -248,6 +250,92 @@ internal static class SchoolPublicationEditWorkspaceChecks
             oldDate.FindResult(publicationId, otherTarget) is { State: SchoolPublicationEditState.Saved, Receipt: not null } saved &&
             saved.Receipt.Matches(saved.Operation),
             "discard preserves the prior rejection and the other destination's verified receipt");
+    }
+
+    private static void CheckFaultTolerantDiscovery(SchoolPublicationVersion current, SchoolPublicationVersion next,
+        SchoolEntryDraft draft, SchoolPublicationEditOperation original)
+    {
+        string profile = Path.Combine(Path.GetTempPath(), "Banjian.Checks", "school-edit-discovery-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var scope = original.Scope;
+            var draftDate = scope.Date;
+            var pendingDate = draftDate.AddDays(1);
+            var corruptDate = draftDate.AddDays(2);
+            var lockedDate = draftDate.AddDays(3);
+            var corruptScope = scope with { Date = corruptDate };
+            var lockedScope = scope with { Date = lockedDate };
+            var pendingScope = scope with { Date = pendingDate };
+
+            var draftWorkspace = new SchoolPublicationEditWorkspace(profile, scope);
+            draftWorkspace.Stage(current, draft, "物理", "走班 A 组", persistImmediately: true);
+
+            var pendingWorkspace = new SchoolPublicationEditWorkspace(profile, pendingScope);
+            pendingWorkspace.Stage(next, draft, "物理", "走班 A 组", persistImmediately: true);
+            var pendingRequest = original with { RequestId = Guid.NewGuid(), Scope = pendingScope, Original = next.EditIdentity! };
+            pendingWorkspace.Queue(pendingRequest);
+
+            string directory = Path.GetDirectoryName(Directory.GetFiles(profile,
+                draftDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".json", SearchOption.AllDirectories).Single())!;
+            string corruptPath = Path.Combine(directory, corruptDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".json");
+            const string damaged = "{ not a private school edit journal";
+            File.WriteAllText(corruptPath, damaged);
+
+            string draftPath = Path.Combine(directory, draftDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".json");
+            string lockedPath = Path.Combine(directory, lockedDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".json");
+            string draftJson = File.ReadAllText(draftPath);
+            File.WriteAllText(lockedPath, draftJson.Replace(
+                draftDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                lockedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.Ordinal));
+
+            SchoolPublicationEditDiscovery discovery;
+            using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                discovery = SchoolPublicationEditWorkspace.DiscoverRecoverableWorkspaces(profile, scope);
+                Require(discovery.Workspaces.Select(item => item.Scope.Date).SequenceEqual([pendingDate, draftDate]),
+                    "one corrupt and one locked date do not hide the healthy unsent draft and pending receipt");
+                Require(discovery.Unreadable.Count == 2 &&
+                    discovery.Unreadable.Single(item => item.Date == corruptDate) is { IsTransient: false } &&
+                    discovery.Unreadable.Single(item => item.Date == lockedDate) is { IsTransient: true },
+                    "corrupt JSON and a temporarily locked journal are reported per date with the right classification");
+                Require(discovery.Workspaces.Single(item => item.Scope.Date == draftDate).UnsentDrafts.Single().Draft == draft &&
+                    discovery.Workspaces.Single(item => item.Scope.Date == pendingDate).Results.Single().Operation.RequestId ==
+                    pendingRequest.RequestId,
+                    "the healthy draft and pending receipt remain discoverable and intact beside unreadable dates");
+                Require(SchoolPublicationEditWorkspace.FindPendingWorkspace(profile, scope)?.Scope.Date == pendingDate &&
+                    SchoolPublicationEditWorkspace.FindPendingWorkspaces(profile, scope).Single().Scope.Date == pendingDate &&
+                    SchoolPublicationEditWorkspace.FindRecoverableWorkspaces(profile, scope).Count == 2,
+                    "fault-tolerant pending and recovery lookup never hides a healthy date behind a corrupt or locked one");
+                Require(File.ReadAllText(corruptPath) == damaged,
+                    "discovery never deletes or rewrites a corrupt edit journal");
+
+                var corruptCurrentEntries = BoardViewModel.ComposeSchoolEditEntries(corruptScope, null, discovery.Workspaces).ToArray();
+                var lockedCurrentEntries = BoardViewModel.ComposeSchoolEditEntries(lockedScope, null, discovery.Workspaces).ToArray();
+                Require(corruptCurrentEntries.Any(item => item.IsPending && item.Scope.Date == pendingDate) &&
+                    corruptCurrentEntries.Any(item => !item.IsPending && item.Scope.Date == draftDate) &&
+                    lockedCurrentEntries.Any(item => item.IsPending && item.Scope.Date == pendingDate) &&
+                    lockedCurrentEntries.Any(item => !item.IsPending && item.Scope.Date == draftDate),
+                    "healthy draft and pending receipt stay listed when the current board date is the corrupt or locked date");
+                Require(BoardViewModel.ResolveSchoolEditWorkspace(pendingScope, null, discovery.Workspaces)?.Scope.Date == pendingDate &&
+                    BoardViewModel.ResolveSchoolEditWorkspace(scope, null, discovery.Workspaces)?.Scope.Date == draftDate,
+                    "a healthy recovery stays selectable and openable even when the current-date workspace is unavailable");
+            }
+
+            var recovered = SchoolPublicationEditWorkspace.DiscoverRecoverableWorkspaces(profile, corruptScope);
+            Require(recovered.Unreadable.Single().Date == corruptDate && recovered.Unreadable.Single().IsTransient == false,
+                "after the transient lock is released only the corrupt date remains unreadable");
+            Require(recovered.Workspaces.Any(item => item.Scope.Date == lockedDate && item.UnsentDrafts.Count == 1),
+                "releasing the FileShare.None lock recovers the previously locked date in place");
+            var reopenedLocked = new SchoolPublicationEditWorkspace(profile, lockedScope);
+            Require(reopenedLocked.UnsentDrafts.Single().Draft == draft,
+                "the recovered locked date reopens with its original unsent draft");
+            Require(File.ReadAllText(corruptPath) == damaged,
+                "the corrupt journal bytes remain untouched across rescans");
+        }
+        finally
+        {
+            if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true);
+        }
     }
 
     private static bool SameFrozenRequest(SchoolPublicationEditOperation actual, SchoolPublicationEditOperation expected) =>

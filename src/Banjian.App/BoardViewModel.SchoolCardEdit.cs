@@ -30,6 +30,8 @@ internal sealed partial class BoardViewModel
 
     private SchoolPublicationEditWorkspace? _schoolEditWorkspace;
     private IReadOnlyList<SchoolPublicationEditWorkspace> _otherSchoolEditWorkspaces = [];
+    private IReadOnlyList<UnreadableSchoolPublicationEditWorkspace> _unreadableSchoolEditWorkspaces = [];
+    private SchoolEntryScope? _schoolEditScannedScope;
     private SchoolCardEdit? _schoolCardEdit;
     private SchoolPublicationVersion? _schoolEditBaseline;
     private SchoolEditReview? _schoolEditReview;
@@ -46,16 +48,33 @@ internal sealed partial class BoardViewModel
     public bool IsSchoolCardEditing => _schoolCardEdit is not null;
     public bool SchoolEditLoading => _schoolEditJob is not null;
     public IReadOnlyList<SchoolEditEntry> SchoolEditEntries { get; private set; } = [];
+    public IReadOnlyList<UnreadableSchoolPublicationEditWorkspace> UnreadableSchoolEditWorkspaces => _unreadableSchoolEditWorkspaces;
+    public bool HasUnreadableSchoolEditWorkspaces => _unreadableSchoolEditWorkspaces.Count > 0;
+    public bool HasSchoolEditRecoveries => HasSchoolEditEntries || HasUnreadableSchoolEditWorkspaces;
+    public string SchoolEditDiscoveryStatus
+    {
+        get
+        {
+            if (_unreadableSchoolEditWorkspaces.Count == 0) return "";
+            string dates = string.Join("、", _unreadableSchoolEditWorkspaces
+                .Select(item => item.Date.ToString("M月d日", CultureInfo.InvariantCulture))
+                .Distinct(StringComparer.Ordinal));
+            bool corrupt = _unreadableSchoolEditWorkspaces.Any(item => !item.IsTransient);
+            return corrupt
+                ? $"{dates} 的本机修改记录损坏，已保留原文件；其他日期仍可继续处理。"
+                : $"{dates} 的本机修改暂时无法读取（可能被占用），稍后会自动重试。";
+        }
+    }
     public bool HasPendingSchoolEdit => SchoolEditEntries.Any(item => item.IsPending);
     public bool HasSchoolEditEntries => SchoolEditEntries.Count > 0;
-    public bool CanOpenSchoolEditEntries => HasSchoolEditEntries && !EntryOpen && !NoticeCenterOpen && !HistoryOpen && !HasLiveJob;
+    public bool CanOpenSchoolEditEntries => HasSchoolEditRecoveries && !EntryOpen && !NoticeCenterOpen && !HistoryOpen && !HasLiveJob;
     public string SchoolEditEntriesLabel
     {
         get
         {
             string label = HasPendingSchoolEdit
                 ? SchoolEditEntries.All(item => item.IsPending) ? "核对修改" : "待处理修改"
-                : "修改草稿";
+                : HasSchoolEditEntries ? "修改草稿" : "本机修改";
             return SchoolEditEntries.Count > 1 ? $"{label} · {SchoolEditEntries.Count}" : label;
         }
     }
@@ -89,6 +108,7 @@ internal sealed partial class BoardViewModel
             draft.Draft.TargetId == edit.Choice.TargetId);
 
     public ICommand OpenSchoolEditEntryCommand { get; private set; } = null!;
+    public ICommand RetrySchoolEditDiscoveryCommand { get; private set; } = null!;
     public ICommand VerifySchoolEditCommand { get; private set; } = null!;
     public ICommand RetrySchoolEditCommand { get; private set; } = null!;
     public ICommand ReloadSchoolEditVersionCommand { get; private set; } = null!;
@@ -120,6 +140,8 @@ internal sealed partial class BoardViewModel
     {
         OpenSchoolEditEntryCommand = Command(item => OpenSchoolEditEntry((SchoolEditEntry)item!),
             item => CanOpenSchoolEditEntries && item is SchoolEditEntry row && SchoolEditEntries.Contains(row));
+        RetrySchoolEditDiscoveryCommand = Command(_ => RefreshSchoolEditWorkspaces(),
+            _ => ActiveSchoolEditScope is not null && !SchoolEditLoading);
         VerifySchoolEditCommand = Command(_ => _ = VerifySchoolEditAsync(), _ => CanVerifySchoolEdit);
         RetrySchoolEditCommand = Command(_ => _ = SaveSchoolCardEditAsync(retry: true), _ => CanRetrySchoolEdit);
         ReloadSchoolEditVersionCommand = Command(_ => ReloadSchoolEditVersion(), _ => CanReloadSchoolEditVersion);
@@ -221,8 +243,9 @@ internal sealed partial class BoardViewModel
     {
         if (_noticeScreen is not { } screen) return;
         if (item.Scope.Date != _boardDate) SelectBoardDate(item.Scope.Date, followToday: false);
-        if (_schoolEditWorkspace is not { } workspace || workspace.Scope != ActiveSchoolEditScope ||
-            workspace.Scope != item.Scope || screen != _noticeScreen) return;
+        if (ActiveSchoolEditScope != item.Scope || screen != _noticeScreen) return;
+        var workspace = ResolveSchoolEditWorkspace(item.Scope, _schoolEditWorkspace, _otherSchoolEditWorkspaces);
+        if (workspace is null) return;
         SchoolPublicationIdentity? original;
         if (item.RequestId is { } requestId)
         {
@@ -243,6 +266,11 @@ internal sealed partial class BoardViewModel
         ShowSchoolCardEditor(new(screen, workspace, original, choice));
         if (!item.IsPending) _ = ReadSchoolEditBaselineAsync();
     }
+
+    internal static SchoolPublicationEditWorkspace? ResolveSchoolEditWorkspace(SchoolEntryScope scope,
+        SchoolPublicationEditWorkspace? current, IReadOnlyList<SchoolPublicationEditWorkspace> others) =>
+        (current is { } workspace && workspace.Scope == scope ? workspace : null) ??
+        others.FirstOrDefault(workspace => workspace.Scope == scope);
 
     private void ShowSchoolCardEditor(SchoolCardEdit edit)
     {
@@ -286,36 +314,86 @@ internal sealed partial class BoardViewModel
             ResetSchoolCardEditor();
             if (Editing) ChangeSection(Section.Board);
         }
-        if (_schoolEditWorkspace?.Scope != scope)
+        if (scope is null)
         {
-            _schoolEditWorkspace = _otherSchoolEditWorkspaces.FirstOrDefault(workspace => workspace.Scope == scope);
-            if (scope is not null && _schoolEditWorkspace is null)
-                RunLocal(() => _schoolEditWorkspace = new(_entryProfile, scope), clearFeedback: false);
+            _schoolEditScannedScope = null;
+            _schoolEditWorkspace = null;
             _otherSchoolEditWorkspaces = [];
-            if (scope is not null)
-                RunLocal(() => _otherSchoolEditWorkspaces = SchoolPublicationEditWorkspace.FindRecoverableWorkspaces(_entryProfile, scope)
-                    .Where(workspace => workspace.Scope != scope).ToArray(), clearFeedback: false);
+            _unreadableSchoolEditWorkspaces = [];
+            NotifySchoolEditAvailability();
+            return;
         }
+
+        if (_schoolEditScannedScope != scope)
+        {
+            _schoolEditScannedScope = scope;
+            _schoolEditWorkspace = null;
+            _otherSchoolEditWorkspaces = [];
+            _unreadableSchoolEditWorkspaces = [];
+        }
+
+        bool keepCurrent = _schoolEditWorkspace is { } current && current.Scope == scope;
+        SchoolPublicationEditDiscovery? discovery = null;
+        if (!RunLocal(() => discovery = SchoolPublicationEditWorkspace.DiscoverRecoverableWorkspaces(_entryProfile, scope),
+                clearFeedback: false))
+        {
+            NotifySchoolEditAvailability();
+            return;
+        }
+
+        var healthy = discovery!.Workspaces;
+        bool currentUnreadable = discovery.Unreadable.Any(item => item.Date == scope.Date);
+        if (_schoolCardEdit is { } active && active.Workspace.Scope == scope)
+            _schoolEditWorkspace = active.Workspace;
+        else if (currentUnreadable)
+            _schoolEditWorkspace = null;
+        else if (healthy.FirstOrDefault(workspace => workspace.Scope == scope) is { } matched)
+            _schoolEditWorkspace = matched;
+        else if (!keepCurrent)
+            RunLocal(() => _schoolEditWorkspace = new(_entryProfile, scope), clearFeedback: false);
+        _otherSchoolEditWorkspaces = healthy.Where(workspace => workspace.Scope != scope).ToArray();
+        _unreadableSchoolEditWorkspaces = discovery.Unreadable;
         NotifySchoolEditAvailability();
+    }
+
+    internal void RefreshSchoolEditWorkspaces()
+    {
+        if (ActiveSchoolEditScope is null) return;
+        SyncSchoolEditWorkspace();
     }
 
     private void UpdateSchoolEditEntries()
     {
-        SchoolEditEntry[] items = ActiveSchoolEditScope is { } scope && _schoolEditWorkspace is { } current && current.Scope == scope
-            ? _otherSchoolEditWorkspaces.Prepend(current)
-                .Where(workspace => (workspace.Scope with { Date = scope.Date }) == scope)
-                .SelectMany(ListSchoolEditEntries)
-                .OrderByDescending(item => item.IsPending).ThenByDescending(item => item.Scope.Date)
-                .ThenBy(item => item.SubjectLabel, StringComparer.CurrentCulture)
-                .ThenBy(item => item.TargetLabel, StringComparer.CurrentCulture).ThenBy(item => item.PublicationId, StringComparer.Ordinal).ToArray()
+        SchoolEditEntry[] items = ActiveSchoolEditScope is { } scope
+            ? ComposeSchoolEditEntries(scope, _schoolEditWorkspace, _otherSchoolEditWorkspaces).ToArray()
             : [];
-        if (SchoolEditEntries.SequenceEqual(items)) return;
-        SchoolEditEntries = items;
-        Changed(nameof(SchoolEditEntries));
-        Changed(nameof(HasPendingSchoolEdit));
-        Changed(nameof(HasSchoolEditEntries));
-        Changed(nameof(CanOpenSchoolEditEntries));
+        if (!SchoolEditEntries.SequenceEqual(items))
+        {
+            SchoolEditEntries = items;
+            Changed(nameof(SchoolEditEntries));
+            Changed(nameof(HasPendingSchoolEdit));
+            Changed(nameof(HasSchoolEditEntries));
+        }
         Changed(nameof(SchoolEditEntriesLabel));
+        Changed(nameof(HasSchoolEditRecoveries));
+        Changed(nameof(HasUnreadableSchoolEditWorkspaces));
+        Changed(nameof(UnreadableSchoolEditWorkspaces));
+        Changed(nameof(SchoolEditDiscoveryStatus));
+        Changed(nameof(CanOpenSchoolEditEntries));
+    }
+
+    internal static IEnumerable<SchoolEditEntry> ComposeSchoolEditEntries(SchoolEntryScope scope,
+        SchoolPublicationEditWorkspace? current, IReadOnlyList<SchoolPublicationEditWorkspace> others)
+    {
+        // A missing current-date workspace must never hide healthy recoveries from other dates.
+        var workspaces = others.AsEnumerable();
+        if (current is { } workspace && workspace.Scope == scope) workspaces = workspaces.Prepend(workspace);
+        return workspaces
+            .Where(workspace => (workspace.Scope with { Date = scope.Date }) == scope)
+            .SelectMany(ListSchoolEditEntries)
+            .OrderByDescending(item => item.IsPending).ThenByDescending(item => item.Scope.Date)
+            .ThenBy(item => item.SubjectLabel, StringComparer.CurrentCulture)
+            .ThenBy(item => item.TargetLabel, StringComparer.CurrentCulture).ThenBy(item => item.PublicationId, StringComparer.Ordinal);
     }
 
     private static IEnumerable<SchoolEditEntry> ListSchoolEditEntries(SchoolPublicationEditWorkspace workspace)
