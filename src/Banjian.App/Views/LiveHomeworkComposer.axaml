@@ -6,8 +6,44 @@
              x:CompileBindings="False">
     <UserControl.Resources>
         <system:Double x:Key="TextControlPlaceholderOpacity">1</system:Double>
+        <SolidColorBrush x:Key="CalendarViewBackground" Color="Transparent"/>
+        <SolidColorBrush x:Key="CalendarViewBorderBrush" Color="Transparent"/>
+        <SolidColorBrush x:Key="CalendarViewForeground" Color="#F5EDE1"/>
+        <SolidColorBrush x:Key="CalendarViewCalendarItemForeground" Color="#F5EDE1"/>
+        <SolidColorBrush x:Key="CalendarViewCalendarItemRevealBackground" Color="Transparent"/>
+        <SolidColorBrush x:Key="CalendarViewCalendarItemRevealBorderBrush" Color="Transparent"/>
+        <SolidColorBrush x:Key="CalendarViewOutOfScopeBackground" Color="Transparent"/>
+        <SolidColorBrush x:Key="CalendarViewOutOfScopeForeground" Color="#A89784"/>
+        <Color x:Key="SystemAccentColor">#493827</Color>
+        <Color x:Key="SystemAccentColorDark1">#977248</Color>
+        <Color x:Key="SystemAccentColorDark2">#C49A64</Color>
+        <SolidColorBrush x:Key="CalendarViewTodayForeground" Color="#F5CC91"/>
+        <SolidColorBrush x:Key="CalendarViewHoverBorderBrush" Color="#8C755A"/>
+        <SolidColorBrush x:Key="CalendarViewPressedBorderBrush" Color="#B69062"/>
+        <SolidColorBrush x:Key="CalendarViewSelectedBorderBrush" Color="#E8BA78"/>
+        <SolidColorBrush x:Key="CalendarViewSelectedHoverBorderBrush" Color="#F0CA94"/>
+        <SolidColorBrush x:Key="CalendarViewSelectedPressedBorderBrush" Color="#D8AA6B"/>
+        <SolidColorBrush x:Key="CalendarViewBlackoutForeground" Color="#9C8A75"/>
+        <SolidColorBrush x:Key="CalendarViewWeekDayForegroundDisabled" Color="#9C8A75"/>
+        <SolidColorBrush x:Key="CalendarViewNavigationButtonBackground" Color="#302920"/>
+        <SolidColorBrush x:Key="CalendarViewNavigationButtonBorderBrush" Color="#514638"/>
+        <SolidColorBrush x:Key="CalendarViewNavigationButtonBorderBrushPointerOver" Color="#8C755A"/>
+        <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPointerOver" Color="#F5EDE1"/>
+        <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPressed" Color="#F5CC91"/>
     </UserControl.Resources>
     <UserControl.Styles>
+        <Style Selector="Calendar.classroom-calendar CalendarDayButton, Calendar.classroom-calendar CalendarButton">
+            <Setter Property="MinWidth" Value="44"/>
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+        <Style Selector="Calendar.classroom-calendar CalendarDayButton /template/ Border#Root, Calendar.classroom-calendar CalendarDayButton /template/ Border#Border">
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+        <Style Selector="Calendar.classroom-calendar Button#PART_PreviousButton, Calendar.classroom-calendar Button#PART_HeaderButton, Calendar.classroom-calendar Button#PART_NextButton">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
         <Style Selector="TextBlock.form-section">
             <Setter Property="FontSize" Value="16"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -268,7 +304,8 @@
                                      Text="{Binding EditorText, Mode=TwoWay}" PlaceholderText="作业内容"
                                      MinHeight="{Binding LiveEditorMinHeight}" MaxHeight="{Binding LiveEditorMaxHeight}"
                                      AcceptsReturn="True" IsEnabled="{Binding CanReadLiveBody}"
-                                     IsReadOnly="{Binding !CanEditLiveDraft}" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+                                     IsReadOnly="{Binding !CanEditLiveDraft}"
+                                     ScrollViewer.VerticalScrollBarVisibility="{Binding LiveEditorVerticalScrollBarVisibility}"/>
                             <Border Classes="field-caption" IsVisible="{Binding ShowLiveBodyCaption}">
                                 <TextBlock Text="{Binding LiveBodyCaption}" Foreground="#BCBFBA" FontSize="12"/>
                             </Border>
@@ -347,49 +384,9 @@
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}"
                                                 Opening="OnCalendarOpening">
-                                            <Calendar x:Name="BringCalendar" AutomationProperties.AutomationId="LiveBringCalendarPicker"
-                                                      MinWidth="320" SelectionMode="SingleDate" SelectedDatesChanged="OnCalendarDateSelected">
-                                                <Calendar.Resources>
-                                                    <SolidColorBrush x:Key="CalendarViewBackground" Color="Transparent"/>
-                                                    <SolidColorBrush x:Key="CalendarViewBorderBrush" Color="Transparent"/>
-                                                    <SolidColorBrush x:Key="CalendarViewForeground" Color="#F5EDE1"/>
-                                                    <SolidColorBrush x:Key="CalendarViewCalendarItemForeground" Color="#F5EDE1"/>
-                                                    <SolidColorBrush x:Key="CalendarViewCalendarItemRevealBackground" Color="Transparent"/>
-                                                    <SolidColorBrush x:Key="CalendarViewCalendarItemRevealBorderBrush" Color="Transparent"/>
-                                                    <SolidColorBrush x:Key="CalendarViewOutOfScopeBackground" Color="Transparent"/>
-                                                    <SolidColorBrush x:Key="CalendarViewOutOfScopeForeground" Color="#A89784"/>
-                                                    <Color x:Key="SystemAccentColor">#493827</Color>
-                                                    <Color x:Key="SystemAccentColorDark1">#977248</Color>
-                                                    <Color x:Key="SystemAccentColorDark2">#C49A64</Color>
-                                                    <SolidColorBrush x:Key="CalendarViewTodayForeground" Color="#F5CC91"/>
-                                                    <SolidColorBrush x:Key="CalendarViewHoverBorderBrush" Color="#8C755A"/>
-                                                    <SolidColorBrush x:Key="CalendarViewPressedBorderBrush" Color="#B69062"/>
-                                                    <SolidColorBrush x:Key="CalendarViewSelectedBorderBrush" Color="#E8BA78"/>
-                                                    <SolidColorBrush x:Key="CalendarViewSelectedHoverBorderBrush" Color="#F0CA94"/>
-                                                    <SolidColorBrush x:Key="CalendarViewSelectedPressedBorderBrush" Color="#D8AA6B"/>
-                                                    <SolidColorBrush x:Key="CalendarViewBlackoutForeground" Color="#9C8A75"/>
-                                                    <SolidColorBrush x:Key="CalendarViewWeekDayForegroundDisabled" Color="#9C8A75"/>
-                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonBackground" Color="#302920"/>
-                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonBorderBrush" Color="#514638"/>
-                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonBorderBrushPointerOver" Color="#8C755A"/>
-                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPointerOver" Color="#F5EDE1"/>
-                                                    <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPressed" Color="#F5CC91"/>
-                                                </Calendar.Resources>
-                                                <Calendar.Styles>
-                                                    <Style Selector="CalendarDayButton, CalendarButton">
-                                                        <Setter Property="MinWidth" Value="44"/>
-                                                        <Setter Property="MinHeight" Value="44"/>
-                                                        <Setter Property="CornerRadius" Value="8"/>
-                                                    </Style>
-                                                    <Style Selector="CalendarDayButton /template/ Border#Root, CalendarDayButton /template/ Border#Border">
-                                                        <Setter Property="CornerRadius" Value="8"/>
-                                                    </Style>
-                                                    <Style Selector="Button#PART_PreviousButton, Button#PART_HeaderButton, Button#PART_NextButton">
-                                                        <Setter Property="MinHeight" Value="44"/>
-                                                        <Setter Property="CornerRadius" Value="8"/>
-                                                    </Style>
-                                                </Calendar.Styles>
-                                            </Calendar>
+                                            <Calendar x:Name="BringCalendar" Classes="classroom-calendar"
+                                                      AutomationProperties.AutomationId="LiveBringCalendarPicker"
+                                                      MinWidth="320" SelectionMode="SingleDate" SelectedDatesChanged="OnCalendarDateSelected"/>
                                         </Flyout>
                                     </Button.Flyout>
                                 </Button>
@@ -398,6 +395,106 @@
                                        IsVisible="{Binding LiveNeedsBringDate}" Text="请从日历选择，或输入 YYYY-MM-DD 格式的有效日期。"
                                        FontSize="13" TextWrapping="Wrap" Foreground="#F2B56B"/>
                         </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}"
+                                AutomationProperties.AutomationId="LiveDeadlineSection">
+                        <TextBlock Classes="form-section" Text="截止时间" Margin="0"/>
+                        <ItemsControl ItemsSource="{Binding LiveQuickDeadlines}"
+                                      AutomationProperties.AutomationId="LiveQuickDeadlines">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Classes="classroom-action choice form-word" MinHeight="44" MinWidth="92" Margin="0,0,8,8"
+                                            IsEnabled="{Binding $parent[Window].DataContext.CanEditLiveDraft}"
+                                            Content="{Binding Label}"
+                                            Command="{Binding $parent[Window].DataContext.ApplyQuickDeadlineCommand}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.AutomationId="LiveQuickDeadline"
+                                            AutomationProperties.Name="{Binding Label}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel ItemSpacing="8" LineSpacing="8" VerticalAlignment="Center">
+                            <Border IsVisible="{Binding HasLiveDueAt}"
+                                    AutomationProperties.AutomationId="LiveDeadlineBadge"
+                                    MinHeight="44" Padding="12,8" CornerRadius="8"
+                                    Background="#332A1E" BorderBrush="#96734B" BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="{Binding LiveDueAtDisplay, StringFormat='截止 · {0}'}"
+                                           Foreground="#F5CC91" FontSize="15" FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <Button x:Name="CustomDeadlineButton" Classes="classroom-action choice" MinHeight="44"
+                                    Content="自选时间" IsEnabled="{Binding CanEditLiveDraft}"
+                                    IsVisible="{Binding !SchoolEditDraftUnavailable}"
+                                    AutomationProperties.AutomationId="LiveCustomDeadline">
+                                <Button.Flyout>
+                                    <Flyout FlyoutPresenterTheme="{StaticResource ClassroomFlyout}"
+                                            Placement="TopEdgeAlignedRight" Opening="OnDeadlineFlyoutOpening">
+                                        <StackPanel Spacing="10" MinWidth="320">
+                                            <Calendar x:Name="DeadlineCalendar" Classes="classroom-calendar" MinWidth="320"
+                                                      SelectionMode="SingleDate"
+                                                      AutomationProperties.AutomationId="LiveDeadlineCalendarPicker"/>
+                                            <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                                <Button Content="07:30" Tag="07:30" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="64" Click="SetDeadlineClock"/>
+                                                <Button Content="12:00" Tag="12:00" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="64" Click="SetDeadlineClock"/>
+                                                <Button Content="18:00" Tag="18:00" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="64" Click="SetDeadlineClock"/>
+                                                <Button Content="21:30" Tag="21:30" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="64" Click="SetDeadlineClock"/>
+                                            </WrapPanel>
+                                            <WrapPanel ItemSpacing="6" LineSpacing="6" HorizontalAlignment="Center">
+                                                <Button Content="-" Tag="-1" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="44" Click="AdjustDeadlineHour"
+                                                        AutomationProperties.AutomationId="LiveDeadlineHourDown"
+                                                        AutomationProperties.Name="截止时间小时减一"/>
+                                                <Border MinHeight="44" MinWidth="48" Padding="8,0" CornerRadius="8"
+                                                        HorizontalAlignment="Center"
+                                                        Background="{DynamicResource ClassroomFieldSurface}"
+                                                        BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1">
+                                                    <TextBlock x:Name="DeadlineHourText" Text="18" FontSize="17" FontWeight="SemiBold"
+                                                               Foreground="#EEF0EC" VerticalAlignment="Center" TextAlignment="Center"/>
+                                                </Border>
+                                                <Button Content="+" Tag="1" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="44" Click="AdjustDeadlineHour"
+                                                        AutomationProperties.AutomationId="LiveDeadlineHourUp"
+                                                        AutomationProperties.Name="截止时间小时加一"/>
+                                                <Button Content="-5" Tag="-5" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="44" Click="AdjustDeadlineMinute"
+                                                        AutomationProperties.AutomationId="LiveDeadlineMinuteDown"
+                                                        AutomationProperties.Name="截止时间分钟减五"/>
+                                                <Border MinHeight="44" MinWidth="48" Padding="8,0" CornerRadius="8"
+                                                        HorizontalAlignment="Center"
+                                                        Background="{DynamicResource ClassroomFieldSurface}"
+                                                        BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1">
+                                                    <TextBlock x:Name="DeadlineMinuteText" Text="00" FontSize="17" FontWeight="SemiBold"
+                                                               Foreground="#EEF0EC" VerticalAlignment="Center" TextAlignment="Center"/>
+                                                </Border>
+                                                <Button Content="+5" Tag="5" Classes="classroom-action choice"
+                                                        MinHeight="44" MinWidth="44" Click="AdjustDeadlineMinute"
+                                                        AutomationProperties.AutomationId="LiveDeadlineMinuteUp"
+                                                        AutomationProperties.Name="截止时间分钟加五"/>
+                                            </WrapPanel>
+                                            <Button Classes="classroom-action primary" MinHeight="44"
+                                                    HorizontalAlignment="Stretch" Content="应用截止时间"
+                                                    Click="ApplyCustomDeadline"
+                                                    AutomationProperties.AutomationId="LiveApplyCustomDeadline"/>
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button Classes="classroom-action quiet" MinHeight="44" IsVisible="{Binding HasLiveDueAt}"
+                                    IsEnabled="{Binding CanEditLiveDraft}" Command="{Binding ClearDueAtCommand}"
+                                    Content="清除" AutomationProperties.AutomationId="LiveClearDeadline"/>
+                        </WrapPanel>
+                        <TextBlock AutomationProperties.AutomationId="LiveDeadlineHint"
+                                   IsVisible="{Binding HasLiveDueAtWarning}" Text="{Binding LiveDueAtWarning}"
+                                   Foreground="#F2B56B" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
                     <Border x:Name="KeyboardSpaceAfter" Height="0" IsHitTestVisible="False"/>
                 </StackPanel>
@@ -478,7 +575,7 @@
                     BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="0,1,0,0"
                     AutomationProperties.AutomationId="LiveFooter">
                 <Grid>
-                <Grid ColumnDefinitions="*,Auto,Auto,Auto" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
                     <DockPanel VerticalAlignment="Center" Margin="0,0,8,0">
                         <WrapPanel x:Name="FooterWarnings">
                             <Button x:Name="SchoolEditDiscardDraft" Classes="classroom-action quiet" Padding="0,0,8,0"
@@ -510,15 +607,20 @@
                             </TextBlock>
                         </StackPanel>
                     </DockPanel>
-                    <Button Grid.Column="1" Classes="classroom-action quiet" VerticalAlignment="Center" Margin="0,0,8,0"
+                    <Button x:Name="LiveToggleKeyboard" Grid.Column="1" Classes="classroom-action quiet"
+                            MinHeight="44" VerticalAlignment="Center" Margin="0,0,8,0" Focusable="False"
+                            Click="ToggleTouchKeyboard" Content="键盘"
+                            AutomationProperties.AutomationId="LiveToggleKeyboard"
+                            AutomationProperties.Name="呼出或收起触控键盘"/>
+                    <Button Grid.Column="2" Classes="classroom-action quiet" VerticalAlignment="Center" Margin="0,0,8,0"
                             Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>
-                    <TextBlock Grid.Column="2" Text="先选教学班" IsVisible="{Binding ShowLiveChooseTargetHint}"
+                    <TextBlock Grid.Column="3" Text="先选教学班" IsVisible="{Binding ShowLiveChooseTargetHint}"
                                Foreground="#E9D3B6" FontSize="12" FontWeight="Medium"
                                VerticalAlignment="Center" Margin="2,0,10,0" TextWrapping="NoWrap"
                                IsHitTestVisible="False" Focusable="False"
                                AutomationProperties.AutomationId="LiveChooseTargetHint"
                                AutomationProperties.LiveSetting="Polite"/>
-                    <Button Grid.Column="3" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"
+                    <Button Grid.Column="4" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"
                             Classes.quiet="{Binding ShowLiveRecovery}" MinWidth="128" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LivePublish" AutomationProperties.Name="{Binding LivePublishLabel}"
                             Command="{Binding PublishLiveCommand}">

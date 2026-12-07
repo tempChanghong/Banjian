@@ -62,7 +62,15 @@ internal sealed partial class BoardViewModel
         string date = DateOnly.TryParseExact($"{TrialBoard.Scope.Date.Year} 年 {card.BringDate}", "yyyy 年 M 月 d 日",
             CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
             ? parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "";
-        return new(choice.SubjectId, choice.TargetId, card.Body, card.Optional, card.Bring, date);
+        return new(choice.SubjectId, choice.TargetId, card.Body, card.Optional, card.Bring, date, ParseLocalDeadline(card.Deadline));
+    }
+
+    private static string ParseLocalDeadline(string deadline)
+    {
+        if (!DateTime.TryParseExact($"{TrialBoard.Scope.Date.Year} 年 {deadline}", "yyyy 年 M 月 d 日 HH:mm",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) return "";
+        return HomeworkQuickDeadlines.FormatUtcIso(new DateTimeOffset(parsed.Year, parsed.Month, parsed.Day,
+            parsed.Hour, parsed.Minute, 0, HomeworkQuickDeadlines.SchoolOffset));
     }
 
     private BoardCard ApplyLocalCardEdit(BoardCard card)
@@ -71,17 +79,27 @@ internal sealed partial class BoardViewModel
             return card;
         string date = DateOnly.TryParseExact(draft.BringDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var parsed) ? parsed.ToString("M 月 d 日", CultureInfo.InvariantCulture) : "";
-        return card with { Body = draft.Body, Optional = draft.Optional, Bring = draft.Bring, BringDate = date };
+        // Sample demo cards carry descriptive deadline labels (e.g. "下次走班前") rather than timestamps.
+        // Preserve the original descriptive label unless a structured deadline was set or a timestamp was cleared.
+        string deadline = !string.IsNullOrWhiteSpace(draft.DueAt)
+            ? HomeworkQuickDeadlines.FormatDisplay(draft.DueAt)
+            : ParseLocalDeadline(card.Deadline).Length > 0 ? "" : card.Deadline;
+        return card with
+        {
+            Body = draft.Body, Optional = draft.Optional, Bring = draft.Bring, BringDate = date,
+            Deadline = deadline
+        };
     }
 
     private void StageLocalCardDraft(SchoolEntryDraft draft)
     {
         if (_localCardEdit is null || LocalCardDraft == draft) return;
+        var previous = LocalCardDraft;
         _localBoardEdits!.Stage(draft);
         SetFeedback("");
         _draftTimer.Stop();
         _draftTimer.Start();
-        UpdateLiveEntry();
+        if (!TryNotifySteadyDraftEdit(previous, draft)) UpdateLiveEntry();
     }
 
     private void SaveLocalCardDraft()

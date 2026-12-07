@@ -28,6 +28,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
     public string Optional { get; private set; } = "";
     public string Bring { get; private set; } = "";
     public string BringDate { get; private set; } = "";
+    public string DueAt { get; private set; } = "";
     public string Error => LiveOperation?.Error ?? "";
     public bool HasError => Error.Length > 0;
     public bool MayRetry { get; private set; }
@@ -53,11 +54,21 @@ internal sealed class EntryRow(Subject subject) : ViewState
         Optional = draft?.Optional ?? "";
         Bring = draft?.Bring ?? "";
         BringDate = draft?.BringDate ?? "";
+        DueAt = draft?.DueAt ?? "";
         IsSelected = selected;
         LiveOperation = operation;
         MayRetry = mayRetry;
         RetryLabel = confirmRetry ? "确认发送原作业" : operation?.State == SchoolEntryState.Unsent ? "发送这笔" : "再次发送这笔";
         Changed("");
+    }
+
+    public void UpdateDraftText(SchoolEntryDraft draft)
+    {
+        Body = draft.Body;
+        Optional = draft.Optional;
+        Bring = draft.Bring;
+        BringDate = draft.BringDate;
+        DueAt = draft.DueAt;
     }
 }
 
@@ -114,6 +125,9 @@ internal sealed partial class BoardViewModel : ViewState
     public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
+    public Avalonia.Controls.Primitives.ScrollBarVisibility LiveEditorVerticalScrollBarVisibility =>
+        LiveComposerInset > 0 ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto :
+            Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
     public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
 
     public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
@@ -212,6 +226,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowLiveKeyboardClose));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
+        Changed(nameof(LiveEditorVerticalScrollBarVisibility));
     }
 
     public bool Back()
@@ -343,7 +358,7 @@ internal sealed partial class BoardViewModel : ViewState
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
             nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(ShowLiveKeyboardClose),
-            nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight),
+            nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight), nameof(LiveEditorVerticalScrollBarVisibility),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
             Changed(property);
         RaiseCommandStates();

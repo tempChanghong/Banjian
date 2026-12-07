@@ -93,7 +93,8 @@ internal sealed partial class BoardViewModel
     public string LiveFooterDestination => ShowLiveRecovery && _liveSelected?.LiveChoice == LiveRecovery?.LiveOperation?.Choice
         ? LiveEntryDateText : LiveSaveDestination;
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
-    public bool CanPublishLive => !HasLiveJob && CanEditLiveDraft && (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
+    public bool CanPublishLive => !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
+        (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
         ? LocalCardDraft is { IsValid: true } edited && edited != _localCardEdit!.Original
         : _schoolNotices && _liveWorkspace is { } workspace &&
             _liveSelected?.LiveChoice is { } choice && !workspace.HasUnresolvedFor(choice) && DraftFor(choice) is { IsValid: true });
@@ -198,6 +199,27 @@ internal sealed partial class BoardViewModel
             System.Globalization.DateTimeStyles.None, out var value) && value.Year >= 2000 ? value.ToDateTime(TimeOnly.MinValue) : null;
         set => BringDateText = value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
     }
+    public IReadOnlyList<HomeworkQuickDeadline> LiveQuickDeadlines =>
+        _liveContext?.QuickDeadlines is { Length: > 0 } items ? items : HomeworkQuickDeadlines.Defaults;
+    public string DueAtText
+    {
+        get => IsSchoolCardEditing ? ReadableSchoolCardDraft?.DueAt ?? ""
+            : LocalCardDraft?.DueAt ?? _liveSelected?.DueAt ?? ReviewedLiveDraft?.DueAt ?? "";
+        set { if (ReadSelectedLive() is { } draft) StageLive(draft with { DueAt = value ?? "" }); }
+    }
+    public string LiveDueAtDisplay => HomeworkQuickDeadlines.FormatDisplay(DueAtText);
+    public bool HasLiveDueAt => !string.IsNullOrWhiteSpace(DueAtText) && HomeworkQuickDeadlines.TryParseDueAt(DueAtText, out _);
+    public bool LiveHasInvalidDueAt => !string.IsNullOrWhiteSpace(DueAtText) && !HomeworkQuickDeadlines.TryParseDueAt(DueAtText, out _);
+    private bool IsDueAtBeforeNowOnNewEntry(string? dueAt) => _schoolNotices && !IsEditingBoardCard &&
+        HomeworkQuickDeadlines.TryParseDueAt(dueAt, out var parsedDueAt) && parsedDueAt < _schoolClock.GetUtcNow().AddMinutes(-1);
+    private bool IsNewSchoolEntryDueBeforeNow => IsDueAtBeforeNowOnNewEntry(DueAtText);
+    public string LiveDueAtWarning => LiveHasInvalidDueAt ? "截止时间格式无效，请重新选择或清除。"
+        : IsNewSchoolEntryDueBeforeNow ? "截止时间不能早于当前时间，请重新选择。" : "";
+    public bool HasLiveDueAtWarning => LiveDueAtWarning.Length > 0;
+    private bool HasDueAtWarning(string? dueAt) => !string.IsNullOrWhiteSpace(dueAt) &&
+        (!HomeworkQuickDeadlines.TryParseDueAt(dueAt, out _) || IsDueAtBeforeNowOnNewEntry(dueAt));
+    public ICommand ApplyQuickDeadlineCommand { get; private set; } = null!;
+    public ICommand ClearDueAtCommand { get; private set; } = null!;
     public bool HasBringText => !string.IsNullOrWhiteSpace(BringText);
     public bool CanChooseLiveBringDate => CanEditLiveDraft && HasBringText;
     public bool LiveNeedsBringDate => HasBringText &&
@@ -213,6 +235,16 @@ internal sealed partial class BoardViewModel
         {
             if (FlushDrafts()) _ = RefreshLiveContextAsync(force: true);
         }, _ => HasLiveDraftStorageError);
+        ApplyQuickDeadlineCommand = Command(value =>
+        {
+            if (value is not HomeworkQuickDeadline preset || !CanEditLiveDraft) return;
+            var resolved = HomeworkQuickDeadlines.Resolve(preset, _schoolClock.GetUtcNow());
+            DueAtText = HomeworkQuickDeadlines.FormatUtcIso(resolved);
+        }, value => CanEditLiveDraft && value is HomeworkQuickDeadline);
+        ClearDueAtCommand = Command(_ =>
+        {
+            if (CanEditLiveDraft && !string.IsNullOrWhiteSpace(DueAtText)) DueAtText = "";
+        }, _ => CanEditLiveDraft && !string.IsNullOrWhiteSpace(DueAtText));
         SelectLiveSubjectCommand = Command(value =>
         {
             var subject = (LiveEntrySubject)value!;
@@ -539,6 +571,13 @@ internal sealed partial class BoardViewModel
         RaiseCommandStates();
     }
 
+    internal void SetCustomDueAt(DateOnly date, int hour, int minute)
+    {
+        var dueAt = new DateTimeOffset(date.Year, date.Month, date.Day, Math.Clamp(hour, 0, 23),
+            Math.Clamp(minute, 0, 59), 0, HomeworkQuickDeadlines.SchoolOffset);
+        DueAtText = HomeworkQuickDeadlines.FormatUtcIso(dueAt);
+    }
+
     private void StageLive(SchoolEntryDraft draft)
     {
         if (IsSchoolCardEditing)
@@ -552,11 +591,68 @@ internal sealed partial class BoardViewModel
             return;
         }
         if (_liveWorkspace is null || !CanEditLiveDraft || DraftFor(_liveSelected!.LiveChoice!) == draft) return;
+        var previous = DraftFor(_liveSelected.LiveChoice!);
         _liveWorkspace.Stage(draft);
         if (!HasLiveRecovery) SetFeedback("");
         _draftTimer.Stop();
         _draftTimer.Start();
-        UpdateLiveEntry();
+        if (!TryNotifySteadyDraftEdit(previous, draft)) UpdateLiveEntry();
+    }
+
+    // Keystrokes usually only change text. Skip the full 70-property/completion fan-out unless an
+    // observable boundary (empty state, validity, bring-date state, save affordance) actually flips.
+    private bool TryNotifySteadyDraftEdit(SchoolEntryDraft? previous, SchoolEntryDraft? next)
+    {
+        if (previous is null || next is null || _feedback.Length > 0) return false;
+        if (!HomeworkQuickDeadlines.AreEqual(previous.DueAt, next.DueAt) ||
+            HasLiveDueAtWarning != HasDueAtWarning(next.DueAt)) return false;
+        if (previous.HasInput != next.HasInput ||
+            previous.IsValid != next.IsValid ||
+            string.IsNullOrWhiteSpace(previous.Optional) != string.IsNullOrWhiteSpace(next.Optional) ||
+            string.IsNullOrWhiteSpace(previous.Bring) != string.IsNullOrWhiteSpace(next.Bring) ||
+            previous.IsBringDateValid != next.IsBringDateValid ||
+            string.IsNullOrWhiteSpace(previous.Body) != string.IsNullOrWhiteSpace(next.Body) ||
+            string.IsNullOrEmpty(previous.Body) != string.IsNullOrEmpty(next.Body) ||
+            string.IsNullOrEmpty(previous.Optional) != string.IsNullOrEmpty(next.Optional))
+            return false;
+
+        if (IsSchoolCardEditing)
+        {
+            if (_schoolEditBaseline is not { } baseline ||
+                SchoolPublicationEditWorkspace.HasDraftChanges(baseline, previous) !=
+                SchoolPublicationEditWorkspace.HasDraftChanges(baseline, next))
+                return false;
+        }
+        else if (IsEditingBoardCard)
+        {
+            if (_localCardEdit is not { } edit || (previous != edit.Original) != (next != edit.Original))
+                return false;
+        }
+        else
+        {
+            // Quick-entry text getters read the selected row before the workspace draft.
+            _liveSelected?.UpdateDraftText(next);
+        }
+
+        if (!string.Equals(previous.Body, next.Body, StringComparison.Ordinal))
+        {
+            _editorText = next.Body;
+            Changed(nameof(EditorText));
+        }
+        if (!string.Equals(previous.Optional, next.Optional, StringComparison.Ordinal))
+            Changed(nameof(OptionalText));
+        if (!string.Equals(previous.Bring, next.Bring, StringComparison.Ordinal))
+            Changed(nameof(BringText));
+        if (!string.Equals(previous.BringDate, next.BringDate, StringComparison.Ordinal))
+        {
+            Changed(nameof(BringDateText));
+            Changed(nameof(BringDateValue));
+        }
+
+        // Keep only the publish affordance authoritative; the remaining commands cannot change here.
+        Changed(nameof(CanPublishLive));
+        if (PublishLiveCommand is UiCommand publish) publish.Notify();
+        return true;
     }
 
     private void CycleLiveRecovery()
@@ -618,7 +714,9 @@ internal sealed partial class BoardViewModel
         _editorText = IsSchoolCardEditing ? ReadableSchoolCardDraft?.Body ?? "" : LocalCardDraft?.Body ?? _liveSelected?.Body ?? ReviewedLiveDraft?.Body ?? "";
         LiveRecovery = FindLiveRecovery();
         foreach (string property in new[] { nameof(EditorText), nameof(OptionalText), nameof(BringText),
-            nameof(HasBringText), nameof(BringDateText), nameof(BringDateValue), nameof(CanEditLiveDraft), nameof(CanPublishLive),
+            nameof(HasBringText), nameof(BringDateText), nameof(BringDateValue),
+            nameof(LiveQuickDeadlines), nameof(DueAtText), nameof(LiveDueAtDisplay), nameof(HasLiveDueAt),
+            nameof(LiveDueAtWarning), nameof(HasLiveDueAtWarning), nameof(CanEditLiveDraft), nameof(CanPublishLive),
             nameof(CanReadLiveBody), nameof(CanReadLiveDraftFields), nameof(LiveDestinationNeedsConfirmation), nameof(LiveDestinationReview),
             nameof(IsEditingBoardCard), nameof(ShowLiveSubjectPicker), nameof(LiveComposerHeading),
             nameof(ShowSingleLiveTarget), nameof(ShowLiveTargetPicker), nameof(LiveTargetMinHeight), nameof(SingleLiveTargetPrefix),
@@ -648,10 +746,12 @@ internal sealed partial class BoardViewModel
         get
         {
             if (IsEditingBoardCard)
-                return LiveNeedsBringDate ? "有需带物品时，请填写有效携带日期（YYYY-MM-DD）。" : "";
+                return HasLiveDueAtWarning ? LiveDueAtWarning
+                    : LiveNeedsBringDate ? "有需带物品时，请填写有效携带日期（YYYY-MM-DD）。" : "";
             if (_liveContext is { SupportsPublication: false }) return "学校当前不支持录入作业，原草稿已保留。";
             if (LiveDestinationNeedsConfirmation) return "待重新选择去向";
             if (HasMultipleLiveTargets && _liveSelected is null) return "请选择发布到哪个教学班。";
+            if (HasLiveDueAtWarning) return LiveDueAtWarning;
             return LiveNeedsBringDate ? "有需带物品时，请填写有效携带日期（YYYY-MM-DD）。" : "";
         }
     }
@@ -885,6 +985,7 @@ internal sealed partial class BoardViewModel
         "DUPLICATE_ASSIGNMENT_SUSPECTED" => "学校发现相似作业，请核对板面。",
         "SCREEN_TARGET_FORBIDDEN" or "PUBLICATION_COURSE_GROUP_CHANGED" => "学校录入范围已变化。",
         "PUBLICATION_REQUEST_CONFLICT" => "原编号与学校记录不一致。",
+        "PUBLICATION_VALIDATION_FAILED" => "学校无法保存这条作业。请检查正文、选做、需带或截止时间，原草稿已保留。",
         _ => "学校未保存这条作业，原草稿已保留。"
     };
 }

@@ -438,16 +438,18 @@ internal sealed partial class BoardViewModel
 
     private static SchoolEntryDraft DraftFromSchoolVersion(SchoolPublicationVersion version, SchoolEntryChoice choice) =>
         new(choice.SubjectId, choice.TargetId, version.Content, version.Optional, version.Bring,
-            version.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+            version.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
+            version.DueAt is { } due ? HomeworkQuickDeadlines.FormatUtcIso(due) : "");
 
     private void StageSchoolCardDraft(SchoolEntryDraft draft)
     {
         if (!CanEditSchoolCardDraft || SchoolCardDraft == draft || _schoolCardEdit is not { } edit || _schoolEditBaseline is not { } baseline)
             return;
+        var previous = SchoolCardDraft;
         edit.Workspace.Stage(baseline, draft, edit.Choice.Subject, edit.Choice.Target);
         _draftTimer.Stop();
         _draftTimer.Start();
-        UpdateLiveEntry();
+        if (!TryNotifySteadyDraftEdit(previous, draft)) UpdateLiveEntry();
     }
 
     private async Task ReadSchoolEditBaselineAsync()
@@ -548,7 +550,7 @@ internal sealed partial class BoardViewModel
                 {
                     string message = error.Code switch
                     {
-                        "PUBLICATION_VALIDATION_FAILED" => "学校无法保存这份内容。请检查正文、选做和需带，草稿已保留。",
+                        "PUBLICATION_VALIDATION_FAILED" => "学校无法保存这份内容。请检查正文、选做、需带或截止时间，草稿已保留。",
                         "DUPLICATE_ASSIGNMENT_SUSPECTED" => "学校发现相似作业，请核对板面。原编辑草稿已保留。",
                         _ => "学校版本或去向已变化，原编辑草稿已保留。"
                     };

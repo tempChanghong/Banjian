@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Banjian.Core;
 
 namespace Banjian.Views;
 
@@ -15,6 +16,8 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     private int _openFocusVersion;
     private TextPresenter? _quickInputPreedit;
     private bool _syncCarryCalendar;
+    private int _deadlineHour = 18;
+    private int _deadlineMinute;
 
     public LiveHomeworkComposer()
     {
@@ -62,6 +65,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         ObserveKeyboardCaret(null);
         ResetFloatingKeyboardSpace();
         BringCalendarButton.Flyout?.Hide();
+        CustomDeadlineButton.Flyout?.Hide();
     }
 
     internal void FocusSchoolEditDiscardAction()
@@ -141,6 +145,13 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         QuickInputHint.IsVisible = false;
     }
 
+    private void ToggleTouchKeyboard(object? sender, RoutedEventArgs args)
+    {
+        if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        TextBox? fallback = DataContext is BoardViewModel { CanEditLiveDraft: true } ? LiveAssignmentEditor : null;
+        window.RequestTouchKeyboardToggleForEditor(fallback);
+    }
+
     private void GoToCarryDate(object? sender, RoutedEventArgs args)
     {
         CancelBodyReveal();
@@ -170,5 +181,68 @@ internal sealed partial class LiveHomeworkComposer : UserControl
 
         model.BringDateValue = date;
         BringCalendarButton.Flyout?.Hide();
+    }
+
+    private void OnDeadlineFlyoutOpening(object? sender, EventArgs args)
+    {
+        if (DataContext is not BoardViewModel model) return;
+        if (HomeworkQuickDeadlines.TryParseDueAt(model.DueAtText, out var parsed))
+        {
+            var local = parsed.ToOffset(HomeworkQuickDeadlines.SchoolOffset);
+            _deadlineHour = local.Hour;
+            _deadlineMinute = local.Minute;
+            SyncDeadlineCalendar(local.Date);
+        }
+        else
+        {
+            var tomorrow = model.SchoolNow.ToOffset(HomeworkQuickDeadlines.SchoolOffset).Date.AddDays(1);
+            _deadlineHour = 18;
+            _deadlineMinute = 0;
+            SyncDeadlineCalendar(tomorrow);
+        }
+        UpdateDeadlineClockText();
+    }
+
+    private void SyncDeadlineCalendar(DateTime date)
+    {
+        DeadlineCalendar.SelectedDate = date;
+        DeadlineCalendar.DisplayDate = date;
+    }
+
+    private void SetDeadlineClock(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string text } || text.Length != 5 || text[2] != ':' ||
+            !int.TryParse(text[..2], out int hour) || !int.TryParse(text[3..], out int minute)) return;
+        _deadlineHour = Math.Clamp(hour, 0, 23);
+        _deadlineMinute = Math.Clamp(minute, 0, 59);
+        UpdateDeadlineClockText();
+    }
+
+    private void AdjustDeadlineHour(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string text } || !int.TryParse(text, out int delta)) return;
+        _deadlineHour = ((_deadlineHour + delta) % 24 + 24) % 24;
+        UpdateDeadlineClockText();
+    }
+
+    private void AdjustDeadlineMinute(object? sender, RoutedEventArgs args)
+    {
+        if (sender is not Button { Tag: string text } || !int.TryParse(text, out int delta)) return;
+        _deadlineMinute = ((_deadlineMinute + delta) % 60 + 60) % 60;
+        UpdateDeadlineClockText();
+    }
+
+    private void UpdateDeadlineClockText()
+    {
+        DeadlineHourText.Text = _deadlineHour.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        DeadlineMinuteText.Text = _deadlineMinute.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void ApplyCustomDeadline(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not BoardViewModel model) return;
+        DateTime date = DeadlineCalendar.SelectedDate ?? DeadlineCalendar.DisplayDate;
+        model.SetCustomDueAt(DateOnly.FromDateTime(date), _deadlineHour, _deadlineMinute);
+        CustomDeadlineButton.Flyout?.Hide();
     }
 }

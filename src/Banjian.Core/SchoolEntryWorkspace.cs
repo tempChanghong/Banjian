@@ -86,7 +86,7 @@ public sealed class SchoolEntryWorkspace
         {
             Results = _state.Results.Select(item => item.RequestId == requestId ? updated : item).ToArray(),
             Drafts = state == SchoolEntryState.Saved
-                ? _state.Drafts.Where(item => Normalize(item) != updated.Draft).ToArray()
+                ? _state.Drafts.Where(item => Normalize(item) != Normalize(updated.Draft)).ToArray()
                 : _state.Drafts
         });
         return updated;
@@ -106,12 +106,15 @@ public sealed class SchoolEntryWorkspace
 
     private static SchoolEntryDraft Normalize(SchoolEntryDraft draft) => draft with
     {
-        Body = draft.Body.Trim(), Optional = draft.Optional.Trim(), Bring = draft.Bring.Trim(), BringDate = draft.BringDate.Trim()
+        Body = draft.Body.Trim(), Optional = draft.Optional.Trim(), Bring = draft.Bring.Trim(),
+        BringDate = draft.BringDate.Trim(), DueAt = HomeworkQuickDeadlines.NormalizeDueAt(draft.DueAt)
     };
 
     private static bool IsDraft(SchoolEntryDraft? draft) =>
         draft is not null && !string.IsNullOrWhiteSpace(draft.SubjectId) && !string.IsNullOrWhiteSpace(draft.TargetId) &&
-        draft.Body is not null && draft.Optional is not null && draft.Bring is not null && draft.BringDate is not null;
+        draft.Body is not null && draft.Optional is not null && draft.Bring is not null && draft.BringDate is not null &&
+        // Legacy local files predate DueAt, so a missing/null value is valid.
+        (draft.DueAt is null || string.IsNullOrWhiteSpace(draft.DueAt) || HomeworkQuickDeadlines.TryParseDueAt(draft.DueAt, out _));
 }
 
 
@@ -134,12 +137,15 @@ public static class SchoolEntryContextCache
         {
             if (disabled is not { SupportsPublication: false, Choices.Length: 0 } || !MatchesSession(disabled, session))
                 throw new InvalidDataException("本机作业录入停用记录不完整。");
-            return disabled;
+            return WithQuickDeadlines(disabled);
         }
 
         var context = new LocalJsonFile<SchoolEntryContext>(paths.Targets).ReadExisting();
-        return context is not null && MatchesSession(context, session) ? context : null;
+        return context is not null && MatchesSession(context, session) ? WithQuickDeadlines(context) : null;
     }
+
+    private static SchoolEntryContext WithQuickDeadlines(SchoolEntryContext context) =>
+        context.QuickDeadlines is null ? context with { QuickDeadlines = HomeworkQuickDeadlines.Defaults } : context;
 
     public static void Save(string profile, string origin, SchoolScreenSession session, SchoolEntryContext context)
     {

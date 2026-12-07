@@ -10,6 +10,9 @@ public sealed record SchoolPublicationEditOperation(Guid RequestId, SchoolEntryS
     SchoolPublicationIdentity Original, string TargetWorkspaceId, string Content, JsonElement ContentJson)
 {
     public bool ClearNoHomeworkTitle { get; init; }
+    public string? DueAt { get; init; }
+    // Old pending journals predate this flag and must keep sending their original payload.
+    public bool IncludeDueAt { get; init; }
 }
 
 public sealed record SchoolPublicationEditReceipt(string ClientRequestId, string OriginalPublicationId,
@@ -58,7 +61,8 @@ public sealed partial class SchoolNoticeClient
         if (metadata["kind"] is JsonValue kind && kind.TryGetValue<string>(out var type) && type == "NO_HOMEWORK")
         {
             bool stillNoHomework = metadata["version"] is JsonValue version && version.TryGetValue<int>(out int v) && v == 1 &&
-                current.Title == noHomeworkTitle && draft.Body.Trim() == "本日该科目无作业。" && current.DueAt is null;
+                current.Title == noHomeworkTitle && draft.Body.Trim() == "本日该科目无作业。" &&
+                current.DueAt is null && string.IsNullOrWhiteSpace(draft.DueAt);
             if (!stillNoHomework)
             {
                 metadata.Remove("kind");
@@ -82,8 +86,15 @@ public sealed partial class SchoolNoticeClient
             preparation["date"] = draft.BringDate.Trim();
         }
 
+        string? dueAt = HomeworkQuickDeadlines.TryParseDueAt(draft.DueAt, out var parsedDueAt)
+            ? HomeworkQuickDeadlines.FormatUtcIso(parsedDueAt) : null;
         return new(requestId, context.Scope(original.Origin, original.BoardDate), original, draft.TargetId,
-            draft.Body, JsonSerializer.SerializeToElement(metadata)) { ClearNoHomeworkTitle = clearMarkerTitle };
+            draft.Body, JsonSerializer.SerializeToElement(metadata))
+        {
+            ClearNoHomeworkTitle = clearMarkerTitle,
+            DueAt = dueAt,
+            IncludeDueAt = true,
+        };
     }
 
     public async Task<SchoolPublicationEditReceipt> SubmitPublicationEditAsync(Uri origin, SchoolScreenSession session,
@@ -94,7 +105,7 @@ public sealed partial class SchoolNoticeClient
         if (string.IsNullOrWhiteSpace(operation.Content) || operation.ContentJson.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("待发送的原作业修改内容不完整。");
 
-        var fields = new Dictionary<string, object>
+        var fields = new Dictionary<string, object?>
         {
             ["clientRequestId"] = operation.RequestId.ToString("N"),
             ["targetWorkspaceIds"] = new[] { operation.TargetWorkspaceId },
@@ -104,6 +115,8 @@ public sealed partial class SchoolNoticeClient
             ["contentJson"] = operation.ContentJson,
         };
         if (operation.ClearNoHomeworkTitle) fields["title"] = "";
+        // A legacy frozen operation did not know about dueAt and must keep its original request hash.
+        if (operation.IncludeDueAt) fields["dueAt"] = operation.DueAt;
         using JsonDocument response = await Send(origin, HttpMethod.Patch, $"publications/{operation.Original.PublicationId}",
             session.Token, JsonContent.Create(fields), cancellation, expectedRevision: operation.Original.Revision).ConfigureAwait(false);
         return ReadMatchedPublicationEditReceipt(response, operation);

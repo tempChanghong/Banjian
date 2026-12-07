@@ -30,18 +30,22 @@ internal sealed partial class App : Application
             }
             else if (EntryPreview)
             {
-                desktop.MainWindow = new MainWindow(Presentation)
+                var window = new MainWindow(Presentation)
                 {
                     DataContext = SchoolEntryPreview.CreateBoard(Profile)
                 };
+                window.FitToWorkArea();
+                desktop.MainWindow = window;
             }
             else
             {
-                desktop.MainWindow = new MainWindow(Presentation)
+                var window = new MainWindow(Presentation)
                 {
                     DataContext = new BoardViewModel(Profile, null, null, TimeProvider.System,
                         startup: new StartupSchoolContext(StartupPolicy))
                 };
+                window.FitToWorkArea();
+                desktop.MainWindow = window;
             }
         }
         base.OnFrameworkInitializationCompleted();

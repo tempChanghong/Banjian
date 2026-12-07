@@ -279,13 +279,20 @@
                       AutomationProperties.AutomationId="StartupEnterDemoButton"
                       AutomationProperties.Name="先进入本机演示板"
                       Command="{Binding EnterDemoBoardCommand}"/>
-              <Button x:Name="StartupImportPresetButton" Content="导入学校配置文件（.np-school.json）"
-                      Classes="startup-link" MinHeight="44" HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center"
-                      AutomationProperties.AutomationId="StartupImportPresetButton"
-                      AutomationProperties.Name="导入学校配置文件"
-                      IsEnabled="{Binding !StartupLoginBusy}"
-                      Click="ImportPresetClicked"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Button x:Name="StartupImportPresetButton" Content="导入学校配置文件（.np-school.json）"
+                        Classes="startup-link" MinHeight="44" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        AutomationProperties.AutomationId="StartupImportPresetButton"
+                        AutomationProperties.Name="导入学校配置文件"
+                        IsEnabled="{Binding !StartupLoginBusy}"
+                        Click="ImportPresetClicked"/>
+                <Button x:Name="StartupToggleKeyboard" Grid.Column="1" Classes="classroom-action quiet"
+                        MinHeight="44" VerticalAlignment="Center" Focusable="False"
+                        Click="ToggleTouchKeyboard" Content="键盘"
+                        AutomationProperties.AutomationId="StartupToggleKeyboard"
+                        AutomationProperties.Name="呼出或收起触控键盘"/>
+              </Grid>
             </StackPanel>
 
             <TextBlock x:Name="StartupFootnote" Text="仅本次运行有效：先进入演示板不会写入学校凭据，也不会跳过下次启动的登录页。"
