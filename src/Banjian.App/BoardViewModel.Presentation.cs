@@ -24,6 +24,7 @@ internal sealed partial class BoardViewModel
     public bool BoardDateIsToday => _boardDate == (_schoolNotices ? SchoolToday : TrialBoard.Scope.Date);
     public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
     private DateOnly SchoolToday => DateOnly.FromDateTime(_schoolClock.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).DateTime);
+    internal DateTimeOffset SchoolNow => _schoolClock.GetUtcNow();
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
     public bool ShowBoardDateNavigation => !IsStudyCompanion && (!_schoolNotices || _noticeScreen is not null);
     public bool CanOpenBoardSchoolConnection => !_entryPreview && !IsStudyCompanion;

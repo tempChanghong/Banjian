@@ -6,11 +6,11 @@
              Foreground="#F5EFE4" FontFamily="Source Han Sans SC, Microsoft YaHei UI, Segoe UI">
 
   <UserControl.Background>
-    <RadialGradientBrush Center="22%,0%" GradientOrigin="22%,0%" RadiusX="115%" RadiusY="95%">
-      <GradientStop Color="#201d17" Offset="0" />
-      <GradientStop Color="#1b1814" Offset="0.54" />
-      <GradientStop Color="#151310" Offset="1" />
-    </RadialGradientBrush>
+    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Color="#1F1C17" Offset="0" />
+      <GradientStop Color="#1B1814" Offset="0.55" />
+      <GradientStop Color="#171511" Offset="1" />
+    </LinearGradientBrush>
   </UserControl.Background>
 
   <UserControl.Resources>

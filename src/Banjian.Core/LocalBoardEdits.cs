@@ -22,12 +22,14 @@ public sealed class LocalBoardEdits
 
     public void Stage(SchoolEntryDraft draft)
     {
+        draft = Normalize(draft);
         _state = _state with { Drafts = [.. Without(_state.Drafts, draft), draft] };
         _dirty = true;
     }
 
     public void Apply(SchoolEntryDraft draft)
     {
+        draft = Normalize(draft);
         if (!draft.IsValid) throw new InvalidDataException("当前作业不能保存。");
         Save(new(Without(_state.Drafts, draft), [.. Without(_state.Applied, draft), draft]));
     }
@@ -46,8 +48,13 @@ public sealed class LocalBoardEdits
 
     private static bool Valid(SchoolEntryDraft[]? drafts) => drafts is not null && drafts.All(draft =>
         draft is not null && !string.IsNullOrWhiteSpace(draft.SubjectId) && !string.IsNullOrWhiteSpace(draft.TargetId) &&
-        draft.Body is not null && draft.Optional is not null && draft.Bring is not null && draft.BringDate is not null) &&
+        draft.Body is not null && draft.Optional is not null && draft.Bring is not null && draft.BringDate is not null &&
+        // Legacy local files predate DueAt, so a missing/null value is valid.
+        (draft.DueAt is null || string.IsNullOrWhiteSpace(draft.DueAt) || HomeworkQuickDeadlines.TryParseDueAt(draft.DueAt, out _))) &&
         drafts.Select(draft => (draft.SubjectId, draft.TargetId)).Distinct().Count() == drafts.Length;
+
+    private static SchoolEntryDraft Normalize(SchoolEntryDraft draft) =>
+        draft with { DueAt = HomeworkQuickDeadlines.NormalizeDueAt(draft.DueAt) };
 
     private static SchoolEntryDraft? Find(SchoolEntryDraft[] drafts, SchoolEntryChoice choice) =>
         drafts.FirstOrDefault(draft => draft.SubjectId == choice.SubjectId && draft.TargetId == choice.TargetId);

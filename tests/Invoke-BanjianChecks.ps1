@@ -48,9 +48,10 @@ try {
     }
 
     # These cases exercise behavior. Frame timing and the real system keyboard stay in Win10 acceptance.
-    foreach ($check in @('entry-local', 'entry-destination-refresh', 'entry-receipt-scope',
+    foreach ($check in @('entry-local', 'entry-destination-refresh', 'entry-receipt-scope', 'entry-deadlines',
             'notice-reading-interaction', 'notice-disconnect', 'startup-login', 'startup-preset',
-            'startup-disconnect-and-recovery', 'entry-keyboard-geometry', 'display-settings', 'crowded-reading')) {
+            'startup-disconnect-and-recovery', 'entry-keyboard-geometry', 'touch-keyboard-trigger',
+            'entry-scroll-perf', 'display-settings', 'crowded-reading')) {
         Invoke-Check $check @('run', '--project', 'tests/Banjian.WindowsChecks', '-c', 'Release', '--no-build',
             '--', (Join-Path $evidence $check), "--$check")
     }

@@ -123,7 +123,10 @@ try
     Require(BoardLayout.Calculate(1800, 880, true, 240, true) is { Split: false, KeyboardInset: 240 },
         "the keyboard inset stays active when the editor switches to full width");
 
+    WindowBoundsFitChecks.Run();
+    TouchKeyboardChecks.Run();
     StartupPresetChecks.Run();
+    HomeworkDeadlineChecks.Run();
     await SchoolReadChecks.RunAsync();
     NoticeRefreshScheduleChecks.Run();
 

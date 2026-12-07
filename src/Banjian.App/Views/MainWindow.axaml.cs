@@ -8,6 +8,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Rendering;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian.Core;
@@ -32,6 +33,10 @@ internal sealed partial class MainWindow : Window
     private int _overlayFocusVersion;
     private string? _detailSubjectId;
     private int _detailScrollVersion;
+    private long _lastTouchPointerTicks;
+
+    internal Func<TopLevel, Task<bool>> TouchKeyboardShow { get; set; } = ShowTouchKeyboard;
+    internal Func<TopLevel, Task<bool>> TouchKeyboardToggle { get; set; } = ToggleTouchKeyboard;
 
     public MainWindow() : this(BoardPresentation.Spread) { }
 
@@ -47,6 +52,8 @@ internal sealed partial class MainWindow : Window
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(GotFocusEvent, OnWindowGotFocus, RoutingStrategies.Bubble);
         Activated += (_, _) =>
         {
             if (DataContext is BoardViewModel model)
@@ -54,6 +61,11 @@ internal sealed partial class MainWindow : Window
         };
         Opened += (_, _) =>
         {
+            if (string.Equals(Environment.GetEnvironmentVariable("BANJIAN_PERF_OVERLAY"), "1", StringComparison.Ordinal))
+            {
+                this.RendererDiagnostics.DebugOverlays = RendererDebugOverlays.Fps | RendererDebugOverlays.DirtyRects |
+                    RendererDebugOverlays.LayoutTimeGraph | RendererDebugOverlays.RenderTimeGraph;
+            }
             _inputPane = InputPane;
             if (_inputPane is not null)
             {
@@ -83,11 +95,13 @@ internal sealed partial class MainWindow : Window
         };
         Closing += (_, args) =>
         {
+            _lastTouchPointerTicks = 0;
             if (DataContext is BoardViewModel model && !model.FlushDrafts()) args.Cancel = true;
         };
         Closed += (_, _) =>
         {
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
+            _lastTouchPointerTicks = 0;
             _entryFocusVersion++;
             _readingMotionVersion++;
             _overlayFocusVersion++;
@@ -105,6 +119,78 @@ internal sealed partial class MainWindow : Window
                 model.StopNotices();
             }
         };
+    }
+
+    internal void FitToWorkArea()
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null || screen.Scaling is <= 0 or > 8) return;
+        double workWidth = screen.WorkingArea.Width / screen.Scaling;
+        double workHeight = screen.WorkingArea.Height / screen.Scaling;
+        var fitted = WindowBoundsFit.Fit(Width, Height, MinWidth, MinHeight, workWidth, workHeight);
+        MinWidth = fitted.MinWidth;
+        MinHeight = fitted.MinHeight;
+        Width = fitted.Width;
+        Height = fitted.Height;
+    }
+
+    private bool IsInputPaneVisiblyOpen =>
+        _inputPaneState == InputPaneState.Open && _inputPaneScreenArea is not null;
+
+    private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        PointerType pointerType = args.Pointer.Type;
+        if (IsInputPaneVisiblyOpen || pointerType is not (PointerType.Touch or PointerType.Pen))
+        {
+            _lastTouchPointerTicks = 0;
+            return;
+        }
+
+        _lastTouchPointerTicks = Environment.TickCount64;
+        if (args.Source is not Visual source) return;
+        var editor = source.GetSelfAndVisualAncestors().OfType<TextBox>().FirstOrDefault();
+        if (editor is not { IsFocused: true, IsEffectivelyEnabled: true, IsReadOnly: false }) return;
+
+        _lastTouchPointerTicks = 0;
+        _ = RequestTouchKeyboardShow();
+    }
+
+    private void OnWindowGotFocus(object? sender, FocusChangedEventArgs args)
+    {
+        if (!IsVisible || IsInputPaneVisiblyOpen) return;
+        if (args.Source is not TextBox { IsEffectivelyEnabled: true, IsReadOnly: false } editor) return;
+        if (!TouchKeyboard.ShouldAutoShowOnFocus(_lastTouchPointerTicks, Environment.TickCount64)) return;
+        if (FocusManager?.GetFocusedElement() is not TextBox focused || !ReferenceEquals(focused, editor)) return;
+
+        _lastTouchPointerTicks = 0;
+        _ = RequestTouchKeyboardShow();
+    }
+
+    internal void RequestTouchKeyboardToggleForEditor(TextBox? fallbackEditor = null)
+    {
+        bool editableFocus = FocusManager?.GetFocusedElement() is TextBox
+            { IsEffectivelyEnabled: true, IsReadOnly: false };
+        if (!editableFocus && fallbackEditor is { IsEffectivelyEnabled: true, IsReadOnly: false })
+        {
+            // The toggle below performs the actual show/hide; this focus must not also auto-show.
+            _lastTouchPointerTicks = 0;
+            fallbackEditor.Focus();
+        }
+        _ = TouchKeyboardToggle(this);
+    }
+
+    private Task<bool> RequestTouchKeyboardShow() => TouchKeyboardShow(this);
+
+    private static Task<bool> ShowTouchKeyboard(TopLevel topLevel)
+    {
+        if (!OperatingSystem.IsWindows()) return Task.FromResult(false);
+        return TouchKeyboard.ShowAsync(topLevel);
+    }
+
+    private static Task<bool> ToggleTouchKeyboard(TopLevel topLevel)
+    {
+        if (!OperatingSystem.IsWindows()) return Task.FromResult(false);
+        return TouchKeyboard.ToggleAsync(topLevel);
     }
 
     private void InputPaneChanged(object? sender, InputPaneStateEventArgs args)

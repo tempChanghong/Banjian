@@ -52,6 +52,10 @@ internal static partial class DesktopChecks
             return CheckEntryRevealMotion(revealMotionOutput);
         if (OperatingSystem.IsWindows() && args is [var keyboardGeometryOutput, "--entry-keyboard-geometry"])
             return CheckEntryKeyboardGeometry(keyboardGeometryOutput);
+        if (OperatingSystem.IsWindows() && args is [var touchKeyboardOutput, "--touch-keyboard-trigger"])
+            return CheckTouchKeyboardTrigger(touchKeyboardOutput);
+        if (OperatingSystem.IsWindows() && args is [var scrollPerfOutput, "--entry-scroll-perf"])
+            return CheckEntryScrollPerf(scrollPerfOutput);
         if (OperatingSystem.IsWindows() && args is [var noticeReadingOutput, "--notice-reading-interaction"])
             return CheckNoticeReadingInteraction(noticeReadingOutput);
         if (OperatingSystem.IsWindows() && args is [var disconnectOutput, "--notice-disconnect"])
@@ -74,6 +78,8 @@ internal static partial class DesktopChecks
             return CheckReceiptProcess(processOutput, processFixture, phase == "seed");
         if (OperatingSystem.IsWindows() && args is [var receiptOutput, "--entry-receipt-scope"])
             return CheckEntryReceiptScope(receiptOutput);
+        if (OperatingSystem.IsWindows() && args is [var deadlineOutput, "--entry-deadlines"])
+            return CheckEntryDeadlines(deadlineOutput);
         if (OperatingSystem.IsWindows() && args is [var previewOutput, "--entry-preview"])
             return CheckEntryPreview(previewOutput, preview: true);
         if (OperatingSystem.IsWindows() && args is [var localOutput, "--entry-local"])
@@ -85,7 +91,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect|--startup-login|--startup-preset|--startup-disconnect-and-recovery]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--entry-deadlines|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--touch-keyboard-trigger|--entry-scroll-perf|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect|--startup-login|--startup-preset|--startup-disconnect-and-recovery]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

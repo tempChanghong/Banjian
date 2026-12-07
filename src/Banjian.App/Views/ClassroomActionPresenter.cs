@@ -12,6 +12,7 @@ namespace Banjian.Views;
 internal sealed class ClassroomActionPresenter : ContentPresenter
 {
     private const int PressMilliseconds = 80;
+    private const double PressStartedThreshold = .05;
     private const double PressDepth = .02;
     private Button? _button;
     private MotionProgress? _motion;
@@ -47,7 +48,17 @@ internal sealed class ClassroomActionPresenter : ContentPresenter
             return;
         }
 
-        if (!button.IsPressed && _motion is null) return;
+        if (!button.IsPressed)
+        {
+            if (_motion is null) return;
+            if (_motion.Progress <= PressStartedThreshold)
+            {
+                // A scroll gesture can cancel the press before the scale animation becomes visible.
+                // Snap instead of queueing a pointless return animation for every button it crosses.
+                _motion.Snap(0);
+                return;
+            }
+        }
         _motion ??= new MotionProgress(Apply);
         _ = _motion.MoveAsync(button.IsPressed ? 1 : 0, PressMilliseconds);
     }

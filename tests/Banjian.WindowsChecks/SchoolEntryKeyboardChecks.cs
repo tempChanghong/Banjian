@@ -1,10 +1,14 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
 using Avalonia.Controls.Presenters;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
 using Banjian.Views;
@@ -183,5 +187,137 @@ internal static partial class DesktopChecks
             _ = ActivateKeyboardLayout(previous, 0);
             Marshal.FinalReleaseComObject(shell);
         }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int CheckTouchKeyboardTrigger(string output)
+    {
+        output = Path.GetFullPath(output);
+        Directory.CreateDirectory(output);
+        string profile = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var checks = new List<string>();
+        string? failure = "Touch keyboard trigger checks did not finish.";
+        MainWindow? window = null;
+        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                var model = SchoolEntryPreview.CreateBoard(profile);
+                window = new MainWindow(BoardPresentation.Spread)
+                {
+                    DataContext = model, Width = 840, Height = 600, AnimationPreference = () => false
+                };
+                int showCalls = 0;
+                int toggleCalls = 0;
+                window.TouchKeyboardShow = _ => { showCalls++; return Task.FromResult(true); };
+                window.TouchKeyboardToggle = _ => { toggleCalls++; return Task.FromResult(true); };
+                CloakBeforeShow(window);
+                window.Show();
+                await WaitForLayout();
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                await Invoke(SubjectButton(window, "数学"));
+                var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+                var optional = Named<TextBox>(window, "LiveOptional");
+                await WaitForLayout();
+
+                Require(editor.Focus(), "the entry editor takes programmatic focus", checks);
+                await WaitForLayout();
+                Require(optional.Focus(NavigationMethod.Tab), "the optional field takes tab focus", checks);
+                await WaitForLayout();
+                RaisePointer(window, optional, PointerType.Mouse);
+                Require(editor.Focus(), "the entry editor takes programmatic focus after a mouse press", checks);
+                await WaitForLayout();
+                Require(showCalls == 0,
+                    "programmatic focus, tab focus and mouse presses never auto-show the touch keyboard", checks);
+
+                Require(optional.Focus(), "focus moves away from the editor before the touch sequence", checks);
+                await WaitForLayout();
+                RaisePointer(window, editor, PointerType.Touch);
+                Require(editor.Focus(), "a touch pointer followed by focus moves to the editor", checks);
+                await WaitForLayout();
+                Require(showCalls == 1,
+                    "a touch pointer press followed by text focus requests the touch keyboard once", checks);
+
+                Require(optional.Focus(), "focus returns to the optional field after the keyboard is closed", checks);
+                await WaitForLayout();
+                Require(showCalls == 1, "programmatic focus after the touch sequence never auto-shows the keyboard", checks);
+
+                RaisePointer(window, optional, PointerType.Touch);
+                await WaitForLayout();
+                Require(showCalls == 2,
+                    "tapping the already focused editor requests the keyboard again after it was closed", checks);
+
+                InjectInputPane(window, new Rect(0, window.ClientSize.Height - 240, window.ClientSize.Width, 240));
+                await WaitForLayout();
+                RaisePointer(window, optional, PointerType.Touch);
+                await WaitForLayout();
+                Require(showCalls == 2,
+                    "tapping a focused editor never re-requests an input pane that is already open", checks);
+
+                var toggle = Named<Button>(window, "LiveToggleKeyboard");
+                Require(toggle.IsEffectivelyVisible && toggle.Bounds.Height >= 44,
+                    "the explicit composer keyboard action is a visible touch-size control", checks);
+                await Invoke(toggle);
+                Require(toggleCalls == 1 && optional.IsFocused,
+                    "the composer keyboard action toggles without stealing focus from the active editor", checks);
+                await Snapshot(window, output, "touch-keyboard-composer-840x600.png");
+
+                InjectInputPane(window, null, InputPaneState.Closed);
+                await WaitForLayout();
+                window.Close();
+                window = null;
+
+                string startupProfile = Path.Combine(output, "startup-" + Guid.NewGuid().ToString("N"));
+                var startup = await OpenStartup(startupProfile, 820, 540,
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null));
+                window = startup.Window;
+                int startupToggleCalls = 0;
+                int startupShowCalls = 0;
+                window.TouchKeyboardToggle = _ => { startupToggleCalls++; return Task.FromResult(true); };
+                window.TouchKeyboardShow = _ => { startupShowCalls++; return Task.FromResult(true); };
+                var startupToggle = Named<Button>(window, "StartupToggleKeyboard");
+                var startupScroll = Named<ScrollViewer>(window, "StartupLoginScroll");
+                Require(startup.Model.StartupLoginOpen && startupToggle.Bounds.Height >= 44 &&
+                    startupScroll.Extent.Width <= startupScroll.Viewport.Width + 1,
+                    "the 820x540 login page keeps the keyboard action touch-sized without horizontal overflow", checks);
+                await Invoke(startupToggle);
+                Require(startupToggleCalls == 1 && startupShowCalls == 0 && showCalls == 2,
+                    $"the login keyboard action toggles exactly once, without a second auto-show from its fallback focus (toggle={startupToggleCalls}, startupShow={startupShowCalls}, prevShow={showCalls})", checks);
+                await Snapshot(window, output, "touch-keyboard-login-820x540.png");
+
+                failure = null;
+            }
+            catch (Exception exception)
+            {
+                failure = exception.ToString();
+                Console.Error.WriteLine(failure);
+            }
+            finally
+            {
+                window?.Close();
+                stop.Cancel();
+            }
+        });
+        Dispatcher.UIThread.MainLoop(stop.Token);
+        File.WriteAllText(Path.Combine(output, "touch-keyboard-trigger.json"),
+            JsonSerializer.Serialize(new { checks, failure }, new JsonSerializerOptions { WriteIndented = true }));
+        return failure is null ? 0 : 1;
+    }
+
+    private static void RaisePointer(MainWindow window, Control source, PointerType type)
+    {
+        using var pointer = new Avalonia.Input.Pointer(1, type, true);
+        var args = new PointerPressedEventArgs(source, pointer, window, new Point(4, 4),
+            (ulong)Environment.TickCount64, default, KeyModifiers.None, 1);
+        source.RaiseEvent(args);
+    }
+
+    private static void InjectInputPane(MainWindow window, Rect? area, InputPaneState? state = null)
+    {
+        typeof(MainWindow).GetMethod("InputPaneChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window, [null, new InputPaneStateEventArgs(
+                state ?? (area is null ? InputPaneState.Closed : InputPaneState.Open), null, area ?? default)]);
     }
 }

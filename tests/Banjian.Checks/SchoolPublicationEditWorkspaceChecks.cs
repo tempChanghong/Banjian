@@ -191,7 +191,8 @@ internal static class SchoolPublicationEditWorkspaceChecks
             Body = current.Content,
             Optional = $" {current.Optional}\n",
             Bring = $" {current.Bring} ",
-            BringDate = $" {current.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} "
+            BringDate = $" {current.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} ",
+            DueAt = current.DueAt?.ToString("O", CultureInfo.InvariantCulture) ?? ""
         };
         first.Stage(current, unchanged, persistImmediately: true);
         Require(SchoolPublicationEditWorkspace.FindRecoverableWorkspaces(profile, nextDate).Count == 0,
@@ -341,7 +342,8 @@ internal static class SchoolPublicationEditWorkspaceChecks
     private static bool SameFrozenRequest(SchoolPublicationEditOperation actual, SchoolPublicationEditOperation expected) =>
         actual.RequestId == expected.RequestId && actual.Scope == expected.Scope && actual.Original == expected.Original &&
         actual.TargetWorkspaceId == expected.TargetWorkspaceId && actual.Content == expected.Content &&
-        actual.ClearNoHomeworkTitle == expected.ClearNoHomeworkTitle && JsonElement.DeepEquals(actual.ContentJson, expected.ContentJson);
+        actual.ClearNoHomeworkTitle == expected.ClearNoHomeworkTitle && actual.DueAt == expected.DueAt &&
+        actual.IncludeDueAt == expected.IncludeDueAt && JsonElement.DeepEquals(actual.ContentJson, expected.ContentJson);
 
     private static SchoolPublicationEditReceipt ReceiptOf(SchoolPublicationEditOperation operation) =>
         new(operation.RequestId.ToString("N"), operation.Original.PublicationId, "local-fork", operation.Original.Revision,

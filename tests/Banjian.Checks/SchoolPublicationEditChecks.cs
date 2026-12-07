@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Banjian.Core;
 
 internal static class SchoolPublicationEditChecks
@@ -15,12 +16,24 @@ internal static class SchoolPublicationEditChecks
     private const string Workspace = "physics-a";
     private const string AssignmentPath = ScreenPath + "publications/" + OriginalId;
     private const string LookupPath = ScreenPath + "publication-edit-requests/";
+    private static readonly object QuickDeadlinesPayload = new object[]
+    {
+        new { label = "今晚 21:15", time = "21:15", dayOffset = 0 },
+        new { label = "下周三 7:30", time = "07:30", dateRule = "next-weekday", weekday = 3 },
+    };
+    private static readonly HomeworkQuickDeadline[] ExpectedQuickDeadlines =
+    [
+        new("今晚 21:15", "21:15", DayOffset: 0),
+        new("下周三 7:30", "07:30", DateRule: "next-weekday", Weekday: 3),
+    ];
 
     public static async Task RunAsync()
     {
         int writes = 0, lookups = 0;
         bool lostReply = true, noHomework = false;
         var currentDate = BoardDate;
+        Guid entryRequestId = Guid.NewGuid(), emptyDueRequestId = Guid.NewGuid();
+        var entryPayloads = new List<string>();
         Func<HttpResponseMessage> response = () => throw new InvalidOperationException("No edit expected before preparation.");
         SchoolPublicationEditOperation? frozen = null;
         using var http = new HttpClient(new Scripted(async (request, cancellation) =>
@@ -33,6 +46,14 @@ internal static class SchoolPublicationEditChecks
             Check(request.RequestUri.GetLeftPart(UriPartial.Authority) == Origin.GetLeftPart(UriPartial.Authority) &&
                 request.Headers.GetValues("X-Classworks-Screen-Token").Single() == Session.Token,
                 "edit and original number use the original HTTPS origin and classroom credential");
+            if (path == ScreenPath + "publications" && request.Method == HttpMethod.Post)
+            {
+                string payload = await request.Content!.ReadAsStringAsync(cancellation);
+                entryPayloads.Add(payload);
+                using var entry = JsonDocument.Parse(payload);
+                string requestId = entry.RootElement.GetProperty("clientRequestId").GetString()!;
+                return Envelope(new { creationRequestId = requestId, creationScreenBindingId = Session.BindingId });
+            }
             if (path == AssignmentPath && request.Method == HttpMethod.Patch)
             {
                 writes++;
@@ -41,12 +62,16 @@ internal static class SchoolPublicationEditChecks
                 var payload = body.RootElement;
                 bool titleMatches = frozen!.ClearNoHomeworkTitle
                     ? payload.GetProperty("title").GetString() == "" : !payload.TryGetProperty("title", out _);
+                bool dueAtMatches = frozen!.IncludeDueAt
+                    ? payload.TryGetProperty("dueAt", out var dueAtValue) &&
+                        (frozen.DueAt is null ? dueAtValue.ValueKind == JsonValueKind.Null : dueAtValue.GetString() == frozen.DueAt)
+                    : !payload.TryGetProperty("dueAt", out _);
                 Check(payload.GetProperty("clientRequestId").GetString() == frozen!.RequestId.ToString("N") &&
                     payload.GetProperty("targetWorkspaceIds").EnumerateArray().Select(value => value.GetString()).SequenceEqual([Workspace]) &&
                     payload.GetProperty("subjectId").GetString() == "physics" && payload.GetProperty("boardDate").GetString() == "2030-11-30" &&
-                    payload.GetProperty("content").GetString() == "核对新版图表。" && titleMatches &&
+                    payload.GetProperty("content").GetString() == frozen.Content && titleMatches && dueAtMatches &&
                     JsonElement.DeepEquals(payload.GetProperty("contentJson"), frozen.ContentJson),
-                    "edit PATCH keeps the original number, date and exact target while leaving untouched metadata intact");
+                    "edit PATCH keeps the original number, date, exact target and explicit deadline while leaving untouched metadata intact");
                 if (lostReply) throw new HttpRequestException("isolated transport dropped the accepted response");
                 return response();
             }
@@ -60,6 +85,35 @@ internal static class SchoolPublicationEditChecks
         }));
         var client = new SchoolNoticeClient(http);
         var context = await client.ReadEntryContextAsync(Origin, Session, CancellationToken.None);
+        Check(context.QuickDeadlines.SequenceEqual(ExpectedQuickDeadlines),
+            "/session reads homeworkSettings.quickDeadlines through the shared sanitizer");
+
+        var entryChoice = new SchoolEntryChoice("physics", "物理", Workspace, "物理 A 组", true);
+        var entryOperation = new SchoolEntryOperation(entryRequestId,
+            new SchoolEntryDraft("physics", Workspace, "带截止时间的作业", "", "", "", "2030-12-01T07:30:00+08:00"),
+            entryChoice, SchoolEntryState.Unsent);
+        var emptyDueOperation = entryOperation with
+        {
+            RequestId = emptyDueRequestId,
+            Draft = entryOperation.Draft with { Body = "没有截止时间的作业", DueAt = "" },
+        };
+        var entryScope = context.Scope(Origin, BoardDate);
+        await client.SubmitEntryAsync(Origin, Session, entryScope, entryOperation, CancellationToken.None);
+        await client.SubmitEntryAsync(Origin, Session, entryScope, emptyDueOperation, CancellationToken.None);
+        await client.SubmitEntryAsync(Origin, Session, entryScope, entryOperation, CancellationToken.None);
+        using (var firstEntry = JsonDocument.Parse(entryPayloads[0]))
+        using (var emptyEntry = JsonDocument.Parse(entryPayloads[1]))
+        {
+            string expectedDueAt = HomeworkQuickDeadlines.FormatUtcIso(
+                new DateTimeOffset(2030, 12, 1, 7, 30, 0, TimeSpan.FromHours(8)));
+            Check(entryPayloads.Count == 3 && entryPayloads[0] == entryPayloads[2] &&
+                firstEntry.RootElement.GetProperty("clientRequestId").GetString() == entryRequestId.ToString("N") &&
+                firstEntry.RootElement.GetProperty("dueAt").GetString() == expectedDueAt &&
+                firstEntry.RootElement.GetProperty("boardDate").GetString() == "2030-11-30" &&
+                emptyEntry.RootElement.GetProperty("dueAt").ValueKind == JsonValueKind.Null,
+                "POST /publications carries a stable normalized dueAt or an explicit null on retry");
+        }
+
         var identity = new SchoolPublicationIdentity(OriginalId, "physics", BoardDate, Session.SchoolId, Session.BindingId,
             [Workspace, "physics-b"], 5) { Origin = Origin };
         var current = await client.ReadPublicationCurrentAsync(Origin, Session, identity, CancellationToken.None);
@@ -82,7 +136,9 @@ internal static class SchoolPublicationEditChecks
         var roundTrip = JsonSerializer.Deserialize<SchoolPublicationEditOperation>(JsonSerializer.Serialize(edit)) ??
             throw new InvalidOperationException("Unable to reload the original edit.");
         Check(roundTrip.RequestId == edit.RequestId && roundTrip.Original == edit.Original && roundTrip.Scope == edit.Scope &&
-            roundTrip.ContentJson.GetRawText() == edit.ContentJson.GetRawText(), "round-trip storage preserves the original edit and payload");
+            roundTrip.DueAt == edit.DueAt && roundTrip.IncludeDueAt == edit.IncludeDueAt &&
+            roundTrip.ContentJson.GetRawText() == edit.ContentJson.GetRawText(),
+            "round-trip storage preserves the original edit, deadline and payload");
 
         await Expect<HttpRequestException>(() => client.SubmitPublicationEditAsync(Origin, Session, context, roundTrip, CancellationToken.None),
             "a dropped PATCH reply leaves an unknown result and the typed client never retries it automatically");
@@ -110,6 +166,26 @@ internal static class SchoolPublicationEditChecks
         frozen = actualHomework;
         response = () => Envelope(Receipt(actualHomework, OriginalId, acceptedRevision: 7));
         await client.SubmitPublicationEditAsync(Origin, Session, context, actualHomework, CancellationToken.None);
+
+        var noHomeworkWithDue = new SchoolEntryDraft("physics", Workspace, "本日该科目无作业。", "", "", "",
+            "2030-12-01T07:30:00+08:00");
+        var dueEdit = SchoolNoticeClient.PreparePublicationEdit(context, marker, noHomeworkWithDue, Guid.NewGuid());
+        Check(dueEdit.ClearNoHomeworkTitle && !dueEdit.ContentJson.TryGetProperty("kind", out _) &&
+            !dueEdit.ContentJson.TryGetProperty("version", out _) && dueEdit.IncludeDueAt &&
+            dueEdit.DueAt == HomeworkQuickDeadlines.FormatUtcIso(
+                new DateTimeOffset(2030, 12, 1, 7, 30, 0, TimeSpan.FromHours(8))),
+            "adding a deadline to the no-homework marker clears the old marker and freezes the deadline");
+        frozen = dueEdit;
+        response = () => Envelope(Receipt(dueEdit, OriginalId, acceptedRevision: 7));
+        await client.SubmitPublicationEditAsync(Origin, Session, context, dueEdit, CancellationToken.None);
+
+        var legacyEdit = WithoutDueAtFields(edit);
+        Check(!legacyEdit.IncludeDueAt && legacyEdit.DueAt is null,
+            "a pending edit written before this release reloads without a deadline payload");
+        frozen = legacyEdit;
+        response = () => Envelope(Receipt(legacyEdit, OriginalId, acceptedRevision: 7));
+        await client.SubmitPublicationEditAsync(Origin, Session, context, legacyEdit, CancellationToken.None);
+
         noHomework = false;
         frozen = edit;
 
@@ -155,6 +231,15 @@ internal static class SchoolPublicationEditChecks
             "legacy creation remains available and invalid edit scopes are rejected before any transport");
     }
 
+    private static SchoolPublicationEditOperation WithoutDueAtFields(SchoolPublicationEditOperation operation)
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var node = JsonNode.Parse(JsonSerializer.Serialize(operation, web))!.AsObject();
+        node.Remove("dueAt");
+        node.Remove("includeDueAt");
+        return JsonSerializer.Deserialize<SchoolPublicationEditOperation>(node.ToJsonString(), web)!;
+    }
+
     private static Dictionary<string, object> Receipt(SchoolPublicationEditOperation operation, string publicationId = ForkId, int acceptedRevision = 2) =>
         new()
         {
@@ -167,6 +252,7 @@ internal static class SchoolPublicationEditChecks
     private static HttpResponseMessage SessionReply(object editCapability) => Envelope(new
     {
         publicationReceiptLookup = true, publicationEditReceiptLookup = editCapability,
+        homeworkSettings = new { quickDeadlines = QuickDeadlinesPayload },
         binding = new { id = Session.BindingId, schoolId = Session.SchoolId, administrativeClassId = "class-4",
             credentialVersion = 10, administrativeClass = new { termId = "term-2030" } },
         workspaces = new[] { new { id = Workspace, termId = "term-2030", name = "物理 A 组", type = "COURSE_GROUP", subjectId = "physics" } },
@@ -180,6 +266,7 @@ internal static class SchoolPublicationEditChecks
         boardDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         subjectId = "physics", title = noHomework ? "今日无作业" : "打印原始图表",
         content = noHomework ? "本日该科目无作业。" : "核对原版图表。", updatedAt = "2030-11-30T08:00:00Z",
+        dueAt = noHomework ? null : "2030-12-01T07:30:00+08:00",
         targets = new[] { new { workspaceId = Workspace }, new { workspaceId = "physics-b" } },
         contentJson = noHomework ? (object)new { kind = "NO_HOMEWORK", version = 1 } : new
         {

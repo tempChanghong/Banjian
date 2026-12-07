@@ -124,7 +124,8 @@ public sealed class SchoolPublicationEditWorkspace
             draft.Optional.Trim() != (baseline.Optional?.Trim() ?? "") ||
             draft.Bring.Trim() != (baseline.Bring?.Trim() ?? "") ||
             !string.IsNullOrWhiteSpace(draft.Bring) && draft.BringDate.Trim() !=
-                (baseline.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "");
+                (baseline.BringDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "") ||
+            !HomeworkQuickDeadlines.AreEqual(baseline.DueAt, draft.DueAt);
     }
 
     private static string ScopeDirectory(string profile, SchoolEntryScope scope)
@@ -295,14 +296,20 @@ public sealed class SchoolPublicationEditWorkspace
     private static bool ValidOperation(SchoolPublicationEditOperation? operation, SchoolEntryScope scope) =>
         operation is not null && operation.Scope == scope && operation.RequestId != Guid.Empty &&
         ValidOriginal(operation.Original, operation.TargetWorkspaceId, scope) && !string.IsNullOrWhiteSpace(operation.Content) &&
-        operation.ContentJson.ValueKind == JsonValueKind.Object;
+        operation.ContentJson.ValueKind == JsonValueKind.Object &&
+        (!operation.IncludeDueAt || string.IsNullOrWhiteSpace(operation.DueAt) ||
+            HomeworkQuickDeadlines.TryParseDueAt(operation.DueAt, out _));
 
     private static bool ValidDraft(SchoolEntryDraft? draft) => draft is not null && !string.IsNullOrWhiteSpace(draft.SubjectId) &&
         !string.IsNullOrWhiteSpace(draft.TargetId) && draft.Body is not null && draft.Optional is not null &&
-        draft.Bring is not null && draft.BringDate is not null;
+        draft.Bring is not null && draft.BringDate is not null &&
+        // Legacy local files predate DueAt, so a missing/null value is valid.
+        (draft.DueAt is null || string.IsNullOrWhiteSpace(draft.DueAt) || HomeworkQuickDeadlines.TryParseDueAt(draft.DueAt, out _));
 
     private static bool PayloadMatchesDraft(SchoolPublicationEditOperation operation, SchoolEntryDraft draft)
     {
+        // Legacy operations without IncludeDueAt must not be compared against a field they never sent.
+        if (operation.IncludeDueAt && !HomeworkQuickDeadlines.AreEqual(operation.DueAt, draft.DueAt)) return false;
         var metadata = operation.ContentJson;
         if (operation.Content != draft.Body || StringField(metadata, "optionalContent") != draft.Optional.Trim()) return false;
         if (string.IsNullOrWhiteSpace(draft.Bring)) return !metadata.TryGetProperty("preparation", out _);

@@ -164,6 +164,16 @@ internal sealed partial class StartupLoginView : UserControl
         editor.GetVisualDescendants().OfType<TextPresenter>()
             .Any(presenter => presenter.PreeditText is { Length: > 0 });
 
+    private void ToggleTouchKeyboard(object? sender, RoutedEventArgs args)
+    {
+        if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        TextBox[] fields = [StartupServerBox, StartupSchoolCodeBox, StartupLoginCodeBox, StartupPinBox];
+        TextBox? fallback = fields.FirstOrDefault(box => box.IsEffectivelyVisible && box.IsEffectivelyEnabled &&
+            !box.IsReadOnly && string.IsNullOrEmpty(box.Text)) ??
+            fields.FirstOrDefault(box => box.IsEffectivelyVisible && box.IsEffectivelyEnabled && !box.IsReadOnly);
+        window.RequestTouchKeyboardToggleForEditor(fallback ?? StartupPinBox);
+    }
+
     private async void ImportPresetClicked(object? sender, RoutedEventArgs args)
     {
         if (_model is not { StartupLoginOpen: true } model) return;

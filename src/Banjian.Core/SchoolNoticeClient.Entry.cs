@@ -14,20 +14,24 @@ public sealed record SchoolEntryContext(string SchoolId, string TermId, string B
     public bool SupportsPublication { get; init; } = true;
     public bool SupportsTerminalRejection { get; init; }
     public bool SupportsPublicationEditReceiptLookup { get; init; }
+    public HomeworkQuickDeadline[] QuickDeadlines { get; init; } = HomeworkQuickDeadlines.Defaults;
     internal Uri? EditReceiptOrigin { get; init; }
 
     public SchoolEntryScope Scope(Uri origin, DateOnly date) =>
         new(origin.AbsoluteUri, SchoolId, TermId, BindingId, ClassId, date);
 }
 
-public sealed record SchoolEntryDraft(string SubjectId, string TargetId, string Body, string Optional, string Bring, string BringDate)
+public sealed record SchoolEntryDraft(string SubjectId, string TargetId, string Body, string Optional, string Bring,
+    string BringDate, string DueAt = "")
 {
-    public bool HasInput => !string.IsNullOrWhiteSpace(Body + Optional + Bring + BringDate);
-    public bool IsValid => !string.IsNullOrWhiteSpace(Body) && Optional.Trim().Length <= 6000 && Bring.Trim().Length <= 500 && IsBringDateValid;
+    public bool HasInput => !string.IsNullOrWhiteSpace(Body + Optional + Bring + BringDate) || !string.IsNullOrWhiteSpace(DueAt);
+    public bool IsValid => !string.IsNullOrWhiteSpace(Body) && Optional.Trim().Length <= 6000 && Bring.Trim().Length <= 500 &&
+        IsBringDateValid && IsDueAtValid;
     public bool IsBringDateValid => string.IsNullOrWhiteSpace(Bring)
             ? string.IsNullOrWhiteSpace(BringDate)
             : DateOnly.TryParseExact(BringDate.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
                 && date.Year >= 2000;
+    public bool IsDueAtValid => string.IsNullOrWhiteSpace(DueAt) || HomeworkQuickDeadlines.TryParseDueAt(DueAt, out _);
 }
 
 public sealed record SchoolEntryReceipt(string ClientRequestId, string? PublicationId, string BindingId, string SchoolId,
@@ -72,8 +76,14 @@ public sealed partial class SchoolNoticeClient
                 ClassName = className,
                 SupportsPublication = false,
                 SupportsPublicationEditReceiptLookup = canEditWithReceipt,
+                QuickDeadlines = HomeworkQuickDeadlines.Defaults,
                 EditReceiptOrigin = canEditWithReceipt ? origin : null,
             };
+
+        JsonElement? quickDeadlines = data.TryGetProperty("homeworkSettings", out var homeworkSettings) &&
+            homeworkSettings.ValueKind == JsonValueKind.Object &&
+            homeworkSettings.TryGetProperty("quickDeadlines", out var rawQuickDeadlines)
+                ? rawQuickDeadlines : null;
 
         using JsonDocument catalog = await Send(origin, HttpMethod.Get,
             "subjects?schoolId=" + Uri.EscapeDataString(schoolId), null, null, cancellation, "api/v2/catalog/", JsonValueKind.Array)
@@ -109,6 +119,7 @@ public sealed partial class SchoolNoticeClient
             SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
                 terminal.ValueKind == JsonValueKind.True,
             SupportsPublicationEditReceiptLookup = canEditWithReceipt,
+            QuickDeadlines = HomeworkQuickDeadlines.Sanitize(quickDeadlines),
             EditReceiptOrigin = canEditWithReceipt ? origin : null,
         };
     }
@@ -120,6 +131,8 @@ public sealed partial class SchoolNoticeClient
         var metadata = new Dictionary<string, object>();
         if (draft.Optional.Length > 0) metadata.Add("optionalContent", draft.Optional);
         if (draft.Bring.Length > 0) metadata.Add("preparation", new { text = draft.Bring, date = draft.BringDate });
+        string? dueAt = HomeworkQuickDeadlines.TryParseDueAt(operation.Draft.DueAt, out var parsedDueAt)
+            ? HomeworkQuickDeadlines.FormatUtcIso(parsedDueAt) : null;
         using JsonDocument result = await Send(origin, HttpMethod.Post, "publications", session.Token,
             JsonContent.Create(new
             {
@@ -128,7 +141,8 @@ public sealed partial class SchoolNoticeClient
                 targetWorkspaceIds = new[] { draft.TargetId },
                 boardDate = scope.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 content = draft.Body,
-                contentJson = metadata
+                contentJson = metadata,
+                dueAt
             }), cancellation, terminalRejection: terminalRejection).ConfigureAwait(false);
         JsonElement publication = result.RootElement.GetProperty("data");
         if (RequiredString(publication, "creationRequestId") != operation.RequestId.ToString("N") ||
