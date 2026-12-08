@@ -34,6 +34,7 @@ internal sealed partial class MainWindow : Window
     private string? _detailSubjectId;
     private int _detailScrollVersion;
     private long _lastTouchPointerTicks;
+    private bool _withdrawingFromStudy;
 
     internal Func<TopLevel, Task<bool>> TouchKeyboardShow { get; set; } = ShowTouchKeyboard;
     internal Func<TopLevel, Task<bool>> TouchKeyboardToggle { get; set; } = ToggleTouchKeyboard;
@@ -96,7 +97,14 @@ internal sealed partial class MainWindow : Window
         Closing += (_, args) =>
         {
             _lastTouchPointerTicks = 0;
-            if (DataContext is BoardViewModel model && !model.FlushDrafts()) args.Cancel = true;
+            if (DataContext is BoardViewModel model)
+            {
+                bool flushed = model.FlushDrafts();
+                // A controlled study withdrawal may not be blocked by an unsaved draft; closing is what
+                // NPEduTools waits for, so it must finish even when the flush reports a transient failure.
+                if (_withdrawingFromStudy) args.Cancel = false;
+                else if (!flushed) args.Cancel = true;
+            }
         };
         Closed += (_, _) =>
         {
@@ -132,6 +140,46 @@ internal sealed partial class MainWindow : Window
         MinHeight = fitted.MinHeight;
         Width = fitted.Width;
         Height = fitted.Height;
+    }
+
+    internal void ConfigureForStudyEdit(StudyEditSession session)
+    {
+        Title = "班笺 · 自习";
+        Topmost = true;
+        ShowInTaskbar = false;
+        if (!TryPlaceStudyEdit(session)) FitToWorkArea();
+
+        Opened += (_, _) => _ = CloseWhenParentWithdrawsAsync(session);
+    }
+
+    private bool TryPlaceStudyEdit(StudyEditSession session)
+    {
+        var bounds = session.Frame.Placement;
+        var origin = new PixelPoint(bounds.X, bounds.Y);
+        if (Screens.ScreenFromPoint(origin) is not { } screen ||
+            !screen.Bounds.Contains(bounds) || screen.Scaling is <= 0 or > 8) return false;
+
+        double width = bounds.Width / screen.Scaling;
+        double height = bounds.Height / screen.Scaling;
+        if (width < 420 || height < 280) return false;
+
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Position = origin;
+        MinWidth = Math.Min(MinWidth, width);
+        MinHeight = Math.Min(MinHeight, height);
+        Width = width;
+        Height = height;
+        return true;
+    }
+
+    private async Task CloseWhenParentWithdrawsAsync(StudyEditSession session)
+    {
+        await session.WaitForParentExitAsync().ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            _withdrawingFromStudy = true;
+            if (IsVisible) Close();
+        });
     }
 
     private bool IsInputPaneVisiblyOpen =>

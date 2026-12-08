@@ -124,6 +124,7 @@ try
         "the keyboard inset stays active when the editor switches to full width");
 
     WindowBoundsFitChecks.Run();
+    StudyEditSessionChecks.Run();
     TouchKeyboardChecks.Run();
     StartupPresetChecks.Run();
     HomeworkDeadlineChecks.Run();

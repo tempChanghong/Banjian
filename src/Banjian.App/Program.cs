@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia;
 using Banjian.Views;
 
@@ -5,6 +7,8 @@ namespace Banjian;
 
 internal static class Program
 {
+    internal const int StudyEditAlreadyRunningExitCode = 3;
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -22,13 +26,22 @@ internal static class Program
             return;
         }
 
+        if (args.Contains("--study-edit", StringComparer.Ordinal))
+        {
+            if (args is ["--study-edit"]) Environment.ExitCode = StartStudyEdit(DefaultProfile());
+            else if (args is ["--study-edit", "--profile", var custom] && ResolveProfile(custom) is { } studyProfile)
+                Environment.ExitCode = StartStudyEdit(studyProfile);
+            else Environment.ExitCode = 2;
+            return;
+        }
+
         int layout = Array.IndexOf(args, "--board-layout");
         var presentation = layout >= 0 && layout + 1 < args.Length && args[layout + 1] == "ledger"
             ? BoardPresentation.Ledger : BoardPresentation.Spread;
 
         bool entryPreview = args.Contains("--vs-entry-preview", StringComparer.Ordinal);
         bool boardOnlyPreview = entryPreview || args.Contains("--vs-local-profile", StringComparer.Ordinal);
-        string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian");
+        string profile = DefaultProfile();
         int option = Array.IndexOf(args, "--profile");
         if (entryPreview)
         {
@@ -44,9 +57,7 @@ internal static class Program
                 presentation == BoardPresentation.Ledger ? "ledger" : "spread");
         }
 
-        string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(profile).ToUpperInvariant())));
-        using var session = new Mutex(true, $"Local\\Banjian-{key}", out bool first);
+        using var session = new Mutex(true, ComputeProfileMutexName(profile), out bool first);
         if (!first) return;
 
         AppBuilder.Configure(() => new App
@@ -77,5 +88,57 @@ internal static class Program
         {
             return 2;
         }
+    }
+
+    private static int StartStudyEdit(string profile)
+    {
+        if (!OperatingSystem.IsWindows() || !Console.IsInputRedirected) return 2;
+        using var input = Console.OpenStandardInput();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        StudyEditSession editSession;
+        try
+        {
+            editSession = StudyEditSession.ReadAsync(input, deadline.Token).GetAwaiter().GetResult();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            OperationCanceledException or System.Text.Json.JsonException)
+        {
+            return 2;
+        }
+
+        using var mutex = new Mutex(true, ComputeProfileMutexName(profile), out bool first);
+        if (!first) return StudyEditAlreadyRunningExitCode;
+
+        return AppBuilder.Configure(() => new App
+            {
+                Profile = profile,
+                StudyEdit = editSession,
+                StartupPolicy = StartupLoginPolicy.Auto
+            })
+            .UsePlatformDetect()
+            .StartWithClassicDesktopLifetime([]);
+    }
+
+    private static string DefaultProfile() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian");
+
+    private static string? ResolveProfile(string profile)
+    {
+        if (string.IsNullOrWhiteSpace(profile)) return null;
+        try
+        {
+            return Path.GetFullPath(profile);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    private static string ComputeProfileMutexName(string profile)
+    {
+        string key = Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(profile).ToUpperInvariant())));
+        return $"Local\\Banjian-{key}";
     }
 }

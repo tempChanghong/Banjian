@@ -13,6 +13,7 @@ internal sealed partial class App : Application
     public bool EntryPreview { get; init; }
     public StartupLoginPolicy StartupPolicy { get; init; } = StartupLoginPolicy.Auto;
     internal StudyCompanionSession? StudyCompanion { get; init; }
+    internal StudyEditSession? StudyEdit { get; init; }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -27,6 +28,16 @@ internal sealed partial class App : Application
                     desktop.MainWindow = window;
                 else
                     Dispatcher.UIThread.Post(() => desktop.Shutdown(2));
+            }
+            else if (StudyEdit is { } editSession)
+            {
+                var window = new MainWindow(Presentation)
+                {
+                    DataContext = new BoardViewModel(Profile, null, null, TimeProvider.System,
+                        startup: new StartupSchoolContext(StartupPolicy))
+                };
+                window.ConfigureForStudyEdit(editSession);
+                desktop.MainWindow = window;
             }
             else if (EntryPreview)
             {
