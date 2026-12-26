@@ -152,16 +152,24 @@
           <Border x:Name="NoticeArticle" Grid.Column="1"
                   Background="{DynamicResource ClassroomFieldSurface}" BorderThickness="1" CornerRadius="8"
                   IsVisible="{Binding HasSelectedNotice}">
-            <ScrollViewer x:Name="NoticeBodyScroll" Padding="14,10" Focusable="True" IsTabStop="True" FocusAdorner="{x:Null}"
+            <Grid RowDefinitions="Auto,*">
+              <Button Classes="classroom-action quiet" MinHeight="44" HorizontalAlignment="Stretch"
+                      AutomationProperties.AutomationId="ReadNoticeFromStart" Click="ReadNoticeFromStart"
+                      IsVisible="{Binding NoticeReadingUpdate, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding NoticeReadingUpdate}" TextWrapping="Wrap" Foreground="{DynamicResource NoticeInk}"
+                           AutomationProperties.LiveSetting="Polite" />
+              </Button>
+              <ScrollViewer Grid.Row="1" x:Name="NoticeBodyScroll" Padding="14,10" Focusable="True" IsTabStop="True" FocusAdorner="{x:Null}"
                           AutomationProperties.Name="通知正文" AutomationProperties.AutomationId="NoticeBodyScroll"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel Spacing="11">
-                <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
-                <TextBlock Text="{Binding SelectedNotice.Metadata}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding SelectedNotice.Content}" AutomationProperties.AutomationId="NoticeBody"
-                           FontSize="19" LineHeight="30" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
-              </StackPanel>
-            </ScrollViewer>
+                <StackPanel Spacing="11">
+                  <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
+                  <TextBlock Text="{Binding SelectedNotice.Metadata}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding SelectedNotice.Content}" AutomationProperties.AutomationId="NoticeBody"
+                             FontSize="19" LineHeight="30" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
+                </StackPanel>
+              </ScrollViewer>
+            </Grid>
           </Border>
         </Grid>
 

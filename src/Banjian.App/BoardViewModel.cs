@@ -282,8 +282,18 @@ internal sealed partial class BoardViewModel : ViewState
         ClearDetail();
     }
 
+    public bool DetailUpdated { get; private set; }
+
+    internal void AcknowledgeDetailUpdate()
+    {
+        if (!DetailUpdated) return;
+        DetailUpdated = false;
+        Changed(nameof(DetailUpdated));
+    }
+
     private void OpenDetail(object? value)
     {
+        AcknowledgeDetailUpdate();
         Detail = value as BoardCard;
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
@@ -291,6 +301,7 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void ClearDetail()
     {
+        AcknowledgeDetailUpdate();
         Detail = null;
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
@@ -325,9 +336,19 @@ internal sealed partial class BoardViewModel : ViewState
         GuardHomeworkHistoryScope();
         if (Detail is { } previous)
         {
-            Detail = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
-            Changed(nameof(Detail));
-            Changed(nameof(HasDetail));
+            var refreshed = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
+            if (refreshed != previous)
+            {
+                Detail = refreshed;
+                if (refreshed is null) AcknowledgeDetailUpdate();
+                else if (_schoolNotices && !DetailUpdated)
+                {
+                    DetailUpdated = true;
+                    Changed(nameof(DetailUpdated));
+                }
+                Changed(nameof(Detail));
+                if (refreshed is null) Changed(nameof(HasDetail));
+            }
         }
         foreach (string property in new[] { nameof(AllCards), nameof(FirstColumn), nameof(SecondColumn),
             nameof(ThirdColumn), nameof(LeftHalf), nameof(RightHalf) })

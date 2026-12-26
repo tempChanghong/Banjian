@@ -80,6 +80,13 @@ internal sealed partial class NoticeWorkspace : UserControl
         NoticeBodyScroll.ScrollToHome();
     }
 
+    private void ReadNoticeFromStart(object? sender, RoutedEventArgs args)
+    {
+        NoticeBodyScroll.Focus();
+        NoticeBodyScroll.ScrollToHome();
+        _noticeModel?.AcknowledgeNoticeUpdate();
+    }
+
     private void PlaceNoticeOnBoard(object? sender, RoutedEventArgs args)
     {
         if (_noticeModel is not { NoticeListOpen: true, SelectedNotice: { } notice } model) return;

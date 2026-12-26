@@ -400,7 +400,7 @@ internal sealed partial class BoardViewModel
             bool scopeChanged = failure is { Status: HttpStatusCode.Conflict, Code: "BOARD_SCOPE_CHANGED" }
                 or { Status: HttpStatusCode.NotFound, Code: "WORKSPACE_NOT_FOUND" }
                 or { Status: HttpStatusCode.UnprocessableEntity, Code: "TERM_NOT_ACTIVE" or "CROSS_TERM_TARGETS" };
-            if (scopeChanged || failure is { Status: HttpStatusCode.Conflict })
+            if (scopeChanged || failure is { Status: HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized })
             {
                 _noticeSnapshot = null;
                 _noticeSnapshotExpired = false;
@@ -452,7 +452,7 @@ internal sealed partial class BoardViewModel
         Notices = visible;
         if ((previous.Count == 0) != (visible.Length == 0)) NotifyBoardSync();
         SelectNotice(NoticeCenterOpen ? FindNearbyNotice(visible, previous, selection) :
-            visible.FirstOrDefault(notice => notice.Id == selection));
+            visible.FirstOrDefault(notice => notice.Id == selection), refreshing: true);
         foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading),
             nameof(NoticeTitle), nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice),
             nameof(ShowNoticeEmpty), nameof(ShowNoticeBandStatus) }) Changed(property);
@@ -473,9 +473,28 @@ internal sealed partial class BoardViewModel
         return current[0];
     }
 
-    private void SelectNotice(SchoolNotice? notice)
+    public string NoticeReadingUpdate { get; private set; } = "";
+
+    internal void AcknowledgeNoticeUpdate() => SetNoticeReadingUpdate("");
+
+    private void SetNoticeReadingUpdate(string message)
     {
+        if (NoticeReadingUpdate == message) return;
+        NoticeReadingUpdate = message;
+        Changed(nameof(NoticeReadingUpdate));
+    }
+
+    private void SelectNotice(SchoolNotice? notice, bool refreshing = false)
+    {
+        var previous = SelectedNotice;
         SelectedNotice = notice;
+        if (!refreshing || !NoticeCenterOpen || previous is null || notice is null)
+            AcknowledgeNoticeUpdate();
+        else if (previous.Id != notice.Id)
+            SetNoticeReadingUpdate("原通知已失效 · 已切换通知 · 从头查看");
+        else if (previous.DisplayTitle != notice.DisplayTitle || previous.Metadata != notice.Metadata ||
+                 previous.Content != notice.Content)
+            SetNoticeReadingUpdate("通知已更新 · 从头查看");
         Changed(nameof(SelectedNotice));
         Changed(nameof(HasSelectedNotice));
     }
@@ -498,6 +517,7 @@ internal sealed partial class BoardViewModel
         bool closingConnection = _noticeConnectionOpen;
         if (NoticeCenterOpen && !closingConnection) BoardReaderClosingByUser?.Invoke();
         NoticeCenterOpen = false;
+        AcknowledgeNoticeUpdate();
         if (closingConnection)
         {
             CancelNoticeRequest();

@@ -206,12 +206,18 @@
                                     Padding="28,22,24,18"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,0,0,1">
-                                <Grid ColumnDefinitions="*,Auto">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
                                     <TextBlock Text="{Binding Detail.Subject}" FontSize="17" FontWeight="Bold"
                                                Foreground="{DynamicResource ClassroomPrimaryFill}" TextWrapping="Wrap"
                                                VerticalAlignment="Center" Margin="0,0,20,0"/>
 
-                                    <Button Grid.Column="1"
+                                    <Button Grid.Column="1" Classes="classroom-action quiet" VerticalAlignment="Center"
+                                            AutomationProperties.AutomationId="ReadUpdatedFromStart" MinHeight="44"
+                                            IsVisible="{Binding DetailUpdated}" Click="ReadUpdatedFromStart">
+                                        <TextBlock Text="已更新 · 从头查看" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                    </Button>
+                                    <Button Grid.Column="2"
                                             Classes="classroom-action quiet"
                                             MinWidth="68"
                                             VerticalAlignment="Center"

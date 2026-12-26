@@ -414,7 +414,12 @@ internal static partial class DesktopChecks
         private readonly string _body = string.Join('\n', Enumerable.Range(1, 70)
             .Select(number => $"第 {number} 段。完成练习册，写出每道题的主要步骤和对应依据。"));
         public int Revision { get; set; } = 1;
-        public string CurrentBody => $"{_body}\n版本 {Revision} 的独立末尾。";
+        public bool Withdrawn { get; set; }
+        public bool Forbidden { get; set; }
+        public DateTimeOffset? Deadline { get; set; }
+        public string Title { get; set; } = "物理作业";
+        public string Prefix { get; set; } = "";
+        public string CurrentBody => $"{Prefix}{_body}\n版本 {Revision} 的独立末尾。";
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -422,6 +427,7 @@ internal static partial class DesktopChecks
                 throw new InvalidOperationException("The reading fixture must stay on loopback.");
             if (request.RequestUri.AbsolutePath != "/api/v2/classroom-screens/feed")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            if (Forbidden) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
             string boardDate = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["boardDate"] ??
                 throw new InvalidOperationException("The fixture feed requires a board date.");
             DateTimeOffset generatedAt = DateTimeOffset.UtcNow;
@@ -431,10 +437,10 @@ internal static partial class DesktopChecks
                 data = new
                 {
                     boardDate, generatedAt, workspaceIds = new[] {"reader-scope"}, nextAfterId = (string?)null,
-                    items = new[] {new
+                    items = Withdrawn ? [] : new[] {new
                     {
                         id = AssignmentId, type = "ASSIGNMENT", status = "PUBLISHED", boardDate, revision = Revision,
-                        title = "物理作业", content = CurrentBody, publishAt = generatedAt.AddMinutes(-5),
+                        title = Title, dueAt = Deadline, content = CurrentBody, publishAt = generatedAt.AddMinutes(-5),
                         subject = new {id = "same-assignment", name = "物理"},
                         targets = new[] {new {workspaceId = "reader-scope", workspace = new {type = "ADMIN_CLASS", name = "全文联验班"}}}
                     }}

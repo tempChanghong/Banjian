@@ -347,6 +347,13 @@ internal sealed partial class MainWindow : Window
         args.Handled = true;
     }
 
+    private void ReadUpdatedFromStart(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        DetailReader.Focus();
+        DetailReader.ScrollToHome();
+        Model.AcknowledgeDetailUpdate();
+    }
+
     private void SyncDetailScroll()
     {
         string? subjectId = Model.Detail?.SubjectId;

@@ -94,6 +94,14 @@ internal static partial class DesktopChecks
             await Poll(model, () => model.SelectedNotice is { Id: "b", Revision: 2 });
             Require(feed.Reads > reads && body.Text == updated.Body && oldOffset > 400 && Math.Abs(reader.Offset.Y - oldOffset) < 1,
                 "A revised notice with the same ID keeps the original reading position", checks);
+            Require(model.NoticeReadingUpdate.Contains("已更新"), "The reader reports a visible revision", checks);
+            await Snapshot(window, output, "01-notice-updated.png");
+            await Invoke(Named<Button>(window, "ReadNoticeFromStart"));
+            Require(reader.Offset.Y < 1 && ReaderFocused(window, reader) && model.NoticeReadingUpdate == "",
+                "Reading the revised text from the top clears the prompt and returns focus", checks);
+            feed.Rows = [feed.Rows[0], updated with { Revision = 3 }];
+            await Poll(model, () => model.SelectedNotice?.Revision == 3);
+            Require(model.NoticeReadingUpdate == "", "A revision-only poll does not announce an update", checks);
 
             await Invoke(Named<Button>(window, "CloseNotices"));
             await WaitForNotice(() => !window.IsReadingOverlayAnimating);
@@ -201,6 +209,7 @@ internal static partial class DesktopChecks
             await WaitForNotice(() => model.Notices.All(notice => notice.Id != "a"));
             Require(feed.Reads == beforeExpiry && model.SelectedNotice?.Id == "b" && FocusedNoticeId(window) == "b",
                 "Local expiration of the focused notice moves to its nearest surviving neighbor", checks);
+            Require(model.NoticeReadingUpdate.Contains("失效"), "A replacement notice is identified after expiry", checks);
 
             var retainedRow = NoticeRow(window, "b");
             var retainedSelection = model.SelectedNotice;
