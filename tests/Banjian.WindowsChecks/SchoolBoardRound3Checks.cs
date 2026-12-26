@@ -106,6 +106,18 @@ internal static partial class DesktopChecks
                         "compact actions stay on screen", checks);
                     return;
                 }
+                var first = model.AllCards[0];
+                var origin = CardButtons(window).Single(b => Equals(b.CommandParameter, first));
+                await Invoke(origin);
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                await Invoke(Named<Button>(window, "NextReadingItem"));
+                Require(model.Detail == model.AllCards[1] && !window.IsReadingOverlayAnimating && !model.EntryOpen,
+                    "Next opens the next publication in place, including repeated subjects", checks);
+                await Snapshot(window, output, "08-detail-steps.png");
+                await Invoke(Named<Button>(window, "PreviousReadingItem"));
+                await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                Require(origin.IsFocused, "Moving between articles returns focus to the original board action", checks);
                 foreach (var card in model.AllCards.Where(c => c.Subject == "数学").ToArray())
                 {
                     await Invoke(CardButtons(window).Single(b => Equals(b.CommandParameter, card)));

@@ -260,6 +260,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         else if (ReferenceEquals(focused, _next) && !_next.IsEnabled) _previous.Focus();
         else if (ReferenceEquals(focused, _previous) && !_previous.IsEnabled) _next.Focus();
         if (animate) StartBoardMotion(navigation);
+        NoticeLayoutChanged?.Invoke();
     }
 
     private List<Layout> StandardPages(IReadOnlyList<BoardCard> cards, double width, double height)

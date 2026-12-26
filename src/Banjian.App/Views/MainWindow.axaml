@@ -192,7 +192,10 @@
 
                 <Grid x:Name="DetailOverlay" Grid.Column="0"
                       KeyboardNavigation.TabNavigation="Cycle"
-                      IsVisible="False" IsEnabled="False" MaxWidth="860" Margin="48,32">
+                      IsVisible="False" IsEnabled="False" MaxWidth="860" MaxHeight="680" Margin="24">
+                    <Grid.Styles>
+                        <StyleInclude Source="avares://Banjian.App/Styles/Blackboard.axaml"/>
+                    </Grid.Styles>
                     <Border x:Name="DetailFrame"
                             Background="{DynamicResource ClassroomControlSurface}"
                             BorderBrush="{DynamicResource ClassroomControlOutline}"
@@ -206,24 +209,22 @@
                                     Padding="28,22,24,18"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,0,0,1">
-                                <Grid ColumnDefinitions="*,Auto,Auto">
-                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="17" FontWeight="Bold"
-                                               Foreground="{DynamicResource ClassroomPrimaryFill}" TextWrapping="Wrap"
-                                               VerticalAlignment="Center" Margin="0,0,20,0"/>
-
-                                    <Button Grid.Column="1" Classes="classroom-action quiet" VerticalAlignment="Center"
+                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="24" FontWeight="Bold"
+                                               Foreground="{DynamicResource ClassroomControlText}" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                    <Button x:Name="DetailHistory" Grid.Column="2" Classes="classroom-action quiet" MinHeight="44"
+                                            AutomationProperties.AutomationId="DetailHistory" IsVisible="{Binding ShowDetailHistory}"
+                                            Command="{Binding OpenHomeworkHistoryCommand}" CommandParameter="{Binding Detail}" Content="历史版本"/>
+                                    <Button Grid.Column="3" Classes="classroom-action quiet" MinWidth="68" MinHeight="44"
+                                            AutomationProperties.AutomationId="CloseAssignmentDetail"
+                                            Command="{Binding CloseDetailCommand}" Content="关闭"/>
+                                    <Button x:Name="DetailUpdate" Grid.Column="1" Classes="classroom-action quiet"
                                             AutomationProperties.AutomationId="ReadUpdatedFromStart" MinHeight="44"
                                             IsVisible="{Binding DetailUpdated}" Click="ReadUpdatedFromStart">
-                                        <TextBlock Text="已更新 · 从头查看" Foreground="{DynamicResource ClassroomPrimaryFill}"
-                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock Text="{Binding DetailUpdateLabel}" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                     </Button>
-                                    <Button Grid.Column="2"
-                                            Classes="classroom-action quiet"
-                                            MinWidth="68"
-                                            VerticalAlignment="Center"
-                                            AutomationProperties.AutomationId="CloseAssignmentDetail"
-                                            Command="{Binding CloseDetailCommand}"
-                                            Content="关闭"/>
                                 </Grid>
                             </Border>
 
@@ -254,13 +255,13 @@
                                     <TextBlock AutomationProperties.AutomationId="FullAssignmentBody" Text="{Binding Detail.Body}"
                                            FontSize="{Binding ReaderBodySize}"
                                            LineHeight="{Binding ReaderLineHeight}"
-                                           Foreground="#EEF0EC"
+                                           Foreground="{DynamicResource ClassroomControlText}"
                                            TextWrapping="Wrap" />
                                     <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailCorrection" Text="{Binding Detail.Correction, StringFormat='更正  {0}'}" TextWrapping="Wrap"
                                                Foreground="#FFAE91" IsVisible="{Binding Detail.HasCorrection}" />
-                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailOptional" Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailOptional" Foreground="#F5CD92" Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Optional, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    <TextBlock AutomationProperties.AutomationId="DetailBring" FontSize="{Binding ReaderNoteSize}"
+                                    <TextBlock AutomationProperties.AutomationId="DetailBring" Foreground="#B6DCC7" FontSize="{Binding ReaderNoteSize}"
                                                TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Bring, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock.Text>
@@ -270,24 +271,24 @@
                                             </MultiBinding>
                                         </TextBlock.Text>
                                     </TextBlock>
-                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailSubmission" Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailSubmission" Foreground="#B2D3E3" Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Submission, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 </StackPanel>
                             </ScrollViewer>
 
                             <!-- Detail Footer -->
                             <Border x:Name="DetailFooter" Grid.Row="2"
-                                    Padding="28,14"
+                                    Padding="16,6"
                                     Background="{DynamicResource ClassroomFieldSurface}"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,1,0,0"
                                     CornerRadius="0,0,14,14">
-                                <Button Classes="classroom-action quiet choice"
-                                        AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
-                                        HorizontalAlignment="Right"
-                                        MinWidth="112"
-                                        Command="{Binding CloseDetailCommand}"
-                                        Content="返回看板" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <views:ReaderSteps HorizontalAlignment="Left"/>
+                                    <Button Grid.Column="1" Classes="classroom-action quiet choice" MinHeight="44"
+                                            AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
+                                            Command="{Binding CloseDetailCommand}" Content="返回板面"/>
+                                </Grid>
                             </Border>
                         </Grid>
                     </Border>

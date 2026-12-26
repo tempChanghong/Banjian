@@ -84,6 +84,7 @@ internal static partial class DesktopChecks
                     Require(reader.Offset.Y > 250 && !window.IsReadingOverlayAnimating,
                         $"{size}: long homework scrolls in place without triggering a new entrance", checks);
 
+                    double savedOffset = reader.Offset.Y;
                     var detailClose = await Record("detail-close", Back);
                     Require(detailClose.Any(frame => !frame.DetailVisible && frame.ExitImage && frame.BoardEnabled && frame.Animating) &&
                             !detail.IsEffectivelyVisible && !detail.IsEffectivelyEnabled && !exit.IsEffectivelyVisible &&
@@ -134,6 +135,8 @@ internal static partial class DesktopChecks
                             detail.Opacity > .35 && Offset(detail) > .1);
                         Mark("quick-reversal-close-trigger");
                         await Trigger(Named<Button>(window, "CloseAssignmentDetail"));
+                        Require(scrim.IsVisible && scrim.IsHitTestVisible,
+                            $"{size}: the closing reader blocks pointer input to the underlying board", checks);
                         double before = scrim.Opacity;
                         await WaitForFrame(() => board.IsEffectivelyEnabled && window.IsReadingOverlayAnimating &&
                             scrim.Opacity < before - .02);
@@ -142,8 +145,8 @@ internal static partial class DesktopChecks
                     });
                     Require(model.Detail?.Body == longBody && detail.IsEffectivelyVisible && !exit.IsEffectivelyVisible &&
                             !board.IsEffectivelyEnabled && Math.Abs(Offset(detail)) < .1 &&
-                            reader.Offset.Y <= 1 && (CloakWindows || reader.IsFocused),
-                        $"{size}: reopening during exit settles on the active detail at its initial scroll position", checks);
+                            Math.Abs(reader.Offset.Y - savedOffset) < 1 && (CloakWindows || reader.IsFocused),
+                        $"{size}: reopening during exit restores the same article at {savedOffset} DIP (actual {reader.Offset.Y})", checks);
 
                     opener = dock;
                     await Record("switch-overlay", async () =>

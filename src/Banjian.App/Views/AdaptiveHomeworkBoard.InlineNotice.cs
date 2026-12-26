@@ -11,6 +11,8 @@ using Banjian.Core;
 
 namespace Banjian.Views;
 
+internal enum NoticePlacement { Changed, Waiting, Displayed, Distance, MultiplePages, Ready, NoSpace, Placed }
+
 internal sealed partial class AdaptiveHomeworkBoard
 {
     private const int NoticeMeasureLimit = 4096;
@@ -38,11 +40,14 @@ internal sealed partial class AdaptiveHomeworkBoard
     private SchoolNotice? SelectInlineNotice()
     {
         if (_model is not { ShowSchoolNoticeBoard: true } model) return null;
-        if (model.AllCards.Count == 0) return model.Notices.FirstOrDefault();
         if (!PreferOnePage && !model.BoardDistanceActive) return null;
-        if (PreferOnePage && _requestedInlineNotice is { } requested && requested.Scope == model.ReadingScope &&
-            model.Notices.FirstOrDefault(notice => notice.Id == requested.Id) is { } selected)
-            return selected;
+        if (_requestedInlineNotice is { } requested)
+        {
+            var selected = model.Notices.FirstOrDefault(notice => notice.Id == requested.Id);
+            if (requested.Scope != model.ReadingScope || selected is null) _requestedInlineNotice = null;
+            else if (PreferOnePage) return selected;
+        }
+        if (model.AllCards.Count == 0) return model.Notices.FirstOrDefault();
         var notices = model.Notices.Where(notice => (notice.IsUrgent || notice.IsImportant) &&
             !string.IsNullOrWhiteSpace(notice.Content) && notice.Content.Trim() != notice.DisplayTitle.Trim());
         var lead = notices.FirstOrDefault();
@@ -50,30 +55,39 @@ internal sealed partial class AdaptiveHomeworkBoard
         return notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId && notice.Priority == lead.Priority) ?? lead;
     }
 
-    internal bool TryPlaceNoticeOnBoard(SchoolNotice notice)
-    {
-        if (!PreferOnePage || _model is not { ShowSchoolNoticeBoard: true, AllCards.Count: > 0 } model ||
-            _lastReplayPages is not [{ } page] || Bounds.Width <= 0 || Bounds.Height <= 0 || !model.Notices.Contains(notice)) return false;
-        if (page.Notice?.Button.CommandParameter is SchoolNotice displayed && displayed.Id == notice.Id) return true;
+    internal event Action? NoticeLayoutChanged;
 
+    internal NoticePlacement GetNoticePlacement(SchoolNotice notice)
+    {
+        if (_model is not { ShowSchoolNoticeBoard: true } model || !model.Notices.Contains(notice))
+            return NoticePlacement.Changed;
+        if (_queued || _readingScope != model.ReadingScope || _lastReplayPages is not { Count: > 0 } pages ||
+            Bounds.Width <= 0 || Bounds.Height <= 0) return NoticePlacement.Waiting;
+        if (pages[_page].Notice?.Button.CommandParameter is SchoolNotice displayed && displayed == notice)
+            return NoticePlacement.Displayed;
+        if (!PreferOnePage) return NoticePlacement.Distance;
+        return pages.Count > 1 ? NoticePlacement.MultiplePages : NoticePlacement.Ready;
+    }
+
+    internal NoticePlacement PlaceNotice(SchoolNotice notice)
+    {
+        var state = GetNoticePlacement(notice);
+        if (state != NoticePlacement.Ready) return state;
+
+        // Use exactly the same plan as the next render, including empty days and overflow.
         string? outcome = _onePageOutcome;
-        _leafMeasures = new(ReferenceMeasurementComparer.Instance);
         try
         {
-            double reserve = 1 / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
-            var baseline = FindOnePage(model.AllCards, Bounds.Width, Bounds.Height, reserve);
-            if (baseline is null || TryFitInlineNotice(model.AllCards, baseline, notice, Bounds.Width, Bounds.Height, reserve) is null)
-                return false;
+            var pages = PlanLeafPages(_model!.AllCards, Bounds.Width, Bounds.Height,
+                TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, notice);
+            if (pages.Count != 1) return NoticePlacement.MultiplePages;
+            if (pages[0].Notice is null) return NoticePlacement.NoSpace;
         }
-        finally
-        {
-            _leafMeasures = null;
-            _onePageOutcome = outcome;
-        }
+        finally { _onePageOutcome = outcome; }
 
-        _requestedInlineNotice = (model.ReadingScope, notice.Id);
+        _requestedInlineNotice = (_model.ReadingScope, notice.Id);
         QueueRefresh();
-        return true;
+        return NoticePlacement.Placed;
     }
 
     private void UpdateInlineNotice()
@@ -97,6 +111,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             inline.Button.Content = content;
             _lastInlineCandidate = notice;
             BindInlineNotice(inline, notice);
+            NoticeLayoutChanged?.Invoke();
         }
         else if (notice is not null && notice != _lastInlineCandidate && _lastReplayPages is [{ Notice: null }, ..])
         {

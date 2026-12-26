@@ -23,12 +23,17 @@ internal sealed partial class BoardViewModel
     private int? _historyNextRevision;
     private bool _historyHasCurrent;
     private bool _historyFailed;
+    private bool _retryLatest;
+    private int _newerRevision;
+    public string HistoryUpdateLabel => _newerRevision > 0 ? $"已有第 {_newerRevision} 版 · 查看" : "";
+    public ICommand ViewLatestHistoryCommand { get; private set; } = null!;
 
     public bool HistoryOpen => _historyTarget is not null;
     public bool HistoryLoading => _historyRequest is not null;
     public bool HistoryHasMore => _historyNextRevision.HasValue;
     public bool HistoryCanRetry => _historyFailed && !HistoryLoading;
     internal int HomeworkHistoryAvailabilityVersion { get; private set; }
+    public string HistorySubject => _historyTarget?.Card.Subject ?? "";
     public string HistoryTitle => _historyTarget is { } target ? $"历史版本 · {target.Card.Subject}" : "历史版本";
     public string HistorySubtitle { get; private set; } = "";
     public string HistoryStatus { get; private set; } = "";
@@ -41,6 +46,7 @@ internal sealed partial class BoardViewModel
         {
             if (value is null || !HistoryRows.Contains(value) || _selectedHistoryRow == value) return;
             _selectedHistoryRow = value;
+            UpdateReadingSteps();
             Changed();
             Changed(nameof(HistoryBody));
         }
@@ -62,7 +68,9 @@ internal sealed partial class BoardViewModel
         CloseHomeworkHistoryCommand = Command(_ => CloseHomeworkHistory(byUser: true), _ => HistoryOpen);
         LoadMoreHomeworkHistoryCommand = Command(_ => _ = ReadHomeworkHistoryAsync(),
             _ => HistoryOpen && HistoryHasMore && !HistoryLoading && !_historyFailed);
-        RetryHomeworkHistoryCommand = Command(_ => _ = ReadHomeworkHistoryAsync(), _ => HistoryCanRetry);
+        RetryHomeworkHistoryCommand = Command(_ => _ = ReadHomeworkHistoryAsync(_retryLatest), _ => HistoryCanRetry);
+        ViewLatestHistoryCommand = Command(_ => _ = ReadHomeworkHistoryAsync(latest: true),
+            _ => HistoryOpen && !HistoryLoading && _newerRevision > 0);
     }
 
     private SchoolPublicationIdentity? ResolveSchoolPublication(string publicationId)
@@ -94,6 +102,7 @@ internal sealed partial class BoardViewModel
         {
             HomeworkHistoryAvailabilityVersion++;
             Changed(nameof(HomeworkHistoryAvailabilityVersion));
+            Changed(nameof(ShowDetailHistory));
         }
     }
 
@@ -106,7 +115,7 @@ internal sealed partial class BoardViewModel
             HomeworkHistoryTargetIsCurrent(existing)) return;
         SchoolPublicationIdentity? publication = _schoolNotices ? ResolveSchoolPublication(card.SubjectId) : null;
         if (_schoolNotices && publication is null) return;
-        if (HasDetail) ClearDetail();
+        if (HasDetail && Detail?.RecordId != card.RecordId) ClearDetail();
         CancelHomeworkHistoryRequest();
         _historyTarget = new(ReadingScope, card, _schoolNotices ? _noticeScreen : null, publication);
         HistorySubtitle = $"{FormatBoardDate(_boardDate)} · {(string.IsNullOrWhiteSpace(card.Group) ? ClassName : card.Group)}";
@@ -133,10 +142,25 @@ internal sealed partial class BoardViewModel
 
     private void GuardHomeworkHistoryScope()
     {
-        if (_historyTarget is { } target && !HomeworkHistoryTargetIsCurrent(target)) CloseHomeworkHistory();
+        if (_historyTarget is not { } target) return;
+        if (!HomeworkHistoryTargetIsCurrent(target)) CloseHomeworkHistory();
+        else CheckHistoryRevision();
     }
 
-    private async Task ReadHomeworkHistoryAsync()
+    // The feed and history endpoints can arrive in either order. Never replace a
+    // version under the reader, or offer a downgrade when the feed lags behind.
+    private void CheckHistoryRevision()
+    {
+        int available = _historyTarget?.Publication is { } original
+            ? ResolveSchoolPublication(original.PublicationId)?.Revision ?? 0 : 0;
+        int newer = _historyHasCurrent && available > _historyRows[0].Revision ? available : 0;
+        if (_newerRevision == newer) return;
+        _newerRevision = newer;
+        Changed(nameof(HistoryUpdateLabel));
+        RaiseCommandStates();
+    }
+
+    private async Task ReadHomeworkHistoryAsync(bool latest = false)
     {
         if (HistoryLoading || _historyTarget is not { Publication: { } publication, Screen: { Session: { } session } screen } target)
             return;
@@ -147,19 +171,25 @@ internal sealed partial class BoardViewModel
         }
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         _historyRequest = request;
+        _retryLatest = latest;
         _historyFailed = false;
-        HistoryStatus = _historyHasCurrent ? "正在读取更早的版本…" : "正在读取学校的作业版本…";
+        HistoryStatus = latest ? "正在读取新版…" : _historyHasCurrent ? "正在读取更早的版本…" : "正在读取学校的作业版本…";
         PublishHomeworkHistoryRequestState();
         var origin = new Uri(screen.Origin);
         try
         {
-            if (!_historyHasCurrent)
+            if (!_historyHasCurrent || latest)
             {
-                var current = await _noticeClient.ReadPublicationCurrentAsync(origin, session, publication, request.Token);
+                var identity = ResolveSchoolPublication(publication.PublicationId)!;
+                var current = await _noticeClient.ReadPublicationCurrentAsync(origin, session, identity, request.Token);
                 if (!Active()) return;
+                // Keep the old selection and page cursor until the replacement is verified.
+                if (latest) ResetHomeworkHistoryRows();
+                _retryLatest = false;
                 _historyHasCurrent = true;
                 _historyNextRevision = current.Revision > 1 ? current.Revision : null;
                 AddHomeworkHistoryRows([HistoryRow(current, current: true)]);
+                CheckHistoryRevision();
             }
             if (_historyNextRevision is { } before)
             {
@@ -205,7 +235,7 @@ internal sealed partial class BoardViewModel
     private void CloseHomeworkHistory(bool byUser = false)
     {
         if (!HistoryOpen) return;
-        if (byUser) BoardReaderClosingByUser?.Invoke();
+        if (byUser && !HasDetail) BoardReaderClosingByUser?.Invoke();
         CancelHomeworkHistoryRequest();
         _historyTarget = null;
         HistorySubtitle = "";
@@ -224,6 +254,8 @@ internal sealed partial class BoardViewModel
     {
         _historyNextRevision = null;
         _historyHasCurrent = false;
+        _retryLatest = false;
+        CheckHistoryRevision();
         _historyFailed = false;
         _selectedHistoryRow = null;
         _historyRows.Clear();
@@ -244,7 +276,9 @@ internal sealed partial class BoardViewModel
 
     private void PublishHomeworkHistoryState()
     {
+        Changed(nameof(HistorySubject));
         Changed(nameof(HistoryTitle));
+        Changed(nameof(HistoryReturnLabel));
         Changed(nameof(HistorySubtitle));
         NotifyHomeworkHistoryRows();
         Changed(nameof(HistoryOpen));
@@ -253,6 +287,7 @@ internal sealed partial class BoardViewModel
 
     private void PublishHomeworkHistoryRequestState()
     {
+        UpdateReadingSteps();
         Changed(nameof(HistoryStatus));
         Changed(nameof(HistoryLoading));
         Changed(nameof(HistoryHasMore));
@@ -265,7 +300,7 @@ internal sealed partial class BoardViewModel
         const string dateTime = "M 月 d 日 HH:mm";
         string changed = version.ChangedAt.ToOffset(TimeSpan.FromHours(8)).ToString(dateTime, CultureInfo.InvariantCulture);
         string subtitle = string.IsNullOrWhiteSpace(version.Actor) ? changed : $"{changed} · {version.Actor}";
-        string label = current ? $"当前版本 · 第 {version.Revision} 版" : $"第 {version.Revision} 版";
+        string label = $"第 {version.Revision} 版";
         if (version.IsPurged) return new(version.Revision, label, subtitle, "此版本的正文已清理。", current);
         return new(version.Revision, label, subtitle, HistoryText(version.Title, version.Content, version.Optional,
             version.Bring, version.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "", version.Submission,

@@ -21,7 +21,11 @@ internal enum BoardPresentation { Spread, Ledger, Preview }
 internal sealed partial class MainWindow : Window
 {
     private enum BoardOverlay { None, StartupLogin, Detail, History, Notices, Connection, DisconnectConfirmation }
-    private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
+    private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item)
+    {
+        public BoardReadingScope? Scope { get; init; }
+        public string[] Order { get; init; } = [];
+    }
 
     private IInputPane? _inputPane;
     private PixelRect? _inputPaneScreenArea;
@@ -32,9 +36,7 @@ internal sealed partial class MainWindow : Window
     private OverlayOpener? _boardOverlayOpener;
     private int _overlayFocusVersion;
     private BoardReadingScope? _readerScope;
-    private string? _detailRecordId;
-    private readonly Dictionary<string, double> _readerOffsets = new(StringComparer.Ordinal);
-    private int _detailScrollVersion;
+    private readonly ReadingPositions _detailPositions = new();
     private long _lastTouchPointerTicks;
     private bool _withdrawingFromStudy;
 
@@ -58,17 +60,20 @@ internal sealed partial class MainWindow : Window
             });
             MinWidth = 420;
             MinHeight = 280;
-            SizeChanged += (_, _) =>
-            {
-                bool shortWindow = ClientSize.Height < 480;
-                DetailFooter.IsVisible = !shortWindow;
-                DetailOverlay.Margin = new Thickness(shortWindow ? 4 : 18);
-                DetailHeader.Padding = shortWindow ? new Thickness(16, 2) : new Thickness(28, 12);
-                DetailReader.Padding = shortWindow ? new Thickness(16, 6) : new Thickness(28, 18);
-            };
             BoardSurface.Content = new DesignBoard();
         }
         else BoardSurface.Content = presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
+        SizeChanged += (_, _) =>
+        {
+            bool compact = ClientSize.Height < 480 || ClientSize.Width < 680;
+            DetailOverlay.Margin = HistoryPanel.Margin = new Thickness(compact ? 4 : 24);
+            DetailFooter.IsVisible = ClientSize.Height >= 420;
+            Grid.SetRow(DetailUpdate, compact ? 1 : 0);
+            Grid.SetColumn(DetailUpdate, compact ? 0 : 1);
+            Grid.SetColumnSpan(DetailUpdate, compact ? 4 : 1);
+            DetailHeader.Padding = compact ? new Thickness(10, 2) : new Thickness(22, 12);
+            DetailReader.Padding = compact ? new Thickness(14, 6) : new Thickness(24, 18);
+        };
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
@@ -317,7 +322,16 @@ internal sealed partial class MainWindow : Window
     internal void RememberBoardOverlayOpener(Button button)
     {
         if (_boardOverlay == BoardOverlay.None)
-            _boardOverlayOpener = new(button, button.Command, button.CommandParameter);
+            _boardOverlayOpener = new(button, button.Command, button.CommandParameter)
+            {
+                Scope = Model.ReadingScope,
+                Order = button.CommandParameter switch
+                {
+                    BoardCard => Model.AllCards.Select(c => c.RecordId).ToArray(),
+                    SchoolNotice => Model.Notices.Select(n => n.Id).ToArray(),
+                    _ => []
+                }
+            };
     }
 
     internal void RememberQuickEntryOpener(Button button) => _entryCardOpener = new(button, button.Command, button.CommandParameter);
@@ -330,7 +344,7 @@ internal sealed partial class MainWindow : Window
         if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
             SyncDetailScroll();
         if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
-            HistoryPanel.ResetReader();
+            HistoryPanel.SyncReader(Model);
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
             nameof(BoardViewModel.HistoryOpen) or nameof(BoardViewModel.StartupLoginOpen))
@@ -363,33 +377,15 @@ internal sealed partial class MainWindow : Window
         if (_readerScope != Model.ReadingScope)
         {
             _readerScope = Model.ReadingScope;
-            _readerOffsets.Clear();
-            _detailRecordId = null;
-            _detailScrollVersion++;
+            _detailPositions.Clear();
         }
-        if (_readerOffsets.Count == 0) return;
-        var remaining = Model.AllCards.Select(c => c.RecordId).ToHashSet(StringComparer.Ordinal);
-        foreach (string id in _readerOffsets.Keys.Where(id => !remaining.Contains(id)).ToArray())
-            _readerOffsets.Remove(id);
+        _detailPositions.Retain(Model.AllCards.Select(c => c.RecordId));
     }
 
     private void SyncDetailScroll()
     {
         PruneReaderOffsets();
-        string? id = Model.Detail?.RecordId;
-        if (string.Equals(_detailRecordId, id, StringComparison.Ordinal)) return;
-        if (_detailRecordId is { } old && Model.AllCards.Any(c => c.RecordId == old))
-            _readerOffsets[old] = DetailReader.Offset.Y;
-        _detailRecordId = id;
-        int version = ++_detailScrollVersion;
-        if (id is null) return;
-        DetailReader.Offset = Vector.Zero;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (version != _detailScrollVersion || Model.Detail?.RecordId != id) return;
-            double max = Math.Max(0, DetailReader.Extent.Height - DetailReader.Viewport.Height);
-            DetailReader.Offset = new Vector(0, Math.Min(max, _readerOffsets.GetValueOrDefault(id)));
-        }, DispatcherPriority.Loaded);
+        _detailPositions.Switch(DetailReader, Model.Detail?.RecordId);
     }
 
     private void UpdateBoardOverlayFocus()
@@ -428,7 +424,10 @@ internal sealed partial class MainWindow : Window
         switch (_boardOverlay)
         {
             case BoardOverlay.StartupLogin: StartupLoginPanel.FocusInitial(); break;
-            case BoardOverlay.Detail: DetailReader.Focus(); break;
+            case BoardOverlay.Detail:
+                if (previous != BoardOverlay.History || !DetailHistory.IsEffectivelyVisible || !DetailHistory.Focus())
+                    DetailReader.Focus();
+                break;
             case BoardOverlay.History: HistoryPanel.FocusInitial(); break;
             case BoardOverlay.Connection: NoticePanel.FocusConnection(previous == BoardOverlay.DisconnectConfirmation); break;
             case BoardOverlay.DisconnectConfirmation: NoticePanel.FocusDisconnectConfirmation(); break;
@@ -440,6 +439,7 @@ internal sealed partial class MainWindow : Window
     {
         bool Available(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
             button.Focusable && TopLevel.GetTopLevel(button) == this;
+        if (opener?.Scope != Model.ReadingScope) opener = null;
         if (opener is { } source && Available(source.Button) && source.Button.Command == source.Command &&
             SameBoardItem(source.Item, source.Button.CommandParameter) && source.Button.Focus()) return;
 
@@ -447,6 +447,20 @@ internal sealed partial class MainWindow : Window
         if (opener is { Item: not null } candidate &&
             buttons.FirstOrDefault(button => button.Command == candidate.Command &&
                 SameBoardItem(candidate.Item, button.CommandParameter))?.Focus() == true) return;
+
+        if (opener is { Order.Length: > 0 } original)
+        {
+            string? Id(object? item) => item switch { BoardCard c => c.RecordId, SchoolNotice n => n.Id, _ => null };
+            int anchor = Array.IndexOf(original.Order, Id(original.Item));
+            var remaining = buttons.Where(b => b.Command == original.Command && Id(b.CommandParameter) is not null)
+                .ToLookup(b => Id(b.CommandParameter));
+            for (int distance = 1; anchor >= 0 && distance < original.Order.Length; distance++)
+            {
+                foreach (int i in new[] { anchor + distance, anchor - distance })
+                    if (i >= 0 && i < original.Order.Length && remaining[original.Order[i]].FirstOrDefault()?.Focus() == true)
+                        return;
+            }
+        }
 
         Button? fallback = previous switch
         {

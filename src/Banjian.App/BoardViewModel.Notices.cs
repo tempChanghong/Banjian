@@ -193,12 +193,13 @@ internal sealed partial class BoardViewModel
             Changed(nameof(NoticeCenterOpen));
             RaiseCommandStates();
             if (!HasSelectedNotice) SelectNotice(Notices.FirstOrDefault());
+            else UpdateReadingSteps();
         });
         OpenNoticeFromBoardCommand = Command(value =>
         {
             OpenNoticesCommand.Execute(null);
             SelectNotice((SchoolNotice)value!);
-        }, value => value is SchoolNotice);
+        }, value => value is SchoolNotice notice && Notices.Contains(notice));
         CloseNoticesCommand = Command(_ => CloseNotices());
         OpenNoticeConnectionCommand = Command(_ => SetNoticeConnection(true), _ => !_entryPreview);
         CloseNoticeConnectionCommand = Command(_ => CloseNoticeConnection());
@@ -216,7 +217,8 @@ internal sealed partial class BoardViewModel
         CancelNoticeDisconnectCommand = Command(_ => SetNoticeDisconnectConfirmation(false), _ => _noticeDisconnectConfirmationOpen);
         DisconnectNoticesCommand = Command(_ => DisconnectNotices(),
             _ => CanDisconnectNotices() && _noticeDisconnectConfirmationOpen);
-        SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
+        SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice),
+            value => value is SchoolNotice notice && Notices.Contains(notice));
         EnterDemoBoardCommand = Command(_ => EnterDemoBoard(), _ => StartupLoginOpen && !StartupLoginBusy);
         CancelStartupLoginCommand = Command(_ => CancelStartupLogin(), _ => StartupLoginOpen && StartupLoginBusy);
         ToggleChangeServerCommand = Command(_ => BeginServerEdit(), _ => ShowStartupPresetCard && !StartupLoginBusy);
@@ -514,6 +516,7 @@ internal sealed partial class BoardViewModel
         else if (previous.DisplayTitle != notice.DisplayTitle || previous.Metadata != notice.Metadata ||
                  previous.Content != notice.Content)
             SetNoticeReadingUpdate("通知已更新 · 从头查看");
+        UpdateReadingSteps();
         Changed(nameof(SelectedNotice));
         Changed(nameof(HasSelectedNotice));
     }
@@ -537,6 +540,7 @@ internal sealed partial class BoardViewModel
         bool closingConnection = _noticeConnectionOpen;
         if (NoticeCenterOpen && !closingConnection) BoardReaderClosingByUser?.Invoke();
         NoticeCenterOpen = false;
+        UpdateReadingSteps();
         AcknowledgeNoticeUpdate();
         if (closingConnection)
         {

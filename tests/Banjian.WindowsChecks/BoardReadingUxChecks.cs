@@ -419,17 +419,64 @@ internal static partial class DesktopChecks
         public DateTimeOffset? Deadline { get; set; }
         public string Title { get; set; } = "物理作业";
         public string Prefix { get; set; } = "";
+        private string? _day;
+        public bool FailLatest { get; set; }
+        public TaskCompletionSource? HoldHistory { get; set; }
+        public bool HistoryWaiting { get; private set; }
         public string CurrentBody => $"{Prefix}{_body}\n版本 {Revision} 的独立末尾。";
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (request.RequestUri?.IsLoopback != true)
                 throw new InvalidOperationException("The reading fixture must stay on loopback.");
+            const string publication = "/api/v2/classroom-screens/publications/" + AssignmentId;
+            if (request.RequestUri.AbsolutePath == publication)
+            {
+                if (FailLatest) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                return Respond(new
+                {
+                    id = AssignmentId, type = "ASSIGNMENT", status = "PUBLISHED", boardDate = _day,
+                    subjectId = "same-assignment", revision = Revision, content = CurrentBody, title = Title,
+                    targets = new[] { new { workspaceId = "reader-scope" } }, updatedAt = DateTimeOffset.UtcNow
+                });
+            }
+            if (request.RequestUri.AbsolutePath == publication + "/revisions")
+            {
+                int before = int.Parse(System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["beforeRevision"]!);
+                return DelayedPage(new
+                {
+                    items = Enumerable.Range(1, before - 1).Reverse().Select(revision => new
+                    {
+                        publicationId = AssignmentId, revision, action = "UPDATE", createdAt = DateTimeOffset.UtcNow,
+                        snapshot = new
+                        {
+                            type = "ASSIGNMENT", status = "PUBLISHED", boardDate = _day, subjectId = "same-assignment",
+                            targetWorkspaceIds = new[] { "reader-scope" }, content = $"原版 {revision}\n{_body}",
+                            purged = before >= 3 && revision == 1
+                        }
+                    }), nextBeforeRevision = (int?)null
+                });
+            }
+            async Task<HttpResponseMessage> DelayedPage(object data)
+            {
+                if (HoldHistory is { } hold)
+                {
+                    HistoryWaiting = true;
+                    await hold.Task;
+                    HistoryWaiting = false;
+                }
+                return await Respond(data);
+            }
+
+            static Task<HttpResponseMessage> Respond(object data) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = true, data }) });
+
             if (request.RequestUri.AbsolutePath != "/api/v2/classroom-screens/feed")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (Forbidden) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
             string boardDate = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["boardDate"] ??
                 throw new InvalidOperationException("The fixture feed requires a board date.");
+            _day = boardDate;
             DateTimeOffset generatedAt = DateTimeOffset.UtcNow;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new
             {

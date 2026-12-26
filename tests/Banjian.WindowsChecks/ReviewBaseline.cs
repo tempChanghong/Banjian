@@ -215,10 +215,71 @@ internal static partial class DesktopChecks
                     Require(model.DetailUpdated, "A changed opening line, title or deadline prompts review", checks);
                     await Invoke(Named<Button>(window, "ReadUpdatedFromStart"));
                 }
+                model.BoardDistanceCommand.Execute(null);
+                model.UseLargeBoardDistanceTextCommand.Execute(null);
+                await WaitForLayout();
+                reader.Offset = new Vector(0, 245);
+                await Invoke(Named<Button>(window, "DetailHistory"));
+                await WaitForNotice(() => model.HistoryOpen && !model.HistoryLoading);
+                Require(model.HistoryRows.Count == 2 && model.SelectedHistoryRow?.Revision == 2 &&
+                        Named<TextBlock>(window, "HomeworkHistoryBody").FontSize == 32,
+                    $"Opening history retains distance type and selects version 2 ({model.HistoryStatus})", checks);
+                var history = Named<ScrollViewer>(window, "HomeworkHistoryReader");
+                var versions = Named<ListBox>(window, "HomeworkHistoryRows");
+                versions.SelectedItem = model.HistoryRows[1];
+                await WaitForLayout();
+                history.Offset = new Vector(0, 360);
+                await WaitForLayout();
+                feed.Revision++;
+                await Poll();
+                Require(model.SelectedHistoryRow?.Revision == 1 && model.HistoryBody.Contains("原版 1") &&
+                        model.HistoryRows.All(row => !row.Label.Contains("当前")) &&
+                        model.HistoryUpdateLabel.Contains("第 3 版") && Math.Abs(history.Offset.Y - 360) < 1,
+                    "A newer feed keeps the selected historical revision and offset without a stale current label", checks);
+                await Snapshot(window, output, "08-history-update.png");
+                await Invoke(Named<Button>(window, "PreviousReadingItem"));
+                await WaitForLayout();
+                Require(history.Offset.Y < 1 && model.SelectedHistoryRow?.Revision == 2,
+                    "A new version opens at its beginning", checks);
+                await Invoke(Named<Button>(window, "NextReadingItem"));
+                await WaitForLayout();
+                Require(Math.Abs(history.Offset.Y - 360) < 1, "Returning to an older revision restores its position", checks);
+                window.MinWidth = 420;
+                window.MinHeight = 280;
+                await ResizeTestViewport(window, 420, 280, CloakWindows);
+                await Snapshot(window, output, "08-history-narrow.png");
+                Require(history.Viewport.Height >= 96 && history.Viewport.Width > 330 && BoundsIn(Named<Button>(window, "CloseHomeworkHistory"), window).Right <= window.ClientSize.Width + 1 &&
+                        BoundsIn(Named<Button>(window, "ViewLatestHistory"), window).Bottom <= window.ClientSize.Height + 1,
+                    $"Narrow history keeps a usable reader and both actions (viewport {history.Viewport.Height})", checks);
+                await ResizeTestViewport(window, 840, 600, CloakWindows);
+                feed.FailLatest = true;
+                await Invoke(Named<Button>(window, "ViewLatestHistory"));
+                await WaitForNotice(() => !model.HistoryLoading);
+                Require(model.HistoryCanRetry && model.SelectedHistoryRow?.Revision == 1 && Math.Abs(history.Offset.Y - 360) < 1,
+                    "Failure to fetch the latest does not drop the version being read", checks);
+                feed.FailLatest = false;
+                await Invoke(Named<Button>(window, "RetryHomeworkHistory"));
+                await WaitForNotice(() => !model.HistoryLoading);
+                Require(model.SelectedHistoryRow?.Revision == 3 && model.HistoryUpdateLabel == "" &&
+                        model.HistoryRows.Count == 3 && model.HistoryRows.Last().Body.Contains("已清理") && history.Offset.Y < 1,
+                    "Retry reads the new version and keeps purged snapshots out of the text", checks);
+                await Invoke(Named<Button>(window, "CloseHomeworkHistory"));
+                await WaitForLayout();
+                Require(!model.HistoryOpen && model.HasDetail && model.DetailUpdated && Math.Abs(reader.Offset.Y - 245) < 1 &&
+                        Named<Button>(window, "DetailHistory").IsFocused,
+                    "History returns to the updated article, original offset and opener", checks);
+                feed.HoldHistory = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                await Invoke(Named<Button>(window, "DetailHistory"));
+                await WaitForNotice(() => feed.HistoryWaiting && model.HistoryOpen && model.HistoryLoading);
                 feed.Withdrawn = true;
                 await Poll();
-                Require(!model.HasDetail && !model.DetailUpdated && model.AllCards.Count == 0,
+                Require(!model.HistoryOpen && model.HistoryRows.Count == 0 && !model.HasDetail && !model.DetailUpdated && model.AllCards.Count == 0,
                     "Withdrawal clears both the article and the prompt", checks);
+                feed.HoldHistory.SetResult();
+                await WaitForNotice(() => !feed.HistoryWaiting);
+                await WaitForLayout();
+                Require(!model.HistoryOpen && !model.HistoryLoading && model.HistoryRows.Count == 0 && model.HistoryBody == "",
+                    "A late history page cannot restore withdrawn text", checks);
                 feed.Withdrawn = false;
                 await Poll();
                 await Invoke(CardButtons(window).Single());

@@ -82,7 +82,7 @@
             BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1" CornerRadius="14">
       <Grid x:Name="WorkspaceBody" RowDefinitions="Auto,*,Auto" Margin="18">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,0,0,12">
-          <StackPanel VerticalAlignment="Center" Spacing="4">
+          <StackPanel x:Name="NoticeHeadingBlock" VerticalAlignment="Center" Spacing="4">
             <TextBlock Text="通知中心" IsVisible="{Binding NoticeListOpen}" FontSize="24" FontWeight="SemiBold"
                        Foreground="{DynamicResource ClassroomControlText}" />
             <TextBlock x:Name="ConnectionHeading" Text="学校接入" Focusable="True" IsTabStop="False"
@@ -92,10 +92,8 @@
                        Foreground="{DynamicResource ClassroomControlText}" />
             <TextBlock Text="{Binding NoticeHeading}" IsVisible="{Binding NoticeListOpen}"
                        Foreground="{DynamicResource NoticeInk}" FontSize="14" />
-            <TextBlock x:Name="PlaceNoticeFeedback" IsVisible="False" Text="这一页暂放不下这条通知"
-                       Foreground="{DynamicResource NoticeInk}" FontSize="14" AutomationProperties.LiveSetting="Polite" />
           </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+          <StackPanel x:Name="NoticeActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                       IsVisible="{Binding NoticeListOpen}">
             <Panel IsVisible="{Binding NoticeListOpen}">
               <Button x:Name="RefreshNoticesButton" Content="刷新通知" Classes="classroom-action quiet"
@@ -103,8 +101,8 @@
                       AutomationProperties.AutomationId="RefreshNotices" Command="{Binding RefreshNoticesCommand}" />
             </Panel>
             <Panel IsVisible="{Binding NoticeListOpen}">
-              <Button Content="放到板面" Classes="classroom-action quiet" IsVisible="{Binding ShowSchoolNoticeBoard}"
-                      IsEnabled="{Binding HasSelectedNotice}" TabIndex="9" Click="PlaceNoticeOnBoard"
+              <Button x:Name="PlaceNoticeAction" Content="放到板面" Classes="classroom-action quiet" IsVisible="{Binding ShowSchoolNoticeBoard}"
+                      MinHeight="44" TabIndex="9" Click="PlaceNoticeOnBoard"
                       AutomationProperties.AutomationId="PlaceNoticeOnBoard" />
             </Panel>
             <Button x:Name="ReturnToBoard" Content="返回板面" Classes="classroom-action quiet" TabIndex="10"
@@ -112,10 +110,14 @@
           </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" IsVisible="{Binding NoticeListOpen}" ColumnDefinitions="0.9*,1.4*" ColumnSpacing="14">
+        <Grid x:Name="NoticeColumns" Grid.Row="1" IsVisible="{Binding NoticeListOpen}" ColumnDefinitions="0.8*,1.6*" ColumnSpacing="14">
           <Grid RowDefinitions="Auto,*">
-            <TextBlock Text="{Binding NoticeStatus}" IsVisible="{Binding HasNoticeStatus}" TextWrapping="Wrap"
-                       Foreground="{DynamicResource NoticeInk}" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8" />
+            <StackPanel>
+              <TextBlock Text="{Binding NoticeStatus}" IsVisible="{Binding HasNoticeStatus}" TextWrapping="Wrap"
+                         Foreground="{DynamicResource NoticeInk}" AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8" />
+              <TextBlock x:Name="PlaceNoticeFeedback" IsVisible="False" TextWrapping="Wrap" Margin="0,0,0,8"
+                         Foreground="{DynamicResource NoticeInk}" FontSize="14" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="5">
                 <TextBlock Text="{Binding NoticeEmptyText}" IsVisible="{Binding ShowNoticeEmpty}" TextWrapping="Wrap"
@@ -165,10 +167,10 @@
                           AutomationProperties.Name="通知正文" AutomationProperties.AutomationId="NoticeBodyScroll"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="11">
-                  <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
-                  <TextBlock Text="{Binding SelectedNotice.Metadata}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="{Binding ReaderBodySize}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
+                  <TextBlock Text="{Binding SelectedNotice.Metadata}" FontSize="{Binding ReaderNoteSize}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
                   <TextBlock Text="{Binding SelectedNotice.Content}" AutomationProperties.AutomationId="NoticeBody"
-                             FontSize="19" LineHeight="30" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
+                             FontSize="{Binding ReaderBodySize}" LineHeight="{Binding ReaderLineHeight}" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
                 </StackPanel>
               </ScrollViewer>
             </Grid>
@@ -206,11 +208,12 @@
                      IsVisible="{Binding HasNoticeConnectionFeedback}"
                      Classes.disconnect-failed="{Binding NoticeDisconnectConfirmationOpen}"
                      AutomationProperties.AutomationId="NoticeConnectionFeedback" AutomationProperties.LiveSetting="Polite" />
-          <Panel IsVisible="{Binding NoticeListOpen}">
+          <Grid IsVisible="{Binding NoticeListOpen}" ColumnDefinitions="Auto,*">
+            <views:ReaderSteps Grid.Column="1" HorizontalAlignment="Right" Margin="0,6,0,0"/>
             <Button x:Name="OpenConnection" Content="连接学校" Classes="classroom-action primary"
                     HorizontalAlignment="Left" Margin="0,10,0,0" IsVisible="{Binding !NoticeConnectionActive}"
                     AutomationProperties.AutomationId="OpenNoticeConnection" Command="{Binding OpenNoticeConnectionCommand}" />
-          </Panel>
+          </Grid>
 
           <Grid IsVisible="{Binding NoticeConnectionFormOpen}" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,10,0,0">
             <Button x:Name="DisconnectRequest" HorizontalAlignment="Left"

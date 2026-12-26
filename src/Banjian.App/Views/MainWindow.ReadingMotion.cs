@@ -52,7 +52,8 @@ internal sealed partial class MainWindow
             _readingMotion.UsePanel(ReadingExit);
         }
 
-        ReadingScrim.IsHitTestVisible = open;
+        // Keep the closing image from accepting clicks on the board underneath.
+        ReadingScrim.IsHitTestVisible = open || ReadingExit.Source is not null;
         DetailOverlay.IsEnabled = detail;
         DetailOverlay.IsVisible = detail;
         HistoryPanel.IsEnabled = history;
@@ -60,7 +61,7 @@ internal sealed partial class MainWindow
         NoticePanel.IsEnabled = notice;
         NoticePanel.IsVisible = notice;
 
-        if (!AnimationPreference() || (!open && ReadingExit.Source is null))
+        if (!AnimationPreference() || (!open && ReadingExit.Source is null) || (open && ReadingPanel(previous) is not null))
         {
             SettleReadingMotion(open);
         }
@@ -96,6 +97,7 @@ internal sealed partial class MainWindow
     private void HideReadingVisuals()
     {
         ReadingScrim.IsVisible = false;
+        ReadingScrim.IsHitTestVisible = false;
         PanelMotion.ClearFrame(ReadingExit);
     }
 
@@ -129,6 +131,7 @@ internal sealed partial class MainWindow
     {
         if (ReadingExit.Source is null) return;
         if (Model.EntryOpen || _readingExitScope != Model.ReadingScope ||
+            (_readingExitKind is BoardOverlay.Detail or BoardOverlay.History && property == nameof(BoardViewModel.AllCards)) ||
             (_readingExitKind == BoardOverlay.Notices && property is nameof(BoardViewModel.Notices) or nameof(BoardViewModel.SelectedNotice)))
             SettleReadingMotion(_boardOverlay != BoardOverlay.None);
     }

@@ -290,6 +290,7 @@ internal sealed partial class BoardViewModel : ViewState
     }
 
     public bool DetailUpdated { get; private set; }
+    public string DetailUpdateLabel { get; private set; } = "";
 
     internal void AcknowledgeDetailUpdate()
     {
@@ -303,6 +304,8 @@ internal sealed partial class BoardViewModel : ViewState
         AcknowledgeDetailUpdate();
         _readingPreparations = ReferenceEquals(value, PreparationDetail) && value is not null;
         Detail = value as BoardCard;
+        UpdateReadingSteps();
+        Changed(nameof(ShowDetailHistory));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -312,6 +315,8 @@ internal sealed partial class BoardViewModel : ViewState
         AcknowledgeDetailUpdate();
         _readingPreparations = false;
         Detail = null;
+        UpdateReadingSteps();
+        Changed(nameof(ShowDetailHistory));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -352,6 +357,7 @@ internal sealed partial class BoardViewModel : ViewState
         {
             RefreshReader(cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId));
         }
+        UpdateReadingSteps();
         foreach (string property in new[] { nameof(AllCards), nameof(FirstColumn), nameof(SecondColumn),
             nameof(ThirdColumn), nameof(LeftHalf), nameof(RightHalf) })
             Changed(property);
@@ -360,17 +366,31 @@ internal sealed partial class BoardViewModel : ViewState
     private void RefreshReader(BoardCard? refreshed)
     {
         if (Detail == refreshed) return;
+        bool deadlineChanged = Detail?.Deadline != refreshed?.Deadline;
         Detail = refreshed;
         if (refreshed is null)
         {
             _readingPreparations = false;
             AcknowledgeDetailUpdate();
         }
-        else if (_schoolNotices && !DetailUpdated)
+        else if (_schoolNotices)
         {
-            DetailUpdated = true;
-            Changed(nameof(DetailUpdated));
+            string message = deadlineChanged
+                ? string.IsNullOrWhiteSpace(refreshed.Deadline) ? "截止已取消 · 从头查看" : $"截止改为 {refreshed.Deadline} · 从头查看"
+                : "已更新 · 从头查看";
+            if (DetailUpdateLabel != message)
+            {
+                DetailUpdateLabel = message;
+                Changed(nameof(DetailUpdateLabel));
+            }
+            if (!DetailUpdated)
+            {
+                DetailUpdated = true;
+                Changed(nameof(DetailUpdated));
+            }
         }
+        UpdateReadingSteps();
+        Changed(nameof(ShowDetailHistory));
         Changed(nameof(Detail));
         if (refreshed is null) Changed(nameof(HasDetail));
     }

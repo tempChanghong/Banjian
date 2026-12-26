@@ -29,6 +29,7 @@ internal static partial class DesktopChecks
         {
             try
             {
+                await RunScenario("placement", CheckPlacement);
                 await RunScenario("BKV-06", CheckReadingPosition);
                 await RunScenario("BKV-07", CheckKeyboardReading);
                 await RunScenario("BKV-09", CheckRefreshFocus);
@@ -72,6 +73,47 @@ internal static partial class DesktopChecks
             finally { window?.Close(); }
         }
 
+        async Task CheckPlacement(MainWindow window, BoardViewModel model, NoticeReadingFeed feed)
+        {
+            var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().First(b => b.IsEffectivelyVisible);
+            await OpenFromDock(window);
+            var place = Named<Button>(window, "PlaceNoticeOnBoard");
+            Require(!place.IsEffectivelyEnabled && place.Content?.ToString() == "已在板面" && model.AllCards.Count == 0,
+                "An empty homework board identifies the notice already on display", checks);
+            await Invoke(Named<Button>(window, "NextReadingItem"));
+            Require(model.SelectedNotice?.Id == "b" && place.IsEffectivelyEnabled,
+                "The shared reader steps select another notice on an empty day", checks);
+            board.Height = 40;
+            await WaitForLayout();
+            Require(board.PlaceNotice(model.SelectedNotice!) == NoticePlacement.NoSpace && model.NoticeCenterOpen,
+                "Only a failed measurement on a tiny notice region reports insufficient space", checks);
+            board.ClearValue(Control.HeightProperty);
+            await WaitForLayout();
+            await Invoke(place);
+            await WaitForNotice(() => !window.IsReadingOverlayAnimating && !model.NoticeCenterOpen);
+            Require(Named<Button>(window, "ReadInlineSchoolNotice").CommandParameter is SchoolNotice { Id: "b" },
+                "An empty board accepts the explicitly chosen notice", checks);
+            model.UseLargeBoardDistanceTextCommand.Execute(null);
+            model.BoardDistanceCommand.Execute(null);
+            await WaitForLayout();
+            await OpenFromDock(window);
+            Require(model.BoardDistanceActive && place.Content?.ToString() == "切到整板" && GetReader(window).Body.FontSize == 32,
+                "Distance mode offers a deliberate switch and preserves the large reader type", checks);
+            await Snapshot(window, output, "08-distance-notice.png");
+            await Invoke(place);
+            await WaitForNotice(() => model.BoardOnePageActive && !place.IsEffectivelyEnabled &&
+                place.Content?.ToString() == "已在板面");
+            Require(model.NoticeCenterOpen && model.SelectedNotice?.Id == "b" && model.BoardDistanceLargeActive,
+                "Switching back preserves the selection and preferred distance size", checks);
+            var old = model.SelectedNotice!;
+            feed.Rows = [feed.Rows[0]];
+            await Poll(model, () => model.Notices.Count == 1);
+            await WaitForLayout();
+            Require(board.PlaceNotice(old) == NoticePlacement.Changed && !model.OpenNoticeFromBoardCommand.CanExecute(old) &&
+                    !model.SelectNoticeCommand.CanExecute(old) && model.SelectedNotice?.Id == "a",
+                "An expired target cannot be read or placed through an old action", checks);
+        }
+
         async Task CheckReadingPosition(MainWindow window, BoardViewModel model, NoticeReadingFeed feed)
         {
             await OpenFromDock(window);
@@ -88,6 +130,14 @@ internal static partial class DesktopChecks
             reader.Offset = new Vector(0, 440);
             await WaitForLayout();
             double oldOffset = reader.Offset.Y;
+            await Invoke(Named<Button>(window, "PreviousReadingItem"));
+            await WaitForLayout();
+            Require(model.SelectedNotice?.Id == "a" && Math.Abs(reader.Offset.Y - 510) < 1,
+                "Previous notice restores A independently of B", checks);
+            await Invoke(Named<Button>(window, "NextReadingItem"));
+            await WaitForLayout();
+            Require(model.SelectedNotice?.Id == "b" && Math.Abs(reader.Offset.Y - oldOffset) < 1,
+                "Next notice restores B without replaying the reading overlay", checks);
             var updated = feed.Rows[1] with { Body = feed.Rows[1].Body + "\n新增通知末段。", Revision = 2 };
             int reads = feed.Reads;
             feed.Rows = [feed.Rows[0], updated];
@@ -453,6 +503,8 @@ internal static partial class DesktopChecks
             Require(opener.Focus(NavigationMethod.Tab), "The urgent notice remains focusable from page two", checks);
             await Invoke(opener);
             await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+            Require(Named<Button>(window, "PlaceNoticeOnBoard") is { Content: "作业已分页", IsEffectivelyEnabled: false },
+                "Paging is identified without reporting a measurement failure", checks);
             Require(GetReader(window).Body.Text == urgent.Body, "The crowded board still opens the original urgent notice", checks);
             await Invoke(Named<Button>(window, "CloseNotices"));
             await WaitForNotice(() => !window.IsReadingOverlayAnimating && FocusedNoticeId(window) == urgent.Id);
