@@ -239,26 +239,28 @@
                                     </Template>
                                 </ScrollViewer.FocusAdorner>
                                 <StackPanel Spacing="11">
-                                    <TextBlock Text="{Binding Detail.Title}" FontSize="26" FontWeight="Bold"
+                                    <TextBlock Text="同一班组还有作业，请核对两条记录。" Foreground="#FFAE91" TextWrapping="Wrap"
+                                               FontSize="{Binding ReaderNoteSize}" IsVisible="{Binding Detail.ConflictingHomework}"/>
+                                    <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="Bold"
                                                IsVisible="{Binding Detail.Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                Foreground="#F4EFE7" TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="DetailGroup"
-                                               Text="{Binding Detail.Group}" FontSize="15" Foreground="#C8CEC6"
+                                               Text="{Binding Detail.Group}" FontSize="{Binding ReaderNoteSize}" Foreground="#C8CEC6"
                                                IsVisible="{Binding Detail.Group, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail.Deadline}" FontSize="15" Foreground="#D3BA93"
+                                    <TextBlock Text="{Binding Detail.Deadline}" FontSize="{Binding ReaderNoteSize}" Foreground="#D3BA93"
                                                IsVisible="{Binding Detail.Deadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="FullAssignmentBody" Text="{Binding Detail.Body}"
-                                           FontSize="21"
-                                           LineHeight="34"
+                                           FontSize="{Binding ReaderBodySize}"
+                                           LineHeight="{Binding ReaderLineHeight}"
                                            Foreground="#EEF0EC"
                                            TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail.Correction, StringFormat='更正  {0}'}" TextWrapping="Wrap"
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailCorrection" Text="{Binding Detail.Correction, StringFormat='更正  {0}'}" TextWrapping="Wrap"
                                                Foreground="#FFAE91" IsVisible="{Binding Detail.HasCorrection}" />
-                                    <TextBlock Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailOptional" Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Optional, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    <TextBlock AutomationProperties.AutomationId="DetailBring"
+                                    <TextBlock AutomationProperties.AutomationId="DetailBring" FontSize="{Binding ReaderNoteSize}"
                                                TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Bring, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock.Text>
@@ -268,7 +270,7 @@
                                             </MultiBinding>
                                         </TextBlock.Text>
                                     </TextBlock>
-                                    <TextBlock Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailSubmission" Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Submission, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 </StackPanel>
                             </ScrollViewer>

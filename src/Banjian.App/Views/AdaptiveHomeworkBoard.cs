@@ -200,7 +200,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         bool sameScope = _readingScope == _model.ReadingScope;
         var pages = ReplayOrStandardPages(cards, width, height, out string? anchorId);
         _page = Math.Clamp(_page, 0, Math.Max(0, pages.Count - 1));
-        if (anchorId is not null) _readingCardId = anchorId;
+        if (UseLeafFlow && (anchorId is not null || cards.Count == 0)) _readingCardId = anchorId;
         bool animate = sameScope && (navigation switch
         {
             BoardNavigation.Previous or BoardNavigation.Next => _renderedPage != _page,
@@ -450,13 +450,17 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
         if (separateActions) content.Children.Add(new Border { Height = CardActionSize - density.Vertical });
 
-        var heading = Label(card.Subject, density.Body * 1.18, HeadingInk, FontWeight.Bold);
-        heading.TextWrapping = TextWrapping.NoWrap;
+        bool continued = density.Entry > 1;
+        string caption = continued ? (card.Group.Length > 0 ? card.Group : $"第 {density.Entry} 项") : card.Subject;
+        var heading = Label(caption, density.Body * (continued ? .82 : 1.18),
+            continued ? Brush.Parse("#B2DBED") : HeadingInk, FontWeight.Bold);
+        heading.TextWrapping = TextWrapping.Wrap;
+        heading.MaxWidth = Math.Max(28, effectiveWidth - inlineActionsWidth - 12);
 
         bool school = _model.ShowSchoolNoticeBoard;
         var head = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
         head.Children.Add(heading);
-        if (school && !featureRail && effectiveWidth - inlineActionsWidth >= 210 &&
+        if (school && !continued && !featureRail && effectiveWidth - inlineActionsWidth >= 210 &&
             card.Subject is "数学" or "语文" or "物理" or "化学")
         {
             // Only build the drawing for a layout that reaches the screen.
@@ -464,6 +468,18 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             icon.AttachedToVisualTree += (_, _) => icon.Child ??= DesignBoard.Sketch(card.Subject, density.Body);
             SetColumn(heading, 1);
             head.Children.Add(icon);
+        }
+
+        bool inlineGroup = density.InlineGroup && card.Group.Length is > 0 and <= 10 &&
+            effectiveWidth - inlineActionsWidth >= (card.Subject.Length + card.Group.Length + (card.HasDeadline ? 12 : 4)) * density.Body;
+        if (inlineGroup)
+        {
+            head.ColumnDefinitions[1].Width = GridLength.Auto;
+            head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            var target = Label(card.Group, density.Body * .76, Brush.Parse("#B2DBED"), FontWeight.SemiBold);
+            target.VerticalAlignment = VerticalAlignment.Center;
+            SetColumn(target, 2);
+            head.Children.Add(target);
         }
 
         if (card.HasDeadline && (!linkOnly || density.MetadataFloor > 0))
@@ -509,7 +525,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         else if (!featureRail || inlineActionsWidth > 0)
             content.Children.Add(ReserveCardActions(featureRail ? null : head, inlineActionsWidth, inlineActionsHeight));
 
-        if (!string.IsNullOrWhiteSpace(card.Group))
+        if (!continued && !inlineGroup && !string.IsNullOrWhiteSpace(card.Group))
         {
             var group = Label(card.Group, Math.Max(14, density.Body * .74), Brush.Parse("#B2DBED"),
                 FontWeight.SemiBold, preview || linkOnly ? 1 : 0);
@@ -522,11 +538,17 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
         if (!linkOnly)
         {
+            if (card.ConflictingHomework)
+                content.Children.Add(Label("同一班组另有作业，请核对", density.Body * .82, Brush.Parse("#FFAE91"), FontWeight.SemiBold));
+            bool titleOnly = string.IsNullOrWhiteSpace(card.Body);
             if (fittedPreview?.ShowTitle != false && !string.IsNullOrWhiteSpace(card.Title))
-                content.Children.Add(Label(preview ? FirstTextElements(card.Title, 110) : card.Title, density.Body - 2, Muted,
+                content.Children.Add(Label(preview ? FirstTextElements(card.Title, 110) : card.Title,
+                    titleOnly ? density.Body : density.Body - 2, titleOnly ? Ink : Muted,
                     FontWeight.Medium, fittedPreview is not null ? 1 : preview ? previewLines : 0));
             string body = fittedPreview?.Body ?? card.Body;
-            if (!string.IsNullOrWhiteSpace(body))
+            if (density.Questions > 0)
+                content.Children.Add(QuestionColumns(body, density));
+            else if (!card.NoHomework && !string.IsNullOrWhiteSpace(body))
             {
                 double bodySize = density.Body * (featureRail ? 1.06 : 1);
                 string[] paragraphs = preview && fittedPreview is null ? [FirstTextElements(body, 180)] : body.Split("\n\n");
@@ -539,14 +561,27 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             }
             if (!preview)
             {
-                AddField(content, "选做", card.Optional, density, Gold);
+                bool paired = density.Questions > 0 && !string.IsNullOrWhiteSpace(card.Correction) && !string.IsNullOrWhiteSpace(card.Optional);
+                var notes = paired ? new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = density.Body } : null;
+                Panel fields = notes ?? (Panel)content;
+                AddField(fields, "更正", card.Correction, density, Brush.Parse("#FFAE91"));
+                AddField(fields, density.ShortOptional ? "选做节选" : "选做",
+                    density.ShortOptional ? FirstTextElements(card.Optional, 60) : card.Optional, density, Gold);
+                if (notes is not null)
+                {
+                    SetColumn(notes.Children[1], 1);
+                    content.Children.Add(notes);
+                }
                 AddField(content, card.BringLabel, card.Bring, density, Brush.Parse("#B4D8C5"), highlighted: true);
                 AddField(content, "提交", card.Submission, density, Brush.Parse("#B2DBED"));
             }
         }
-        if (fittedPreview is not null)
-            content.Children.Add(Label(fittedPreview.Carry == PreviewCarry.InReader ? "阅读全文 · 需带 →" : "阅读全文 →",
-                13, Muted, FontWeight.Medium));
+        bool excerpt = preview || linkOnly || density.ShortOptional || density.Remaining > 0;
+        if (density.Remaining > 0 || density.ShortOptional)
+            content.Children.Add(Label(density.ShortOptional ? "查看完整选做 · 阅读全文 →" : $"另有 {density.Remaining} 题 · 阅读全文 →",
+                Math.Max(15, density.Body * .76), Gold, FontWeight.SemiBold));
+        else if (fittedPreview is not null)
+            content.Children.Add(Label(PreviewLink(card, fittedPreview), Math.Max(13, density.Body * .68), Muted, FontWeight.Medium));
         else if (preview || linkOnly)
             content.Children.Add(Label(linkOnly && density.MetadataFloor > 0 ? "阅读全文 →" : "预览 · 阅读全文 →",
                 14, Gold, FontWeight.Medium));
@@ -577,8 +612,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             layout.Children.Add(content);
             frame = layout;
         }
-        bool opensEditor = !_model!.ShowSchoolNoticeBoard && !preview && !linkOnly && _model!.CanEditBoardCard(card);
-        var button = new HomeworkCardButton(tools, preview || linkOnly)
+        bool opensEditor = !_model!.ShowSchoolNoticeBoard && !excerpt && _model!.CanEditBoardCard(card);
+        var button = new HomeworkCardButton(tools, excerpt)
         {
             Content = frame, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = featureRail ? VerticalAlignment.Stretch : VerticalAlignment.Top,
@@ -589,7 +624,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         };
         AutomationProperties.SetName(button, opensEditor
             ? $"修改作业，{card.Subject}{(string.IsNullOrWhiteSpace(card.Group) ? "" : $"，{card.Group}")}"
-            : preview ? $"{card.Subject}，预览，阅读全文" : $"{card.Subject}，打开全文");
+            : $"{card.Subject}{(card.Group.Length == 0 ? "" : "，" + card.Group)}{(density.Entry > 0 ? $"，第 {density.Entry} 项" : "")}，{(excerpt ? "预览，阅读全文" : "打开全文")}");
         return button;
     }
 
@@ -613,7 +648,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         int maxLines = 0)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        var text = Label("", density.Body * .72, Ink, FontWeight.Normal, maxLines);
+        var text = Label("", Math.Max(density.MetadataFloor, density.Body * .76), Ink, FontWeight.Normal, maxLines);
         if (maxLines > 0) text.Classes.Add("preview-carry");
         text.Inlines!.Add(new Avalonia.Controls.Documents.Run { Text = label + "  ", Foreground = accent, FontWeight = FontWeight.Medium });
         text.Inlines.Add(new Avalonia.Controls.Documents.Run { Text = value });
@@ -682,15 +717,16 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 Rect zone = item.Bounds;
                 if (zone.Right < page.Width - 1)
                     context.DrawLine(Lines, new(zone.Right, zone.Y), new(zone.Right, zone.Bottom));
-                if (zone.Bottom < page.Height - 1)
+                if (!item.JoinBelow && zone.Bottom < page.Height - 1)
                     context.DrawLine(Lines, new(zone.X, zone.Bottom), new(zone.Right, zone.Bottom));
             }
         }
     }
 
     private readonly record struct Density(double Body, double Inset, double Vertical, double Gap, double MetadataFloor = 0,
-        bool FillReadingColumn = false);
+        bool FillReadingColumn = false, int Entry = 0, int Questions = 0, int Remaining = 0, bool ShortOptional = false,
+        bool InlineGroup = false, bool SingleColumn = false);
     private readonly record struct Measured(Button Button, double Height);
-    private readonly record struct Placement(Button Button, Rect Bounds);
+    private readonly record struct Placement(Button Button, Rect Bounds, bool JoinBelow = false);
     private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current", InlineNoticePlacement? Notice = null);
 }

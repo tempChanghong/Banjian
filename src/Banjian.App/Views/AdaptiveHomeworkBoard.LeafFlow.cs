@@ -37,7 +37,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         var pages = _lastReplayPages ?? throw new InvalidOperationException("No replay layout has been measured.");
         return new(_page, _replayPlans, _lastPlanMs, pages.Select((page, index) => new ReplayPage(page.Template,
-            page.Cards.Select(p => new ReplaySlot(((BoardCard)p.Button.CommandParameter!).SubjectId, index, p.Bounds,
+            page.Cards.Select(p => new ReplaySlot(((BoardCard)p.Button.CommandParameter!).RecordId, index, p.Bounds,
                 (AutomationProperties.GetName(p.Button) ?? "").Contains("预览", StringComparison.Ordinal))).ToArray())).ToArray(), _onePageOutcome);
     }
 
@@ -83,17 +83,17 @@ internal sealed partial class AdaptiveHomeworkBoard
         for (int i = 0; i < pages.Count; i++)
             foreach (var slot in pages[i].Cards)
                 if (slot.Button.CommandParameter is BoardCard card)
-                    destinationById.TryAdd(card.SubjectId, i);
+                    destinationById.TryAdd(card.RecordId, i);
 
         int oldPage = Math.Clamp(_page, 0, oldPages.Count - 1);
         string? selectedId = _readingCardId;
         if (selectedId is not null && !oldPages[oldPage].Cards.Any(slot =>
-                slot.Button.CommandParameter is BoardCard selected && selected.SubjectId == selectedId))
+                slot.Button.CommandParameter is BoardCard selected && selected.RecordId == selectedId))
             selectedId = null;
         if (selectedId is not null && destinationById.TryGetValue(selectedId, out int selectedPage))
             return (selectedPage, selectedId);
 
-        var before = oldPages.SelectMany(page => page.Cards).Select(slot => ((BoardCard)slot.Button.CommandParameter!).SubjectId).ToArray();
+        var before = oldPages.SelectMany(page => page.Cards).Select(slot => ((BoardCard)slot.Button.CommandParameter!).RecordId).ToArray();
         int anchor = selectedId is null ? -1 : Array.IndexOf(before, selectedId);
         if (anchor < 0) anchor = oldPages.Take(oldPage).Sum(page => page.Cards.Count);
         // Locate the same record or its nearest surviving neighbor in the original order.
@@ -122,10 +122,28 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (PreferOnePage)
             {
                 var one = FindOnePage(cards, width, height, reserve);
-                if (one is not null) return [notice is null ? one : TryFitInlineNotice(cards, one, notice, width, height, reserve) ?? one];
+                if (one is not null)
+                {
+                    // Several readable long records deserve complete pages. A single outlier
+                    // still shares the board with its neighbors. Explicit overview replay stays one page.
+                    if (_model!.OnePageLayoutReplay is null && one.Cards.Any(IsShortened) &&
+                        cards.Count <= MaximumPagedCards && cards.Count(c => c.Body.Length >= 180) >= 2)
+                    {
+                        var complete = PlanHomeworkPages(cards, width, height, reserve, LeafDensities);
+                        if (complete.Count == 2 && complete.All(p => !p.Cards.Any(IsShortened)))
+                        {
+                            _onePageOutcome = "overflow-pages";
+                            return complete;
+                        }
+                    }
+                    return [notice is null ? one : TryFitInlineNotice(cards, one, notice, width, height, reserve) ?? one];
+                }
                 var overflow = PlanOnePageOverflow(cards, width, height, reserve);
-                _onePageOutcome = "overflow-pages";
-                if (overflow is not null) return overflow;
+                if (overflow is not null)
+                {
+                    _onePageOutcome = "overflow-pages";
+                    return overflow;
+                }
             }
             var densities = _model!.BoardDistanceActive ? DistanceDensities : LeafDensities;
             var pages = PlanHomeworkPages(cards, width, height, reserve, densities);
@@ -163,6 +181,8 @@ internal sealed partial class AdaptiveHomeworkBoard
     private List<Layout> PlanHomeworkPages(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
         Density[] densities)
     {
+        if (_model!.BoardDistanceActive && ComposeSubjects(cards, width, height, reserve, distance: true) is { } grouped)
+            return [grouped];
         var full = FindLeafLayout(cards, width, height, reserve, densities, []);
         if (full is not null) return [full];
 
@@ -177,7 +197,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (mixed is not null) return [mixed];
         }
 
-        if (!_model!.OnePageLayoutReplay.HasValue && requiredPreviews.Count == 0 && cards.Count is > 1 and <= MaximumPagedCards &&
+        if (!_model!.OnePageLayoutReplay.HasValue && cards.Count(c => c.Body.Length >= 180) < 2 && requiredPreviews.Count == 0 && cards.Count is > 1 and <= MaximumPagedCards &&
             FindSingleOutlier(cards, width, densities[0]) is { } outlier)
         {
             var mostlyFull = FindLeafLayout(cards, width, height, reserve, densities, [outlier]);
@@ -323,7 +343,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private static bool IsOverMeasureBudget(BoardCard card) =>
-        card.Body.Length + card.Optional.Length + card.Bring.Length + card.Submission.Length > MeasurementLimit ||
+        card.Body.Length + card.Optional.Length + card.Bring.Length + card.Submission.Length + card.Correction.Length > MeasurementLimit ||
         card.Title.Length > 280;
 
     private static int LongestIndex(IReadOnlyList<BoardCard> cards) => Enumerable.Range(0, cards.Count)

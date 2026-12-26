@@ -58,6 +58,23 @@ internal static class SchoolReadChecks
         Require(board.Preparations is [{ PublicationId: "prior" }, { PublicationId: "first", CourseGroups: "实验 A 班" }],
             "cross-day list excludes expired, unpublished and out-of-scope materials without adding homework");
         string complete = response;
+        string marker = Assignment("marker", """{"kind":"NO_HOMEWORK","version":1}""")
+            .Replace("课堂作业", "今日无作业").Replace("复习本章", "本日该科目无作业。");
+        string work = Assignment("task", """{"correctionReason":"第七题改为第八题"}""");
+        response = BoardResponse([marker, work.Replace("\"class\"", "\"group\""),
+            Assignment("later", "{}").Replace("07:59:00", "08:01:00")])
+            .Replace("[\"class\"]", "[\"class\",\"group\"]");
+        board = await Read();
+        Require(board.Assignments.Length == 2 &&
+            board.Assignments.Single(a => a.Id == "marker") is { NoHomework: true, ConflictingHomework: false } &&
+            board.Assignments.Single(a => a.Id == "task").Correction == "第七题改为第八题",
+            "different targets and future work do not conflict with no-homework, and corrections survive");
+        response = BoardResponse([marker, work]);
+        Require((await Read()).Assignments.Single(a => a.Id == "marker").ConflictingHomework,
+            "a visible assignment for the same subject and target flags the no-homework record");
+        response = BoardResponse([marker.Replace("\"version\":1", "\"version\":2")]);
+        Require(!(await Read()).Assignments.Single().NoHomework,
+            "matching prose alone cannot create a no-homework marker");
         foreach (var partial in new[] {
             complete.Replace("\"total\":6", "\"total\":7"),
             complete.Replace("\"includesPreparations\":true", "\"includesPreparations\":\"true\"")

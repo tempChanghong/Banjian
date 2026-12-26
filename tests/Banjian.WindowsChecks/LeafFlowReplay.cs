@@ -247,11 +247,12 @@ internal static partial class DesktopChecks
         {
             var board = boundary.Window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
             double pixel = 1 / boundary.Window.RenderScaling;
-            boundary.Window.Width += 1080 + pixel - board.Bounds.Width;
+            // Isolate the actual planner breakpoint from proportional window margins and rounding.
+            board.Width = 1080 + pixel;
             await WaitForLayout();
             var wide = board.CaptureLayoutReplay();
             double aboveWidth = board.Bounds.Width;
-            boundary.Window.Width -= 2 * pixel;
+            board.Width = 1080 - pixel;
             await WaitForLayout();
             double belowWidth = board.Bounds.Width;
             var narrow = board.CaptureLayoutReplay();

@@ -26,7 +26,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     internal bool IsBoardAnimating => _motionWaitingForLayout || _boardMotion.IsRunning;
 
-    private void OnBoardScalingChanged(object? sender, EventArgs e) => SettleBoardMotion();
+    private void OnBoardScalingChanged(object? sender, EventArgs e) => QueueRefresh();
 
     private void QueueModeMotion()
     {
@@ -54,8 +54,8 @@ internal sealed partial class AdaptiveHomeworkBoard
 
         _incomingOffset = navigation switch
         {
-            BoardNavigation.Previous => new(-20, 0),
-            BoardNavigation.Next => new(20, 0),
+            BoardNavigation.Previous => new(-10, 0),
+            BoardNavigation.Next => new(10, 0),
             _ => new(0, 8)
         };
         _boardMotion.Snap(0);

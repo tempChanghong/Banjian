@@ -372,7 +372,10 @@ internal sealed partial class BoardViewModel : ViewState
     private static BoardCard SchoolCard(SchoolAssignment item) => new(item.Id, item.Subject, item.Title, item.Content,
         item.DueAt is { } due ? due.ToOffset(TimeSpan.FromHours(8)).ToString("M 月 d 日 HH:mm", CultureInfo.InvariantCulture) : "",
         item.CourseGroups, item.Optional, item.Bring, item.Submission,
-        item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "");
+        item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "", item.Correction)
+    {
+        CourseId = item.SubjectId, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
+    };
 
     private BoardCard[] BuildTrialCards()
     {

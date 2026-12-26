@@ -6,9 +6,14 @@ internal sealed record BoardCard(string SubjectId, string Subject, string Title,
     string Group = "", string Optional = "", string Bring = "", string Submission = "", string BringDate = "",
     string Correction = "")
 {
+    // SubjectId is the legacy row key (publication ID on a school board). Never group by name.
+    public string RecordId => SubjectId;
+    public string? CourseId { get; init; }
+    public bool NoHomework { get; init; }
+    public bool ConflictingHomework { get; init; }
     public bool HasCorrection => Correction.Length > 0;
     public bool HasDeadline => Deadline.Length > 0;
-    public bool IsFeatured => SubjectId == "math";
+    public bool IsFeatured => CourseId is null && SubjectId == "math";
     public string BringLabel => BringDate.Length == 0 ? "需带" : $"需带 · {BringDate}";
 }
 

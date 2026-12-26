@@ -23,6 +23,11 @@ internal sealed partial class AdaptiveHomeworkBoard
         // A readable subject heading needs at least 18 DIP, even before its margin or deadline.
         if (height < 64 || width < 120 || cards.Count > 3 * Math.Floor(height / 18)) return null;
         bool distance = _model!.BoardDistanceActive;
+        if (ComposeSubjects(cards, width, height, reserve, distance) is { } composed)
+        {
+            _onePageOutcome = composed.Cards.Any(IsShortened) ? "preview" : "full";
+            return composed;
+        }
         int longest = LongestIndex(cards);
         string? previous = _lastReplayKey is { OnePage: true } key && key.Distance == distance &&
             _lastReplayPages is { Count: 1 } previousPages ? previousPages[0].Template : null;

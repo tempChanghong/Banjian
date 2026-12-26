@@ -107,6 +107,17 @@ internal sealed partial class BoardViewModel
             Changed(name);
     }
 
+    public double ReaderBodySize => !_boardDistance ? 21 : _largeDistanceText ? 32 : 27;
+    public double ReaderNoteSize => !_boardDistance ? 18 : _largeDistanceText ? 28 : 24;
+    public double ReaderLineHeight => Math.Ceiling(ReaderBodySize * 1.5);
+
+    private void NotifyReaderSizes()
+    {
+        Changed(nameof(ReaderBodySize));
+        Changed(nameof(ReaderNoteSize));
+        Changed(nameof(ReaderLineHeight));
+    }
+
     public string DisplayLabel => BoardDistanceActive ? "远观字号" : "显示";
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
@@ -210,6 +221,7 @@ internal sealed partial class BoardViewModel
     {
         if (_boardDistance == value) return;
         _boardDistance = value;
+        NotifyReaderSizes();
         Changed(nameof(DisplayLabel));
         Changed(nameof(BoardOnePageActive));
         Changed(nameof(BoardDistanceActive));
@@ -223,6 +235,7 @@ internal sealed partial class BoardViewModel
         if (_largeDistanceText != large)
         {
             _largeDistanceText = large;
+            NotifyReaderSizes();
             Changed(nameof(BoardDistanceLargeActive));
             Changed(nameof(BoardDistanceStandardActive));
         }

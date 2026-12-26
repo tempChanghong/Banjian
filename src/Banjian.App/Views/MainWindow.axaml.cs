@@ -31,7 +31,9 @@ internal sealed partial class MainWindow : Window
     private BoardOverlay _boardOverlay;
     private OverlayOpener? _boardOverlayOpener;
     private int _overlayFocusVersion;
-    private string? _detailSubjectId;
+    private BoardReadingScope? _readerScope;
+    private string? _detailRecordId;
+    private readonly Dictionary<string, double> _readerOffsets = new(StringComparer.Ordinal);
     private int _detailScrollVersion;
     private long _lastTouchPointerTicks;
     private bool _withdrawingFromStudy;
@@ -322,6 +324,8 @@ internal sealed partial class MainWindow : Window
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
         DiscardOutdatedReadingExit(args.PropertyName);
+        if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDateText))
+            PruneReaderOffsets();
         if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
             SyncDetailScroll();
         if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
@@ -355,19 +359,37 @@ internal sealed partial class MainWindow : Window
         Model.AcknowledgeDetailUpdate();
     }
 
+    private void PruneReaderOffsets()
+    {
+        if (_readerScope != Model.ReadingScope)
+        {
+            _readerScope = Model.ReadingScope;
+            _readerOffsets.Clear();
+            _detailRecordId = null;
+            _detailScrollVersion++;
+        }
+        if (_readerOffsets.Count == 0) return;
+        var remaining = Model.AllCards.Select(c => c.RecordId).ToHashSet(StringComparer.Ordinal);
+        foreach (string id in _readerOffsets.Keys.Where(id => !remaining.Contains(id)).ToArray())
+            _readerOffsets.Remove(id);
+    }
+
     private void SyncDetailScroll()
     {
-        string? subjectId = Model.Detail?.SubjectId;
-        if (string.Equals(_detailSubjectId, subjectId, StringComparison.Ordinal)) return;
-        _detailSubjectId = subjectId;
+        PruneReaderOffsets();
+        string? id = Model.Detail?.RecordId;
+        if (string.Equals(_detailRecordId, id, StringComparison.Ordinal)) return;
+        if (_detailRecordId is { } old && Model.AllCards.Any(c => c.RecordId == old))
+            _readerOffsets[old] = DetailReader.Offset.Y;
+        _detailRecordId = id;
         int version = ++_detailScrollVersion;
-        if (subjectId is null) return;
+        if (id is null) return;
         DetailReader.Offset = Vector.Zero;
         Dispatcher.UIThread.Post(() =>
         {
-            if (version == _detailScrollVersion &&
-                string.Equals(Model.Detail?.SubjectId, subjectId, StringComparison.Ordinal))
-                DetailReader.Offset = Vector.Zero;
+            if (version != _detailScrollVersion || Model.Detail?.RecordId != id) return;
+            double max = Math.Max(0, DetailReader.Extent.Height - DetailReader.Viewport.Height);
+            DetailReader.Offset = new Vector(0, Math.Min(max, _readerOffsets.GetValueOrDefault(id)));
         }, DispatcherPriority.Loaded);
     }
 
