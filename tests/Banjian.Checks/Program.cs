@@ -95,6 +95,28 @@ try
     Require(live.HasUnresolved && live.Results.Any(item => item.RequestId == oldUnsent.RequestId && item.State == SchoolEntryState.Unsent) &&
         live.Drafts.Any(item => item == mathDraft), "legacy unsent operations keep their original IDs and lookup preserves a newer draft");
 
+    var recoveryProfile = Path.Combine(profile, "discovery");
+    foreach (var other in new[] { previousScope, previousScope with { SchoolId = "other" }, previousScope with { ClassId = "other" },
+        previousScope with { TermId = "other" }, previousScope with { BindingId = "other" },
+        previousScope with { Origin = "https://other/" }, liveScope })
+    {
+        var file = new SchoolEntryWorkspace(recoveryProfile, other);
+        file.Stage(physicsDraft, physics);
+        file.Flush();
+    }
+    var directory = Path.Combine(recoveryProfile, "school-homework");
+    File.WriteAllText(Path.Combine(directory, new string('A', 64) + ".json"), "{");
+    File.Copy(Path.Combine(directory, key + ".json"), Path.Combine(directory, new string('B', 64) + ".json"));
+    var discovered = SchoolEntryWorkspace.DiscoverOtherDates(recoveryProfile, liveScope).Single();
+    Require(discovered.Scope == previousScope && discovered.DraftLabels.Single() == physics,
+        "discovery relaxes only the date, ignores corrupt or misnamed files and retains original group labels");
+    var prior = new SchoolEntryWorkspace(recoveryProfile, previousScope);
+    prior.Stage(physicsDraft with { Body = "" }, physics);
+    prior.Flush();
+    Require(!SchoolEntryWorkspace.DiscoverOtherDates(recoveryProfile, liveScope).Any() &&
+        new SchoolEntryWorkspace(recoveryProfile, previousScope).DraftLabels.Count == 0,
+        "clearing the draft removes the recovery and its label");
+
     // Per-destination isolation: an unresolved operation for one destination must not block queueing or saving another destination.
     var isoScope = liveScope with { Date = liveScope.Date.AddDays(-2) };
     var chinese = new SchoolEntryChoice("chinese", "语文", "class", "高二 4 班", false);

@@ -218,7 +218,7 @@
                             Padding="12,10" CornerRadius="8" AutomationProperties.AutomationId="LiveDestinationReview"
                             AutomationProperties.LiveSetting="Polite">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="发布去向已变更 · 原稿已保留" FontSize="14" FontWeight="SemiBold"
+                            <TextBlock Text="原稿只读，可选中复制。选择其他班组后不会自动带入。" FontSize="14" FontWeight="SemiBold"
                                        Foreground="#F2B56B" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding LiveDestinationReview}" FontSize="14" LineHeight="20"
                                        Foreground="#F7F5F0" TextWrapping="Wrap"/>
@@ -335,7 +335,7 @@
                             </Border>
                         </Grid>
 
-                        <StackPanel Margin="0,12,0,16" IsEnabled="{Binding CanEditLiveDraft}" IsVisible="{Binding !SchoolEditDraftUnavailable}">
+                        <StackPanel Margin="0,12,0,16" IsEnabled="{Binding CanEditLiveDraft}" IsVisible="{Binding ShowLiveFieldActions}">
                             <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
                                 <views:ClassroomIcon Width="16" Height="16" VerticalAlignment="Center"
                                                      Data="{x:Static views:ClassroomIcon.Bolt}" Foreground="#EEF0EC"/>
@@ -365,6 +365,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
+                        <Border Height="16" IsVisible="{Binding ShowLiveDraftReview}"/>
                         <Grid>
                             <TextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasLiveOptionalText}"
                                      AutomationProperties.AutomationId="LiveOptional"
@@ -405,7 +406,7 @@
                                     </TextBox.IsEnabled>
                                 </TextBox>
                                 <Button x:Name="BringCalendarButton" Grid.Column="1" Content="选日期" Classes="classroom-action choice" MinHeight="48"
-                                        IsEnabled="{Binding CanChooseLiveBringDate}" IsVisible="{Binding !SchoolEditDraftUnavailable}"
+                                        IsEnabled="{Binding CanChooseLiveBringDate}" IsVisible="{Binding ShowLiveFieldActions}"
                                         AutomationProperties.AutomationId="LiveBringCalendar" AutomationProperties.Name="从日历选择携带日期">
                                     <Button.Flyout>
                                         <Flyout Placement="TopEdgeAlignedRight" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}"
@@ -423,8 +424,16 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}"
-                                x:Name="DeadlineSection" Margin="0,20,0,0" AutomationProperties.AutomationId="LiveDeadlineSection">
+                    <SelectableTextBlock Text="{Binding ReviewedDeadline}" Margin="0,18,0,0" TextWrapping="Wrap"
+                                         IsVisible="{Binding ReviewedDeadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                         Foreground="#F6F0E3" FontSize="16" AutomationProperties.AutomationId="LiveReviewedDeadline"/>
+                    <StackPanel Spacing="10" x:Name="DeadlineSection" Margin="0,20,0,0" AutomationProperties.AutomationId="LiveDeadlineSection">
+                        <StackPanel.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="!ShowSchoolEditReview"/>
+                                <Binding Path="!ShowLiveDraftReview"/>
+                            </MultiBinding>
+                        </StackPanel.IsVisible>
                         <TextBlock Classes="form-section" Text="截止时间" Margin="0"/>
                         <ItemsControl ItemsSource="{Binding LiveQuickDeadlines}"
                                       AutomationProperties.AutomationId="LiveQuickDeadlines">
@@ -532,19 +541,24 @@
                     AutomationProperties.AutomationId="LiveRecovery">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4"
                       VerticalAlignment="Center">
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Classes="expanded-line" Foreground="#F2B56B" TextWrapping="Wrap">
-                            <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
-                            <Run Text="  "/><Run Text="{Binding LiveRecovery.Name}"/>
-                        </TextBlock>
-                        <TextBlock Classes="expanded-line" Text="{Binding LiveRecovery.RequestDisplay}" Foreground="#D6C8B4"
-                                   FontSize="12" TextWrapping="Wrap"/>
-                        <TextBlock Classes="compact-line" Foreground="#F2B56B" FontSize="13" TextTrimming="CharacterEllipsis"
-                                   ToolTip.Tip="{Binding LiveRecovery.RequestDisplay}">
-                            <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
-                            <Run Text="  "/><Run Text="{Binding LiveRecovery.Name}"/>
-                        </TextBlock>
-                    </StackPanel>
+                    <Button x:Name="LiveRecordButton" Classes="classroom-action quiet" MinHeight="44" Padding="0,2"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            AutomationProperties.AutomationId="LiveRecordDetails" AutomationProperties.Name="{Binding LiveRecoveryTitle}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBlock Text="{Binding LiveRecoveryTitle}" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold"
+                                       AutomationProperties.AutomationId="LiveRecoveryTitle" Foreground="#F2B56B" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="详情 ›" FontSize="13" VerticalAlignment="Center" Foreground="#E9D3B6"/>
+                        </Grid>
+                        <Button.Flyout>
+                            <views:DockFlyout Placement="TopEdgeAlignedLeft" UseOverlayLayer="True" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+                                <ScrollViewer MaxHeight="210" Width="308" HorizontalScrollBarVisibility="Disabled">
+                                    <SelectableTextBlock Text="{Binding LiveRecoveryRecord}" TextWrapping="Wrap" FontSize="15"
+                                                         LineHeight="24" Foreground="#F6F0E3" Margin="8"
+                                                         AutomationProperties.AutomationId="LiveRecordText"/>
+                                </ScrollViewer>
+                            </views:DockFlyout>
+                        </Button.Flyout>
+                    </Button>
                     <Button Grid.Column="1" Classes="classroom-action primary" MinHeight="44" IsVisible="{Binding LiveRecovery.HasPending}"
                             Command="{Binding VerifyLiveCommand}" CommandParameter="{Binding LiveRecovery}" Content="查原回执"
                             AutomationProperties.AutomationId="LiveVerifyReceipt"/>

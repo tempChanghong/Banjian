@@ -425,19 +425,15 @@
         </Button>
         </StackPanel>
 
-      <Button x:Name="RecoveryDockButton" Classes="classroom-action dock-action" Foreground="#F2B56B"
-              IsVisible="{Binding ShowBoardRecovery}" Content="{Binding BoardRecoveryLabel}"
-              AutomationProperties.AutomationId="OpenBoardRecovery" ToolTip.Tip="查看未完成的录入"
-              Command="{Binding OpenEntryCommand}"/>
-
-      <Button x:Name="SchoolEditDockButton" Classes="classroom-action dock-action" Height="48" Padding="6,0" Foreground="#F2B56B"
-              IsVisible="{Binding HasSchoolEditRecoveries}" IsEnabled="{Binding CanOpenSchoolEditEntries}"
-              Content="{Binding SchoolEditEntriesLabel}" ToolTip.Tip="继续写草稿或核对修改结果"
-              AutomationProperties.Name="{Binding SchoolEditEntriesLabel}" AutomationProperties.AutomationId="OpenSchoolEditRecovery"
-              Click="OpenSchoolEditEntries">
+      <Button x:Name="RecoveryDockButton" Classes="classroom-action dock-action" Height="48" Padding="8,0" Foreground="#F2B56B"
+              IsVisible="{Binding ShowBoardRecovery}" IsEnabled="{Binding CanOpenBoardRecovery}"
+              Content="{Binding BoardRecoveryLabel}" ToolTip.Tip="继续写草稿或查询原回执"
+              AutomationProperties.Name="{Binding BoardRecoveryLabel}" AutomationProperties.AutomationId="OpenBoardRecovery"
+              Click="OpenRecoveries">
         <FlyoutBase.AttachedFlyout>
           <views:DockFlyout Placement="Top" UseOverlayLayer="True" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
             <StackPanel Spacing="6">
+              <TextBlock Text="草稿与回执" FontWeight="Bold" FontSize="18" Margin="10,4"/>
               <Border IsVisible="{Binding HasUnreadableSchoolEditWorkspaces}"
                       Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,8">
                 <StackPanel Spacing="6">
@@ -448,7 +444,7 @@
                           Command="{Binding RetrySchoolEditDiscoveryCommand}" HorizontalContentAlignment="Left"/>
                 </StackPanel>
               </Border>
-              <ScrollViewer AutomationProperties.AutomationId="SchoolEditPendingList" MaxHeight="216"
+              <ScrollViewer x:Name="RecoveryScroll" AutomationProperties.AutomationId="SchoolEditPendingList" MaxHeight="290"
                             HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <ScrollViewer.Styles>
                   <Style Selector="TextBlock.edit-status">
@@ -458,18 +454,20 @@
                     <Setter Property="Foreground" Value="#F2B56B"/>
                   </Style>
                 </ScrollViewer.Styles>
-                <ItemsControl ItemsSource="{Binding SchoolEditEntries}" Width="268">
+                <ItemsControl ItemsSource="{Binding RecoveryItems}" Width="318">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Button Classes="classroom-action menu-row" Margin="0,2" Padding="10,6" MinHeight="48"
-                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ChooseSchoolEditEntry"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ChooseRecovery"
                               AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding AccessibleLabel}">
                         <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2">
-                          <TextBlock Text="{Binding SubjectLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="12" Foreground="#C9BBA8" VerticalAlignment="Center"/>
+                          <TextBlock FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap">
+                            <Run Text="{Binding Kind}" Foreground="#C5C9BF"/><Run Text=" · "/><Run Text="{Binding SubjectLabel}"/>
+                          </TextBlock>
+                          <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="13" Foreground="#C9BBA8" VerticalAlignment="Center"/>
                           <TextBlock Grid.Row="1" Text="{Binding TargetLabel}" Foreground="#C9BBA8"
-                                     FontSize="12" TextWrapping="Wrap"/>
-                          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding StatusLabel}" FontSize="12"
+                                     FontSize="14" TextWrapping="Wrap"/>
+                          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding StatusLabel}" FontSize="14"
                                      Classes="edit-status" Classes.pending-edit="{Binding IsPending}" HorizontalAlignment="Right"/>
                         </Grid>
                       </Button>
@@ -490,7 +488,7 @@
       </Button>
 
       <Button x:Name="EntryDockButton" Classes="classroom-action primary" Height="48" Padding="9,0"
-              AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowEntryAction}"
+              AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowNewEntryAction}"
               Command="{Binding OpenEntryCommand}">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <views:ClassroomIcon x:Name="EntryIcon" Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>

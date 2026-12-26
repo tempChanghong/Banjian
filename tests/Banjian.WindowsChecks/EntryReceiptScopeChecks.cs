@@ -5,6 +5,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -29,6 +30,9 @@ internal static partial class DesktopChecks
         {
             try
             {
+                await CheckRevokedLockedDraft();
+                await CheckMidnightDraft();
+                await CheckCrossDayRecovery();
                 await CheckRenamedDestination();
                 await CheckRemovedDestination();
                 await CheckMultipleRemovedArchives();
@@ -59,6 +63,174 @@ internal static partial class DesktopChecks
         Dispatcher.UIThread.MainLoop(stop.Token);
         if (error is not null) Console.Error.WriteLine(error);
         return error is null ? 0 : 1;
+
+        async Task CheckRevokedLockedDraft()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            var original = await PublishWithoutReply(board, model, feed);
+            await EditChinese(board, model, "写入前绑定失效");
+            var journal = Directory.EnumerateFiles(Path.Combine(profile, "school-homework"), "*.json")
+                .Single(path => Path.GetFileNameWithoutExtension(path).Length == 64);
+            using (File.Open(journal, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                model.OptionalText = "尚未保存的选做";
+                feed.BackgroundSessionRevoked = true;
+                model.RefreshNoticesCommand.Execute(null);
+                await WaitForNotice(() => !model.NoticeConnectionActive);
+                Require(model.HasLiveDraftStorageError && model.EditorText == "" && model.OptionalText == "" &&
+                        model.LiveSubjects.Count == 0 && model.LiveRecoveryRecord == "" && !model.ShowLiveRecovery &&
+                        model.RecoveryItems.Count == 0 && !model.ShowBoardRecovery && !model.CanPublishLive,
+                    "Revocation hides draft fields and receipt details even when the journal cannot be flushed", checks);
+            }
+            await Invoke(Named<Button>(board, "LiveRetryDraftWrite"));
+            await WaitForNotice(() => !model.HasLiveDraftStorageError);
+            Require(ReadWorkspace(profile, original.Scope).Drafts.Any(d => d.Optional == "尚未保存的选做") &&
+                    feed.Attempts.Length == 1 && feed.ReceiptRequests.Length == 0 && !model.EntryOpen,
+                "Retry persists the hidden draft only in the original workspace without sending it", checks);
+            board.Close();
+        }
+
+        async Task CheckMidnightDraft()
+        {
+            using var feed = new EntryReceiptFeed();
+            using var http = new HttpClient(feed, disposeHandler: false);
+            string profile = Path.Combine(output, "midnight-" + Guid.NewGuid().ToString("N"));
+            new SchoolNoticeProfile(profile).Save(new(EntryReceiptFeed.Origin, "SYNTHETIC", "original",
+                new("token-original", "original", "school", "原试验屏")));
+            var clock = new DeadlineClock(new DateOnly(2028, 2, 29));
+            var (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http), schoolClock: clock);
+            window = board;
+            await WaitForNotice(() => model.LiveSubjects.Count == 2);
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(SubjectButton(board, "数学"));
+            var scope = model.EditableLiveSelection!.Value.Scope;
+            clock.Elapsed = TimeSpan.FromDays(1);
+            model.RefreshSchoolDate();
+            await WaitForLayout();
+            model.EditorText = "午夜后补上的最后一题";
+            Require(model.EditableLiveSelection?.Scope == scope && model.BoardDateText.Contains("3 月 1 日") &&
+                    model.RecoveryItems is [{ Scope: var active }] && active == scope,
+                "A midnight roll keeps the open editor pinned to the original date", checks);
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            Require(model.RecoveryItems is [{ Scope: var recovered, RequestId: null }] && recovered == scope,
+                "The final flush after midnight is visible from the new day", checks);
+            feed.MathRemoved = true;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 1);
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
+            Require(model.EntryOpen && model.ShowLiveDraftReview && !model.CanEditLiveDraft && !model.CanPublishLive &&
+                    model.EditorText == "午夜后补上的最后一题" && model.LiveDestinationReview.Contains("数学") &&
+                    model.EditableLiveSelection is null && feed.Attempts.Length == 0,
+                "Reopening an obsolete draft keeps its original label and never selects the surviving subject", checks);
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            board.Close();
+            var previous = ReadWorkspace(profile, scope);
+            previous.Queue(previous.DraftLabels.Single());
+            (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http), schoolClock: clock);
+            window = board;
+            await WaitForNotice(() => model.LiveSubjects.Count == 1 && model.ShowBoardRecovery);
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
+            Require(model.LiveRecovery is { MayRetry: false, LiveOperation.State: SchoolEntryState.Unsent } &&
+                    !model.RetryLiveCommand.CanExecute(model.LiveRecovery) && model.LiveRecoveryDetail.Contains("原去向已失效") &&
+                    feed.Attempts.Length == 0,
+                "An unsent number cannot be sent to a revoked group", checks);
+            board.Close();
+        }
+
+        async Task CheckCrossDayRecovery()
+        {
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, profile) = await OpenScenario(http);
+            await WaitForNotice(() => model.AllCards is [var card] && model.CanEditBoardCard(card));
+            await Invoke(Named<Button>(board, "HomeworkEditAction"));
+            await WaitForNotice(() => model.CanEditLiveDraft);
+            model.EditorText = "未提交的原作业修改";
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            var original = await PublishWithoutReply(board, model, feed);
+            await EditChinese(board, model, "语文课前准备");
+            model.OptionalText = "背诵第二段";
+            model.BringText = "摘抄本";
+            model.BringDateValue = original.Scope.Date.AddDays(2).ToDateTime(TimeOnly.MinValue);
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            board.Close();
+
+            var next = original.Scope.Date.AddDays(1);
+            (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http),
+                schoolClock: new DeadlineClock(next));
+            window = board;
+            await WaitForNotice(() => model.LiveSubjects.Count == 2);
+            Require(model.RecoveryItems.Count == 3 && model.RecoveryItems.Count(i => i.Edit is not null) == 1 &&
+                    model.RecoveryItems[0].RequestId == original.RequestId && model.RecoveryItems.All(i => i.Scope == original.Scope) &&
+                    model.BoardRecoveryLabel == "待处理 · 3" && !model.HasLiveRecovery,
+                "A next-day restart lists the prior pending request once alongside both kinds of draft", checks);
+
+            async Task Choose(BoardViewModel.RecoveryItem item, bool capture = false)
+            {
+                var dock = Named<Button>(board, "OpenBoardRecovery");
+                await Invoke(dock);
+                var flyout = (Flyout)FlyoutBase.GetAttachedFlyout(dock)!;
+                var content = (Control)flyout.Content!;
+                var row = content.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == item.AutomationId);
+                if (capture)
+                {
+                    Require(flyout.IsOpen && !model.EntryOpen && feed.ReceiptRequests.Length == 0 &&
+                            feed.Attempts.Length == 1 && feed.EditPatches == 0,
+                        "Viewing the combined picker sends no lookup, retry or edit", checks);
+                    await Snapshot(board, output, "07-cross-day-list.png");
+                }
+                await Invoke(row);
+                await WaitForNotice(() => model.EntryOpen);
+                Require(!flyout.IsOpen, "Opening a recovery dismisses the picker", checks);
+            }
+
+            await Choose(model.RecoveryItems[0], capture: true);
+            Require(model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
+                    model.LiveRecoveryRecord.Contains("服务端回包丢失的数学作业") &&
+                    model.LiveRecoveryRecord.Contains(original.RequestId.ToString("N")) && feed.ReceiptRequests.Length == 0,
+                "The original day and request are restored without automatic lookup", checks);
+            await Invoke(Named<Button>(board, "LiveRecordDetails"));
+            var details = (Flyout)Named<Button>(board, "LiveRecordDetails").Flyout!;
+            var record = ((Control)details.Content!).GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            Require(record.Text == model.LiveRecoveryRecord, "Record details expose the full original text and number", checks);
+            details.Hide();
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            await Choose(model.RecoveryItems.Single(i => i.Choice?.SubjectId == "chinese"));
+            Require(model.EditableLiveSelection?.Scope == original.Scope && model.EditorText == "语文课前准备" &&
+                    model.OptionalText == "背诵第二段" && model.BringText == "摘抄本" && model.BringDateValue?.Date ==
+                    original.Scope.Date.AddDays(2).ToDateTime(TimeOnly.MinValue), "The chosen draft resumes all fields on its own date", checks);
+            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+            await WaitForNotice(() => model.LiveRecovery?.MayRetry == true);
+            foreach (int height in new[] { 341, 340 })
+            {
+                model.Resize(840, 600, true, 556 - height);
+                await WaitForLayout();
+                var title = Named<TextBlock>(board, "LiveRecoveryTitle");
+                Require(IsCompleteText([title], "待核实 · 数学 · 试验班") && model.EditorText == "语文课前准备" &&
+                        model.LiveComposerCompact == (height == 340),
+                    $"At {height} DIP the original subject and class remain visible beside the separate Chinese draft", checks);
+            }
+            await Invoke(Named<Button>(board, "LiveRetryOperation"));
+            AssertRecoveryUI(board, model, Named<Button>(board, "LiveRetryOperation"), "重发 数学");
+            await Snapshot(board, output, "08-compact-confirm.png");
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            model.Resize(840, 600, false, 0);
+            await Choose(model.RecoveryItems.Single(i => i.Edit is not null));
+            await WaitForNotice(() => model.IsSchoolCardEditing && !model.SchoolEditLoading);
+            Require(model.EditorText == "未提交的原作业修改" && feed.Attempts.Length == 1 &&
+                    feed.ReceiptRequests.SequenceEqual([original.RequestId]) && feed.EditPatches == 0,
+                "Opening the modification uses its own editor and does not replay the armed submission", checks);
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            var stale = model.RecoveryItems[0];
+            feed.TermId = "other-term";
+            await RefreshTargets(model, () => model.RecoveryItems.Count == 0);
+            model.OpenRecovery(stale);
+            Require(!model.EntryOpen && !model.ShowBoardRecovery && feed.Attempts.Length == 1,
+                "A term switch removes all old items and rejects a stale row", checks);
+            board.Close();
+        }
 
         async Task CheckRenamedDestination()
         {
@@ -281,12 +453,13 @@ internal static partial class DesktopChecks
             feed.Capability = EntryCapabilityReply.Offline;
             (board, model) = await Open(profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
             window = board;
-            Require(model.LiveSubjects.Count == 0 && model.ShowEntryAction && model.EntryActionLabel == "查原回执",
+            Require(model.LiveSubjects.Count == 0 && model.ShowBoardRecovery && !model.ShowNewEntryAction,
                 "Offline restart offers only the original receipt entry and no withdrawn publishing choices", checks);
-            await Invoke(Named<Button>(board, "OpenEntry"));
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
             Require(model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId &&
-                    !model.CanPublishLive && !model.RetryLiveCommand.CanExecute(model.LiveRecovery),
-                "The restored original pending number remains lookup only", checks);
+                    !model.CanPublishLive && !model.RetryLiveCommand.CanExecute(model.LiveRecovery) &&
+                    !model.LiveDestinationNeedsConfirmation && model.EditorText == "",
+                "The restored original pending number remains lookup only without holding a revoked draft", checks);
 
             feed.Capability = EntryCapabilityReply.Disabled;
             await Invoke(Named<Button>(board, "LiveVerifyReceipt"));

@@ -67,6 +67,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         ResetFloatingKeyboardSpace();
         BringCalendarButton.Flyout?.Hide();
         CustomDeadlineButton.Flyout?.Hide();
+        LiveRecordButton.Flyout?.Hide();
     }
 
     internal void FocusSchoolEditDiscardAction()

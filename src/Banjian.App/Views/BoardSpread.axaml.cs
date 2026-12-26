@@ -18,7 +18,6 @@ internal sealed partial class BoardSpread : UserControl
         AttachedToVisualTree += (_, _) => { UpdateClock(); _clock.Start(); };
         DetachedFromVisualTree += (_, _) => _clock.Stop();
         RecoveryDockButton.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) FitActions(); };
-        SchoolEditDockButton.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) FitActions(); };
         SizeChanged += (_, _) =>
         {
             double width = Bounds.Width;
@@ -37,6 +36,7 @@ internal sealed partial class BoardSpread : UserControl
             BoardClock.FontSize = 45 * scale;
             DateContext.FontSize = Math.Max(12, 14 * scale);
             FitActions();
+            RecoveryScroll.MaxHeight = Math.Clamp(Bounds.Height - 122, 80, 360);
             MoreScroll.MaxHeight = Math.Max(115, Bounds.Height - 86);
         };
     }
@@ -44,7 +44,7 @@ internal sealed partial class BoardSpread : UserControl
     private void FitActions()
     {
         double width = Bounds.Width;
-        int extras = (RecoveryDockButton.IsVisible ? 1 : 0) + (SchoolEditDockButton.IsVisible ? 1 : 0);
+        int extras = RecoveryDockButton.IsVisible ? 1 : 0;
         bool small = width < 800 + extras * 110, compact = width < 1080 + extras * 110;
         ModeAndDate.IsVisible = NoticesDockButton.IsVisible = PreparationAction.IsVisible = !small;
         CompactDates.IsVisible = small;
@@ -94,24 +94,25 @@ internal sealed partial class BoardSpread : UserControl
     private void CloseDisplayAfterCommand(object? sender, RoutedEventArgs args) =>
         (DisplayDockButton.Flyout as DockFlyout)?.HideAfterCommand();
 
-    private void OpenSchoolEditEntries(object? sender, RoutedEventArgs args)
+    private void OpenRecoveries(object? sender, RoutedEventArgs args)
     {
-        if (DataContext is not BoardViewModel { CanOpenSchoolEditEntries: true } model) return;
-        if (model.SchoolEditEntries is [var only] && !model.HasUnreadableSchoolEditWorkspaces) OpenSchoolEditEntry(model, only);
-        else FlyoutBase.ShowAttachedFlyout(SchoolEditDockButton);
+        if (DataContext is not BoardViewModel { CanOpenBoardRecovery: true } model) return;
+        if (model.RecoveryItems is [var only] && !model.HasUnreadableSchoolEditWorkspaces)
+            OpenRecovery(model, only);
+        else FlyoutBase.ShowAttachedFlyout(RecoveryDockButton);
     }
 
-    private void ChooseSchoolEditEntry(object? sender, RoutedEventArgs args)
+    private void ChooseRecovery(object? sender, RoutedEventArgs args)
     {
-        if (DataContext is BoardViewModel model && sender is Button { DataContext: BoardViewModel.SchoolEditEntry item })
-            OpenSchoolEditEntry(model, item);
+        if (DataContext is BoardViewModel model && sender is Button { DataContext: BoardViewModel.RecoveryItem item })
+            OpenRecovery(model, item);
     }
 
-    private void OpenSchoolEditEntry(BoardViewModel model, BoardViewModel.SchoolEditEntry item)
+    private void OpenRecovery(BoardViewModel model, BoardViewModel.RecoveryItem item)
     {
-        if (!model.OpenSchoolEditEntryCommand.CanExecute(item) || TopLevel.GetTopLevel(this) is not MainWindow window) return;
-        FlyoutBase.GetAttachedFlyout(SchoolEditDockButton)?.Hide();
-        model.OpenSchoolEditEntryCommand.Execute(item);
-        if (model.EntryOpen) window.RememberQuickEntryOpener(SchoolEditDockButton);
+        if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        FlyoutBase.GetAttachedFlyout(RecoveryDockButton)?.Hide();
+        window.RememberQuickEntryOpener(RecoveryDockButton);
+        model.OpenRecovery(item);
     }
 }

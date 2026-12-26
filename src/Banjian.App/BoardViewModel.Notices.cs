@@ -205,7 +205,12 @@ internal sealed partial class BoardViewModel
         ConnectNoticesCommand = Command(_ => _ = ConnectNoticesAsync(),
             _ => !_entryPreview && !_noticeDisconnectConfirmationOpen && _noticeRequest is null &&
                 !StartupRetryLimited);
-        RefreshNoticesCommand = Command(_ => _ = ReadNoticesAsync(refreshEntryContext: true), _ => CanRefreshNotices());
+        RefreshNoticesCommand = Command(_ =>
+        {
+            _discoveredScope = null;
+            UpdateBoardRecovery();
+            _ = ReadNoticesAsync(refreshEntryContext: true);
+        }, _ => CanRefreshNotices());
         RequestNoticeDisconnectCommand = Command(_ => SetNoticeDisconnectConfirmation(true),
             _ => CanDisconnectNotices() && !_noticeDisconnectConfirmationOpen);
         CancelNoticeDisconnectCommand = Command(_ => SetNoticeDisconnectConfirmation(false), _ => _noticeDisconnectConfirmationOpen);

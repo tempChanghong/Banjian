@@ -40,7 +40,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
     public bool HasPending => LiveOperation?.State == SchoolEntryState.Pending;
     public string Status => LiveOperation?.State switch
     {
-        SchoolEntryState.Saved => LiveOperation.Recovered ? "已保存 · 原编号已核对" : "已保存 · 待教师确认",
+        SchoolEntryState.Saved => LiveOperation.Recovered ? "已发布 · 原编号已核对" : "已发布",
         SchoolEntryState.Pending => "待核实",
         SchoolEntryState.Unsent => "未发送",
         SchoolEntryState.Rejected => "未保存",
@@ -58,7 +58,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
         IsSelected = selected;
         LiveOperation = operation;
         MayRetry = mayRetry;
-        RetryLabel = confirmRetry ? $"确认重发{Subject}" : operation?.State == SchoolEntryState.Unsent ? "发送这笔" : "再次发送这笔";
+        RetryLabel = confirmRetry ? $"确认重发{Subject}" : operation?.State == SchoolEntryState.Unsent ? $"发送{Subject}作业" : $"重发{Subject}作业";
         Changed("");
     }
 
@@ -142,8 +142,6 @@ internal sealed partial class BoardViewModel : ViewState
     public IEnumerable<BoardCard> RightHalf => CardsInColumn(LedgerColumns, 1);
     public BoardCard? Detail { get; private set; }
     public string EntryActionLabel => _liveContext is { SupportsPublication: false } ? "查原回执" : "录入作业";
-    public bool ShowBoardRecovery => ShowEntryAction && _liveContext is { SupportsPublication: true } && HasLiveRecovery;
-    public string BoardRecoveryLabel { get; private set; } = "";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
 
     public string Feedback => _feedback;

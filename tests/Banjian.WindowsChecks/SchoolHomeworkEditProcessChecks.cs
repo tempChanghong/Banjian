@@ -266,7 +266,7 @@ internal static partial class DesktopChecks
             await WaitForNotice(() => model.CanOpenSchoolEditEntries && !model.ShowLiveComposer);
             Require(model.AllCards.All(card => FindEditButton(board, card.SubjectId) is null),
                 "The legacy board continues to show homework while new edit actions are unavailable", checks);
-            await Invoke(Named<Button>(board, "OpenSchoolEditRecovery"));
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
             await WaitForNotice(() => model.ShowSchoolEditRecovery);
             var reopened = await Control("stats");
             Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(legacy, reopened),
@@ -341,7 +341,7 @@ internal static partial class DesktopChecks
             Require(model.BoardDateText != original.OriginalDate && model.BoardDateText != original.OtherDate &&
                     model.BoardDateText != original.DraftDate && model.AllCards.Count == 0 && model.HasPendingSchoolEdit,
                 "Pending edits and the unsent draft can be found from a date without any of their cards", checks);
-            var dock = Named<Button>(board, "OpenSchoolEditRecovery");
+            var dock = Named<Button>(board, "OpenBoardRecovery");
             var picker = FlyoutBase.GetAttachedFlyout(dock) as DockFlyout ?? throw new InvalidOperationException("Missing pending-edit picker.");
             Require(dock.Focus(NavigationMethod.Tab), "The pending-edit dock accepts keyboard focus", checks);
             await Invoke(dock);
@@ -416,7 +416,7 @@ internal static partial class DesktopChecks
                 "One read of the selected request resolves only the Physics fork, leaving Math pending with no extra writes", checks);
             await Snapshot(board, output, "03-edit-original-receipt.png");
 
-            await Invoke(Named<Button>(board, "OpenSchoolEditRecovery"));
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
             await WaitForNotice(() => picker.IsOpen && PendingEntry(dock, original.OtherRequestId) is { IsEffectivelyVisible: true } &&
                 DraftEntry(dock) is { IsEffectivelyVisible: true });
             await Invoke(PendingEntry(dock, original.OtherRequestId)!);
@@ -502,7 +502,7 @@ internal static partial class DesktopChecks
                 "Saving uses a fresh request number, persists the local body and exact remote-only fields in PostgreSQL, and refreshes the original card", checks);
             await Snapshot(board, output, "05-edit-rebased-saved.png");
 
-            await Invoke(Named<Button>(board, "OpenSchoolEditRecovery"));
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
             await WaitForNotice(() => model.IsSchoolCardEditing && !model.SchoolEditLoading && model.CanPublishLive && HasDraftFields(model, offlineBody));
             var onlineDraft = await Control("stats");
             Require(model.BoardDateText == original.DraftDate && model.SchoolEditRequestNumber == "" && !picker.IsOpen &&
@@ -520,7 +520,7 @@ internal static partial class DesktopChecks
                 "Keeping an online draft restores the editor and its unchanged contents", checks);
             await Invoke(Named<Button>(board, "LiveCloseEditor"));
             await Control("withdraw-edit-draft-original");
-            await Invoke(Named<Button>(board, "OpenSchoolEditRecovery"));
+            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
             await WaitForNotice(() => model.IsSchoolCardEditing && !model.SchoolEditLoading && model.SchoolEditDraftUnavailable && HasDraftFields(model, offlineBody));
             var withdrawn = await Control("stats");
             Require(model.BoardDateText == original.DraftDate && !model.CanPublishLive && !model.CanEditLiveDraft &&

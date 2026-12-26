@@ -39,8 +39,7 @@ internal sealed partial class MainWindow
             QuickEntryScrim.IsHitTestVisible = true;
             LiveComposer.IsEnabled = true;
             LiveComposer.IsVisible = true;
-            LiveComposer.Open(_entryCardOpener is { } source &&
-                AutomationProperties.GetAutomationId(source.Button) == "OpenBoardRecovery");
+            LiveComposer.Open(Model.OpeningReceipt);
         }
         else
         {

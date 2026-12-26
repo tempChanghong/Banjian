@@ -68,16 +68,6 @@ internal sealed partial class BoardViewModel
     public bool HasPendingSchoolEdit => SchoolEditEntries.Any(item => item.IsPending);
     public bool HasSchoolEditEntries => SchoolEditEntries.Count > 0;
     public bool CanOpenSchoolEditEntries => HasSchoolEditRecoveries && !EntryOpen && !NoticeCenterOpen && !HistoryOpen && !HasLiveJob;
-    public string SchoolEditEntriesLabel
-    {
-        get
-        {
-            string label = HasPendingSchoolEdit
-                ? SchoolEditEntries.All(item => item.IsPending) ? "核对修改" : "待处理修改"
-                : HasSchoolEditEntries ? "修改草稿" : "本机修改";
-            return SchoolEditEntries.Count > 1 ? $"{label} · {SchoolEditEntries.Count}" : label;
-        }
-    }
     public bool SchoolEditDraftUnavailable => CurrentSchoolEditScope && !ShowSchoolEditRecovery && _schoolEditAccess == SchoolEditAccess.Unavailable;
     public bool ShowSchoolEditRecovery => CurrentSchoolEditScope && IsPendingSchoolEdit(CurrentSchoolEditResult);
     public bool HasSchoolEditStatus => SchoolEditStatus.Length > 0;
@@ -359,6 +349,7 @@ internal sealed partial class BoardViewModel
     internal void RefreshSchoolEditWorkspaces()
     {
         if (ActiveSchoolEditScope is null) return;
+        _discoveredScope = null;
         SyncSchoolEditWorkspace();
     }
 
@@ -374,7 +365,7 @@ internal sealed partial class BoardViewModel
             Changed(nameof(HasPendingSchoolEdit));
             Changed(nameof(HasSchoolEditEntries));
         }
-        Changed(nameof(SchoolEditEntriesLabel));
+        UpdateBoardRecovery();
         Changed(nameof(HasSchoolEditRecoveries));
         Changed(nameof(HasUnreadableSchoolEditWorkspaces));
         Changed(nameof(UnreadableSchoolEditWorkspaces));

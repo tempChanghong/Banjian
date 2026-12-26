@@ -85,6 +85,10 @@ internal static partial class DesktopChecks
                 await Snapshot(window, output, "00-teaching-group-b-save-ready.png");
                 await Invoke(DestinationButton("a"));
                 editor.Text = draftA;
+                model.OptionalText = "选读第三节";
+                model.BringText = "直尺";
+                model.BringDateText = "2030-04-01";
+                model.SetCustomDueAt(new DateOnly(2030, 4, 2), 8, 15);
                 Require(model.EditableLiveSelection?.TargetId == "a" && save.IsEffectivelyEnabled,
                     "Both groups have drafts and A is the active publishable destination", checks);
                 var scope = model.EditableLiveSelection!.Value.Scope;
@@ -101,6 +105,17 @@ internal static partial class DesktopChecks
                 Require(DestinationButton("b").IsEffectivelyEnabled,
                     "The single surviving group is still an explicit destination button", checks);
                 await Snapshot(window, output, "01-readonly-original-draft.png");
+                foreach (var (id, expected) in new[] { ("LiveOptional", "选读第三节"), ("LiveBring", "直尺"), ("LiveBringDate", "2030-04-01") })
+                {
+                    var field = Named<TextBox>(window, id);
+                    field.SelectAll();
+                    Require(field.IsReadOnly && field.IsEffectivelyEnabled && field.SelectedText == expected,
+                        $"{id} remains selectable and read-only after losing the group", checks);
+                }
+                var deadline = Named<SelectableTextBlock>(window, "LiveReviewedDeadline");
+                Require(deadline.Text?.Contains("2030年4月2日 08:15") == true, "A held draft exposes the complete deadline for copying", checks);
+                deadline.BringIntoView();
+                await Snapshot(window, output, "01b-readonly-fields.png");
                 model.EditorText += "，刷新后不能错写";
                 Require(model.FlushDrafts(), "The held drafts flush without error", checks);
                 VerifyStoredDrafts();
