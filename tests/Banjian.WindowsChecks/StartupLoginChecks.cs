@@ -107,7 +107,7 @@ internal static partial class DesktopChecks
                 var currentPreset = preset;
                 string profile = Path.Combine(output, "preset-" + Guid.NewGuid().ToString("N"));
                 var opened = await OpenStartup(profile, 1280, 720,
-                    new StartupSchoolContext(StartupLoginPolicy.Auto, () => currentPreset));
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, () => currentPreset, _ => preset));
                 window = opened.Window;
                 var model = opened.Model;
                 Require(model.StartupLoginOpen && model.ShowStartupPresetCard &&
@@ -129,12 +129,10 @@ internal static partial class DesktopChecks
                 currentPreset = preset2;
                 model.RefreshStartupPresetOnActivation();
                 await WaitForLayout();
-                Require(model.NoticeServer == "https://preset2.example" &&
-                    model.NoticeSchoolCode == "NEW" &&
-                    model.NoticeLoginCode == "screen-1" &&
-                    model.NoticePin == "1234" &&
-                    model.StartupFeedback.Contains("已读取新的学校预配置", StringComparison.Ordinal),
-                    "activation refresh applies a new preset without overwriting the entered account or PIN", checks);
+                Require(model.NoticeServer == preset.BackendUrl && model.StartupPresetSchoolName == preset.SchoolName &&
+                    model.NoticeSchoolCode == "TJ2HS" && model.NoticeLoginCode == "screen-1" && model.NoticePin == "1234" &&
+                    model.ShowDetectedPreset && model.DetectedPresetLabel.Contains(preset2.SchoolName),
+                    "activation offers a new server without changing the active school or sending credentials", checks);
 
                 await Invoke(Named<Button>(window, "StartupChangeServer"));
                 var serverBox = Named<TextBox>(window, "StartupServer");
@@ -146,20 +144,43 @@ internal static partial class DesktopChecks
                 model.RefreshStartupPresetOnActivation();
                 await WaitForLayout();
                 Require(model.NoticeServer == "https://manual.example" &&
-                    model.NoticeLoginCode == "screen-1" &&
-                    model.NoticePin == "1234" &&
-                    model.StartupFeedback.Contains("检测到新的学校预配置", StringComparison.Ordinal),
-                    "activation refresh never overwrites a manually edited address and points to the detected server", checks);
+                    model.NoticeSchoolCode == "" && model.NoticeLoginCode == "" && model.NoticePin == "" &&
+                    model.DetectedPresetLabel.Contains(preset3.SchoolName),
+                    "manual changes clear the previous identity and a later candidate leaves the address intact", checks);
 
                 var changeScroll = Named<ScrollViewer>(window, "StartupLoginScroll");
                 Require(model.ShowStartupServerEditor && !model.ShowStartupPresetCard &&
                     Named<TextBox>(window, "StartupServer").IsEffectivelyVisible &&
-                    Named<TextBox>(window, "StartupLoginCode").Text == "screen-1",
-                    "change-server reveals the address editor and keeps the entered account", checks);
+                    string.IsNullOrEmpty(Named<TextBox>(window, "StartupLoginCode").Text),
+                    "the manual address editor no longer displays the old account", checks);
                 Require(NoVerticalOverflow(changeScroll) &&
                     Named<Button>(window, "UseDetectedPresetButton").IsEffectivelyVisible,
                     "at 1280x720 the server-change link state fits without vertical scrolling", checks);
                 await Snapshot(window, output, "03-startup-preset-change.png");
+                Require(model.Back() && model.ShowStartupPresetCard && model.NoticeServer == preset.BackendUrl &&
+                    model.NoticeSchoolCode == preset.SchoolCode && model.NoticeLoginCode == "screen-1" && model.NoticePin == "1234",
+                    "cancel restores the original school and its unsubmitted input", checks);
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(model.NoticeServer == preset3.BackendUrl && model.NoticeSchoolCode == "THREE" &&
+                    model.StartupPresetSourceLabel == preset3.SourceLabel && model.NoticeLoginCode == "" && model.NoticePin == "",
+                    "explicit adoption replaces all school fields and clears the old identity", checks);
+                model.NoticeLoginCode = "screen-3";
+                model.NoticePin = "5678";
+                currentPreset = preset3 with { SchoolName = "新校名", BackendUrl = "https://PRESET3.example:443/" };
+                model.RefreshStartupPresetOnActivation();
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(model.StartupPresetSchoolName == "新校名" && model.NoticeLoginCode == "screen-3" && model.NoticePin == "5678",
+                    "renaming the same school at an equivalent origin keeps input", checks);
+                currentPreset = preset3 with { SchoolCode = null };
+                model.RefreshStartupPresetOnActivation();
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(model.NoticeSchoolCode == "" && model.NoticeLoginCode == "" && model.NoticePin == "",
+                    "a candidate without a school code never inherits a previous code or identity", checks);
+                model.NoticeLoginCode = "screen-3";
+                model.NoticePin = "1234";
+                Require(model.TryImportStartupPreset("fixture.np-school.json") && model.NoticeServer == preset.BackendUrl &&
+                    model.NoticeSchoolCode == preset.SchoolCode && model.NoticeLoginCode == "" && model.NoticePin == "",
+                    "explicit import changes the entire school and clears entered credentials", checks);
                 window.Close();
                 window = null;
 
@@ -244,7 +265,7 @@ internal static partial class DesktopChecks
                 using var liveFeed = new EntryReceiptFeed();
                 using var liveHttp = new HttpClient(liveFeed);
                 var live = await OpenStartup(liveProfile, 1280, 720,
-                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null),
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => otherPreset with { SchoolCode = null }),
                     new SchoolNoticeClient(liveHttp));
                 window = live.Window;
                 Require(!live.Model.StartupLoginOpen && live.Model.NoticeConnectionActive,
@@ -265,6 +286,12 @@ internal static partial class DesktopChecks
                 Require(live.Model.HasStartupFeedback && NoVerticalOverflow(disconnectedScroll),
                     "at 1280x720 the disconnect advice banner still fits without vertical scrolling", checks);
                 await Snapshot(window, output, "04-disconnected-login.png");
+                Require(live.Model.ShowDetectedPreset && live.Model.NoticeSchoolCode == "SYNTHETIC",
+                    "disconnect does not silently adopt another school's missing-code preset", checks);
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(live.Model.NoticeServer == otherPreset.BackendUrl && live.Model.NoticeSchoolCode == "" &&
+                    live.Model.NoticeLoginCode == "" && live.Model.NoticePin == "",
+                    "switching schools after disconnect clears code, account and PIN", checks);
                 window.Close();
                 window = null;
 

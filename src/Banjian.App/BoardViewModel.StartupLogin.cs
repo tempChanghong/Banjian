@@ -9,7 +9,8 @@ internal sealed partial class BoardViewModel
     private SchoolAccessPreset? _startupPreset;
     private bool _startupLoginOpen;
     private bool _startupServerEditor;
-    private bool _startupUserEdited;
+    private SchoolAccessPreset? _detectedPreset;
+    private (string Server, string Code, string Account, string Pin)? _beforeServerEdit;
     private bool _startupApplyingPrefill;
     private bool _startupFirstReadPending;
     private string _startupFeedback = "";
@@ -23,7 +24,11 @@ internal sealed partial class BoardViewModel
     public bool StartupLoginEnabled => _startup is { Policy: StartupLoginPolicy.Auto };
     public bool StartupLoginOpen => _startupLoginOpen;
     public bool StartupLoginBusy => _noticeRequest is not null;
-    public bool HasStartupPreset => _startupPreset is not null;
+    public bool HasStartupPreset => _detectedPreset is not null;
+    public bool CanCancelServerEdit => _beforeServerEdit.HasValue;
+    public bool ShowServerOptions => ShowDetectedPreset || CanCancelServerEdit;
+    public bool ShowDetectedPreset => HasStartupPreset && (ShowStartupServerEditor || _detectedPreset != _startupPreset);
+    public string DetectedPresetLabel => _detectedPreset is { } p ? $"使用 {p.SchoolName} · {p.BackendUrl}" : "";
     public bool ShowStartupPresetCard => StartupLoginOpen && !_startupServerEditor && _startupPreset is not null;
     public bool ShowStartupServerEditor => StartupLoginOpen && (_startupServerEditor || _startupPreset is null);
     public string StartupPresetSchoolName => _startupPreset?.SchoolName ?? "学校大屏";
@@ -74,7 +79,7 @@ internal sealed partial class BoardViewModel
                 ApplySavedForLogin(saved);
                 ResetBoardForStartupLogin();
                 if (!SchoolNoticeClient.TryOrigin(saved.Origin, out _))
-                    ApplyStartupPreset(onlyMissing: true);
+                    ApplyStartupPreset();
                 SetStartupFeedback(AppendStartupIssue("学校大屏绑定已失效，请重新验证 PIN。"), advice: true);
                 SetStartupLoginOpen(true);
                 UpdateNoticeList();
@@ -82,7 +87,7 @@ internal sealed partial class BoardViewModel
 
             case SavedNoticeState.MalformedOrUnreadable:
                 ResetBoardForStartupLogin();
-                ApplyStartupPreset(onlyMissing: false);
+                ApplyStartupPreset();
                 SetStartupFeedback(AppendStartupIssue("本机保存的学校登录无法读取，请重新连接（原文件未自动删除）。"), advice: true);
                 SetStartupLoginOpen(true);
                 UpdateNoticeList();
@@ -90,7 +95,7 @@ internal sealed partial class BoardViewModel
 
             default:
                 ResetBoardForStartupLogin();
-                ApplyStartupPreset(onlyMissing: false);
+                ApplyStartupPreset();
                 SetStartupLoginOpen(true);
                 UpdateNoticeList();
                 return;
@@ -123,7 +128,7 @@ internal sealed partial class BoardViewModel
         finally { _startupApplyingPrefill = false; }
     }
 
-    private void ApplyStartupPreset(bool onlyMissing)
+    private void ApplyStartupPreset()
     {
         if (_startup?.PresetDetailReader is null) return;
         SchoolAccessPresetReadResult result;
@@ -142,20 +147,36 @@ internal sealed partial class BoardViewModel
             return;
         }
 
+        _detectedPreset = preset;
+        AdoptPreset(preset);
+    }
+
+    private static bool SameServer(string left, string right) =>
+        SchoolNoticeClient.TryOrigin(left, out var a) && SchoolNoticeClient.TryOrigin(right, out var b)
+            ? a == b : left.Trim() == right.Trim();
+
+    private bool MatchesCurrentSchool(SchoolAccessPreset preset) =>
+        SameServer(NoticeServer, preset.BackendUrl) && NoticeSchoolCode.Trim() == (preset.SchoolCode ?? "").Trim();
+
+    private void AdoptPreset(SchoolAccessPreset preset)
+    {
+        string code = preset.SchoolCode ?? "";
+        bool changed = !MatchesCurrentSchool(preset);
+        _beforeServerEdit = null;
         _startupPreset = preset;
-        _startupReadIssue = SchoolAccessPresetReadIssue.None;
-        _startupIssueMessage = null;
+        _startupServerEditor = false;
         _startupApplyingPrefill = true;
         try
         {
-            if (!onlyMissing || string.IsNullOrWhiteSpace(NoticeServer) ||
-                !SchoolNoticeClient.TryOrigin(NoticeServer, out _))
-                NoticeServer = preset.BackendUrl;
-            if (!onlyMissing || string.IsNullOrWhiteSpace(NoticeSchoolCode))
-                NoticeSchoolCode = preset.SchoolCode ?? "";
+            if (changed)
+            {
+                NoticePin = "";
+                NoticeLoginCode = "";
+            }
+            NoticeServer = preset.BackendUrl;
+            NoticeSchoolCode = code;
         }
         finally { _startupApplyingPrefill = false; }
-        _startupServerEditor = false;
         NotifyStartupProperties();
     }
 
@@ -170,42 +191,20 @@ internal sealed partial class BoardViewModel
         try { result = _startup.PresetDetailReader(); }
         catch { return; }
 
-        bool samePreset = Equals(_startupPreset, result.Preset);
+        bool samePreset = Equals(_detectedPreset, result.Preset);
         bool sameIssue = _startupReadIssue == result.Issue &&
             string.Equals(_startupIssueMessage, result.IssueMessage, StringComparison.Ordinal);
         if (samePreset && sameIssue) return;
 
-        if (result.Preset is { } preset)
-        {
-            _startupPreset = preset;
-            _startupReadIssue = SchoolAccessPresetReadIssue.None;
-            _startupIssueMessage = null;
-            if (!_startupUserEdited)
-            {
-                _startupApplyingPrefill = true;
-                try
-                {
-                    NoticeServer = preset.BackendUrl;
-                    NoticeSchoolCode = preset.SchoolCode ?? "";
-                }
-                finally { _startupApplyingPrefill = false; }
-                _startupServerEditor = false;
-                SetStartupFeedback("已读取新的学校预配置，请继续输入本机大屏账号与 PIN。", advice: true);
-            }
-            else
-            {
-                SetStartupFeedback("检测到新的学校预配置，如需使用可点击“使用已识别的学校服务器”。", advice: true);
-            }
-            NotifyStartupProperties();
-            return;
-        }
-
+        _detectedPreset = result.Preset;
         _startupReadIssue = result.Issue;
         _startupIssueMessage = result.IssueMessage;
-        if (result.Issue == SchoolAccessPresetReadIssue.InsecureScheme &&
-            !SchoolNoticeClient.TryOrigin(NoticeServer, out _) &&
-            result.IssueMessage is { Length: > 0 } message)
+        if (_detectedPreset is { } candidate && candidate != _startupPreset)
+            SetStartupFeedback("检测到新的学校配置，当前学校未更改。", advice: true);
+        else if (result.IssueMessage is { Length: > 0 } message)
             SetStartupFeedback(message, advice: true);
+        else
+            SetStartupFeedback("");
         NotifyStartupProperties();
     }
 
@@ -213,6 +212,7 @@ internal sealed partial class BoardViewModel
     {
         if (!StartupLoginEnabled && open) return;
         _startupLoginOpen = open;
+        _beforeServerEdit = null;
         if (open)
         {
             _startupApplyingPrefill = true;
@@ -238,6 +238,7 @@ internal sealed partial class BoardViewModel
         foreach (string property in new[]
         {
             nameof(StartupLoginEnabled), nameof(StartupLoginOpen), nameof(StartupLoginBusy),
+            nameof(ShowServerOptions), nameof(CanCancelServerEdit), nameof(ShowDetectedPreset), nameof(DetectedPresetLabel),
             nameof(HasStartupPreset), nameof(ShowStartupPresetCard), nameof(ShowStartupServerEditor),
             nameof(StartupPresetSchoolName), nameof(StartupPresetSourceLabel), nameof(StartupPresetCodeLabel),
             nameof(StartupServerSummary), nameof(StartupFeedback), nameof(HasStartupFeedback),
@@ -248,26 +249,37 @@ internal sealed partial class BoardViewModel
         RaiseCommandStates();
     }
 
-    private void MarkStartupLoginEdited()
+    private void BeginServerEdit()
     {
-        if (!StartupLoginEnabled || !StartupLoginOpen || _startupApplyingPrefill || _startupUserEdited) return;
-        _startupUserEdited = true;
+        if (!StartupLoginOpen || StartupLoginBusy || _startupPreset is null || _startupServerEditor) return;
+        _beforeServerEdit = (NoticeServer, NoticeSchoolCode, NoticeLoginCode, NoticePin);
+        _startupServerEditor = true;
         NotifyStartupProperties();
     }
 
-    private void ToggleChangeServer()
+    private void UseDetectedPreset()
     {
-        if (!StartupLoginOpen || _startupPreset is null) return;
-        _startupUserEdited = true;
-        _startupServerEditor = !_startupServerEditor;
-        NotifyStartupProperties();
+        if (!StartupLoginOpen || StartupLoginBusy || _detectedPreset is not { } preset) return;
+        AdoptPreset(preset);
+        SetStartupFeedback("已采用学校配置，请核对后连接。", advice: true);
     }
 
     private bool CollapseStartupServerForBack()
     {
-        if (!StartupLoginOpen) return false;
-        if (!_startupServerEditor || _startupPreset is null) return false;
+        if (!StartupLoginOpen || StartupLoginBusy || _beforeServerEdit is not { } old) return false;
+        _beforeServerEdit = null;
+        _startupApplyingPrefill = true;
+        try
+        {
+            NoticeServer = old.Server;
+            NoticeSchoolCode = old.Code;
+            NoticeLoginCode = old.Account;
+            NoticePin = old.Pin;
+        }
+        finally { _startupApplyingPrefill = false; }
         _startupServerEditor = false;
+        SetStartupFeedback("");
+        SetConnectionFeedback("");
         NotifyStartupProperties();
         return true;
     }
@@ -298,7 +310,6 @@ internal sealed partial class BoardViewModel
     {
         if (!StartupLoginEnabled) return;
         _startupFirstReadPending = false;
-        _startupUserEdited = false;
         _startupApplyingPrefill = true;
         try { NoticePin = ""; }
         finally { _startupApplyingPrefill = false; }
@@ -306,18 +317,9 @@ internal sealed partial class BoardViewModel
         SchoolAccessPreset? preset = null;
         try { preset = _startup?.PresetReader?.Invoke(); }
         catch { }
-        if (preset is not null)
-        {
-            _startupPreset = preset;
-            _startupApplyingPrefill = true;
-            try
-            {
-                NoticeServer = preset.BackendUrl;
-                NoticeSchoolCode = preset.SchoolCode ?? NoticeSchoolCode;
-            }
-            finally { _startupApplyingPrefill = false; }
-            _startupServerEditor = false;
-        }
+        _detectedPreset = preset;
+        // Disconnecting from a screen is not consent to switch to a newly provisioned school.
+        if (preset is not null && MatchesCurrentSchool(preset)) AdoptPreset(preset);
         else
         {
             _startupPreset = null;
@@ -343,7 +345,6 @@ internal sealed partial class BoardViewModel
         finally { _startupApplyingPrefill = false; }
         _startupPreset = null;
         _startupServerEditor = false;
-        _startupUserEdited = false;
         _startupFirstReadPending = false;
         SetStartupFeedback("学校大屏绑定已失效，请重新验证 PIN。", advice: true);
         SetStartupLoginOpen(true);
@@ -351,7 +352,7 @@ internal sealed partial class BoardViewModel
 
     internal bool TryImportStartupPreset(string path)
     {
-        if (!StartupLoginEnabled) return false;
+        if (!StartupLoginOpen || StartupLoginBusy) return false;
         try
         {
             if (_startup?.PresetImporter is null)
@@ -360,19 +361,8 @@ internal sealed partial class BoardViewModel
                 return false;
             }
             SchoolAccessPreset preset = _startup.PresetImporter(path);
-            _startupApplyingPrefill = true;
-            try
-            {
-                NoticeServer = preset.BackendUrl;
-                NoticeSchoolCode = preset.SchoolCode ?? "";
-                NoticePin = "";
-            }
-            finally { _startupApplyingPrefill = false; }
-            _startupPreset = preset;
-            _startupServerEditor = false;
-            _startupUserEdited = false;
-            SetStartupFeedback("已导入学校配置，请填写本机大屏账号与 PIN。", advice: true);
-            NotifyStartupProperties();
+            AdoptPreset(preset);
+            SetStartupFeedback("已导入学校配置，请核对后连接。", advice: true);
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or

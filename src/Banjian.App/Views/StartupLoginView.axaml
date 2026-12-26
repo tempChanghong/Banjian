@@ -211,28 +211,33 @@
 
             <StackPanel x:Name="StartupServerBlock" IsVisible="{Binding ShowStartupServerEditor}" Spacing="5">
               <TextBlock Text="HTTPS 后端地址" FontSize="13" Foreground="#DDD2C2"/>
-              <TextBox x:Name="StartupServerBox" Text="{Binding NoticeServer}"
+              <TextBox x:Name="StartupServerBox" IsEnabled="{Binding !StartupLoginBusy}" Text="{Binding NoticeServer}"
                        Classes="classroom-field" MinHeight="48"
                        AutomationProperties.AutomationId="StartupServer"
                        AutomationProperties.Name="HTTPS 后端地址"
                        PlaceholderText="https://school.example.edu"/>
-              <Button x:Name="UseDetectedPresetButton" Content="使用已识别的学校服务器" Classes="startup-link"
-                      IsVisible="{Binding HasStartupPreset}" HorizontalAlignment="Left"
-                      AutomationProperties.AutomationId="UseDetectedPresetButton"
-                      Command="{Binding ToggleChangeServerCommand}"/>
             </StackPanel>
+            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowServerOptions}" ColumnSpacing="8">
+              <Button x:Name="UseDetectedPresetButton" IsVisible="{Binding ShowDetectedPreset}" Classes="startup-link" HorizontalAlignment="Stretch"
+                      AutomationProperties.AutomationId="UseDetectedPresetButton"
+                      AutomationProperties.Name="{Binding DetectedPresetLabel}" Command="{Binding UseDetectedPresetCommand}">
+                <TextBlock Text="{Binding DetectedPresetLabel}" TextWrapping="Wrap" />
+              </Button>
+              <Button Grid.Column="1" Content="取消更换" Classes="startup-link" IsVisible="{Binding CanCancelServerEdit}"
+                      Command="{Binding CancelServerEditCommand}"/>
+            </Grid>
 
             <Grid ColumnDefinitions="*,16,*">
               <StackPanel Spacing="5">
                 <TextBlock Text="学校代码" FontSize="13" Foreground="#DDD2C2"/>
-                <TextBox x:Name="StartupSchoolCodeBox" Text="{Binding NoticeSchoolCode}"
+                <TextBox x:Name="StartupSchoolCodeBox" IsEnabled="{Binding !StartupLoginBusy}" Text="{Binding NoticeSchoolCode}"
                          Classes="classroom-field" MinHeight="48"
                          AutomationProperties.AutomationId="StartupSchoolCode"
                          AutomationProperties.Name="学校代码"/>
               </StackPanel>
               <StackPanel Grid.Column="2" Spacing="5">
                 <TextBlock Text="大屏账号" FontSize="13" Foreground="#DDD2C2"/>
-                <TextBox x:Name="StartupLoginCodeBox" Text="{Binding NoticeLoginCode}"
+                <TextBox x:Name="StartupLoginCodeBox" IsEnabled="{Binding !StartupLoginBusy}" Text="{Binding NoticeLoginCode}"
                          Classes="classroom-field" MinHeight="48"
                          AutomationProperties.AutomationId="StartupLoginCode"
                          AutomationProperties.Name="大屏账号"/>
@@ -245,7 +250,7 @@
                 <TextBlock x:Name="StartupPinHint" Grid.Column="1" Text="4–8 位数字，仅保存在这台 Windows 用户的加密凭据中"
                            FontSize="11" Foreground="#9F9588" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
-              <TextBox x:Name="StartupPinBox" Text="{Binding NoticePin}" PasswordChar="●"
+              <TextBox x:Name="StartupPinBox" IsEnabled="{Binding !StartupLoginBusy}" Text="{Binding NoticePin}" PasswordChar="●"
                        MaxLength="8" Classes="classroom-field" MinHeight="48"
                        AutomationProperties.AutomationId="StartupPin"
                        AutomationProperties.Name="PIN"/>

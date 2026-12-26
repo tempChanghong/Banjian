@@ -61,8 +61,16 @@ internal sealed partial class BoardViewModel
         {
             value ??= "";
             if (string.Equals(_noticeServer, value, StringComparison.Ordinal)) return;
+            if (!_startupApplyingPrefill && !SameServer(_noticeServer, value))
+            {
+                BeginServerEdit();
+                NoticePin = "";
+                NoticeLoginCode = "";
+                _noticeSchoolCode = "";
+                Changed(nameof(NoticeSchoolCode));
+                Changed(nameof(StartupPresetCodeLabel));
+            }
             _noticeServer = value;
-            MarkStartupLoginEdited();
             Changed();
             Changed(nameof(StartupServerSummary));
         }
@@ -75,8 +83,13 @@ internal sealed partial class BoardViewModel
         {
             value ??= "";
             if (string.Equals(_noticeSchoolCode, value, StringComparison.Ordinal)) return;
+            if (!_startupApplyingPrefill && _noticeSchoolCode.Trim() != value.Trim())
+            {
+                if (!string.IsNullOrWhiteSpace(_startupPreset?.SchoolCode)) BeginServerEdit();
+                NoticePin = "";
+                NoticeLoginCode = "";
+            }
             _noticeSchoolCode = value;
-            MarkStartupLoginEdited();
             Changed();
             Changed(nameof(StartupPresetCodeLabel));
         }
@@ -149,6 +162,8 @@ internal sealed partial class BoardViewModel
     public ICommand DisconnectNoticesCommand { get; private set; } = null!;
     public ICommand SelectNoticeCommand { get; private set; } = null!;
     public ICommand EnterDemoBoardCommand { get; private set; } = null!;
+    public ICommand UseDetectedPresetCommand { get; private set; } = null!;
+    public ICommand CancelServerEditCommand { get; private set; } = null!;
     public ICommand ToggleChangeServerCommand { get; private set; } = null!;
 
     private void InitializeNotices(string profile, SchoolNoticeClient? client)
@@ -183,8 +198,9 @@ internal sealed partial class BoardViewModel
             _ => CanDisconnectNotices() && _noticeDisconnectConfirmationOpen);
         SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
         EnterDemoBoardCommand = Command(_ => EnterDemoBoard(), _ => StartupLoginOpen);
-        ToggleChangeServerCommand = Command(_ => ToggleChangeServer(),
-            _ => StartupLoginOpen && _startupPreset is not null);
+        ToggleChangeServerCommand = Command(_ => BeginServerEdit(), _ => ShowStartupPresetCard && !StartupLoginBusy);
+        UseDetectedPresetCommand = Command(_ => UseDetectedPreset(), _ => ShowDetectedPreset && !StartupLoginBusy);
+        CancelServerEditCommand = Command(_ => CollapseStartupServerForBack(), _ => CanCancelServerEdit && !StartupLoginBusy);
         _noticeTimer.Tick += (_, _) =>
         {
             RefreshSchoolDate();
@@ -256,6 +272,7 @@ internal sealed partial class BoardViewModel
         SetStartupFeedback("");
         SetStartupRetry(null);
         string school = NoticeSchoolCode.Trim(), account = NoticeLoginCode.Trim(), pin = NoticePin;
+        if (_beforeServerEdit is { } old) _beforeServerEdit = (old.Server, old.Code, old.Account, "");
         NoticePin = "";
         Changed(nameof(NoticePin));
         if (!SchoolNoticeClient.TryOrigin(NoticeServer, out Uri site) || school.Length == 0 || account.Length == 0 ||
