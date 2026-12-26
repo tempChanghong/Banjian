@@ -202,7 +202,7 @@
                             VerticalAlignment="Stretch">
                         <Grid RowDefinitions="Auto,*,Auto">
                             <!-- Detail Header -->
-                            <Border Grid.Row="0"
+                            <Border x:Name="DetailHeader" Grid.Row="0"
                                     Padding="28,22,24,18"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,0,0,1">
@@ -248,6 +248,8 @@
                                            LineHeight="34"
                                            Foreground="#EEF0EC"
                                            TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Detail.Correction, StringFormat='更正  {0}'}" TextWrapping="Wrap"
+                                               Foreground="#FFAE91" IsVisible="{Binding Detail.HasCorrection}" />
                                     <TextBlock Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Optional, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                     <TextBlock AutomationProperties.AutomationId="DetailBring"
@@ -266,7 +268,7 @@
                             </ScrollViewer>
 
                             <!-- Detail Footer -->
-                            <Border Grid.Row="2"
+                            <Border x:Name="DetailFooter" Grid.Row="2"
                                     Padding="28,14"
                                     Background="{DynamicResource ClassroomFieldSurface}"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"

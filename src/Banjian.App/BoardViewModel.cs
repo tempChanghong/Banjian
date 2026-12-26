@@ -104,7 +104,7 @@ internal sealed partial class BoardViewModel : ViewState
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
     public string ActiveSubject => CardEditChoice?.Subject ?? _liveSelected?.Subject ?? "选择科目";
-    public string SyncLabel => StartupLoginOpen ? "连接学校" :
+    public string SyncLabel => IsDesignBoard ? "04.1  ·  离线样片" : StartupLoginOpen ? "连接学校" :
         _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
 
     public bool EntryOpen => _section != Section.Board;
@@ -116,12 +116,15 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsThreeColumn => BoardColumns == 3;
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
-    public double LiveComposerWidth => GetLiveComposerWidth(_width);
+    public double LiveComposerWidth => ComposerWidthFor(_width);
+    internal double ComposerWidthFor(double width) =>
+        IsDesignBoard ? Math.Max(GetLiveComposerWidth(width), Math.Min(700, width - 8)) : GetLiveComposerWidth(width);
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     private double LiveComposerAvailableHeight => _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset;
-    public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) * (LiveComposerInset > 0 ? 1 : .88);
-    public bool LiveComposerCompact => LiveComposerInset > 0 && LiveComposerMaxHeight <= 340;
+    public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) *
+        (LiveComposerInset > 0 || (IsDesignBoard && _height < 450) ? 1 : .88);
+    public bool LiveComposerCompact => (LiveComposerInset > 0 || IsDesignBoard) && LiveComposerMaxHeight <= 340;
     public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
@@ -184,11 +187,11 @@ internal sealed partial class BoardViewModel : ViewState
         }
         _draftTimer.Tick += (_, _) => FlushDrafts();
 
-        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && !HistoryOpen && ShowEntryAction &&
+        OpenEntryCommand = Command(_ => OpenEntry(), _ => !PreviewReadOnly && !EntryOpen && !NoticeCenterOpen && !HistoryOpen && ShowEntryAction &&
             (_schoolNotices || _entryPreview || _boardDate == TrialBoard.Scope.Date));
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
         CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
-        OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !HistoryOpen && value is BoardCard);
+        OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !PreviewReadOnly && !HistoryOpen && value is BoardCard);
         OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
         CloseDetailCommand = Command(_ => CloseDetail());
         InitializeBoardPresentation();

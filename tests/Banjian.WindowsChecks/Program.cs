@@ -17,6 +17,10 @@ internal static partial class DesktopChecks
     [STAThread]
     public static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows() && args is [var designOutput, "--preview-04"])
+            return CheckDesignBoard(designOutput);
+        if (OperatingSystem.IsWindows() && args is [var baselineOutput, "--review-baseline"])
+            return CaptureReviewBaseline(baselineOutput);
         if (OperatingSystem.IsWindows() && args is [var boardLayoutOutput, "--board-layout-round1"])
             return CheckBoardLayoutRoundOne(boardLayoutOutput);
         if (OperatingSystem.IsWindows() && args is [var replayOutput, "--leaf-flow"])

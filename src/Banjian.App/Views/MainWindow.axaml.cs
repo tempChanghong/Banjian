@@ -16,7 +16,7 @@ using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Banjian.Views;
 
-internal enum BoardPresentation { Spread, Ledger }
+internal enum BoardPresentation { Spread, Ledger, Preview }
 
 internal sealed partial class MainWindow : Window
 {
@@ -48,8 +48,25 @@ internal sealed partial class MainWindow : Window
         _readingMotion = new PanelMotion(ReadingScrim, travel: 10, enterMilliseconds: 200, exitMilliseconds: 130, scrimLeads: true);
         SettleQuickEntryMotion(false);
         SettleReadingMotion(false);
-        BoardSurface.Content =
-            presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
+        if (presentation == BoardPresentation.Preview)
+        {
+            Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://Banjian.App/"))
+            {
+                Source = new Uri("avares://Banjian.App/Styles/Blackboard.axaml")
+            });
+            MinWidth = 420;
+            MinHeight = 280;
+            SizeChanged += (_, _) =>
+            {
+                bool shortWindow = ClientSize.Height < 480;
+                DetailFooter.IsVisible = !shortWindow;
+                DetailOverlay.Margin = new Thickness(shortWindow ? 4 : 18);
+                DetailHeader.Padding = shortWindow ? new Thickness(16, 2) : new Thickness(28, 12);
+                DetailReader.Padding = shortWindow ? new Thickness(16, 6) : new Thickness(28, 18);
+            };
+            BoardSurface.Content = new DesignBoard();
+        }
+        else BoardSurface.Content = presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
@@ -266,7 +283,7 @@ internal sealed partial class MainWindow : Window
             ? new Rect(this.PointToClient(screen.TopLeft), this.PointToClient(screen.BottomRight))
             : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
-        double composerLeft = (ClientSize.Width - BoardViewModel.GetLiveComposerWidth(ClientSize.Width)) / 2;
+        double composerLeft = (ClientSize.Width - model.ComposerWidthFor(ClientSize.Width)) / 2;
         bool docked = _inputPaneState == InputPaneState.Open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
             overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
         model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);

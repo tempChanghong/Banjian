@@ -43,7 +43,9 @@ internal sealed partial class App : Application
             {
                 var window = new MainWindow(Presentation)
                 {
-                    DataContext = SchoolEntryPreview.CreateBoard(Profile)
+                    DataContext = Presentation == BoardPresentation.Preview
+                        ? SchoolEntryPreview.CreateDesignBoard(Profile)
+                        : SchoolEntryPreview.CreateBoard(Profile)
                 };
                 window.FitToWorkArea();
                 desktop.MainWindow = window;

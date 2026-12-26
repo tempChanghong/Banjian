@@ -12,6 +12,13 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        bool boardPreview = args.Contains("--preview-04", StringComparer.Ordinal);
+        if (boardPreview && args.Length != 1)
+        {
+            Environment.ExitCode = 2;
+            return;
+        }
+
         if (args.Contains(SchoolAccessPresetStore.ProvisionArgument, StringComparer.Ordinal))
         {
             Environment.ExitCode = args is [SchoolAccessPresetStore.ProvisionArgument, var envelope]
@@ -39,13 +46,16 @@ internal static class Program
         var presentation = layout >= 0 && layout + 1 < args.Length && args[layout + 1] == "ledger"
             ? BoardPresentation.Ledger : BoardPresentation.Spread;
 
-        bool entryPreview = args.Contains("--vs-entry-preview", StringComparer.Ordinal);
+        if (boardPreview) presentation = BoardPresentation.Preview;
+        bool entryPreview = boardPreview || args.Contains("--vs-entry-preview", StringComparer.Ordinal);
         bool boardOnlyPreview = entryPreview || args.Contains("--vs-local-profile", StringComparer.Ordinal);
         string profile = DefaultProfile();
         int option = Array.IndexOf(args, "--profile");
         if (entryPreview)
         {
-            profile = Path.Combine(AppContext.BaseDirectory, "vs-profile", "entry-preview");
+            profile = boardPreview
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian-Preview-04")
+                : Path.Combine(AppContext.BaseDirectory, "vs-profile", "entry-preview");
         }
         else if (option >= 0 && option + 1 < args.Length)
         {

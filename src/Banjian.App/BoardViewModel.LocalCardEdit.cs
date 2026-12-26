@@ -17,7 +17,7 @@ internal sealed partial class BoardViewModel
     private SchoolEntryChoice? CardEditChoice => _schoolCardEdit?.Choice ?? _localCardEdit?.Choice;
     private SchoolEntryDraft? CardEditDraft => IsSchoolCardEditing ? SchoolCardDraft : LocalCardDraft;
 
-    public bool CanEditBoardCard(BoardCard card) => _schoolNotices ? CanOpenSchoolCardEdit(card) :
+    public bool CanEditBoardCard(BoardCard card) => _schoolNotices ? CanOpenSchoolCardEdit(card) : !PreviewReadOnly &&
         _boardDate == TrialBoard.Scope.Date && _localBoardEdits is not null && FindLocalCardChoice(card) is not null;
 
     private void LoadLocalCardEdits()
@@ -27,8 +27,9 @@ internal sealed partial class BoardViewModel
         RunLocal(() => _localBoardEdits = new(_entryProfile, TrialBoard.Scope.Date, _entryPreview), clearFeedback: false);
     }
 
-    private static SchoolEntryChoice? FindLocalCardChoice(BoardCard card)
+    private SchoolEntryChoice? FindLocalCardChoice(BoardCard card)
     {
+        if (IsDesignBoard) return DesignBoardSample.EditTarget(card);
         var sample = TrialBoard.Cards.FirstOrDefault(item => item.SubjectId == card.SubjectId && item.Group == card.Group);
         if (sample is null) return null;
         return SchoolEntryPreview.Context.Choices.FirstOrDefault(choice => choice.SubjectId == card.SubjectId &&
@@ -38,7 +39,7 @@ internal sealed partial class BoardViewModel
 
     private void OpenBoardCard(BoardCard card)
     {
-        if (EntryOpen || NoticeCenterOpen || !AllCards.Contains(card)) return;
+        if (PreviewReadOnly || EntryOpen || NoticeCenterOpen || !AllCards.Contains(card)) return;
         if (_schoolNotices && CanOpenSchoolCardEdit(card))
         {
             OpenSchoolCardEdit(card);

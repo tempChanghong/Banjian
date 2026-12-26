@@ -3,8 +3,10 @@ using Banjian.Core;
 namespace Banjian;
 
 internal sealed record BoardCard(string SubjectId, string Subject, string Title, string Body, string Deadline,
-    string Group = "", string Optional = "", string Bring = "", string Submission = "", string BringDate = "")
+    string Group = "", string Optional = "", string Bring = "", string Submission = "", string BringDate = "",
+    string Correction = "")
 {
+    public bool HasCorrection => Correction.Length > 0;
     public bool HasDeadline => Deadline.Length > 0;
     public bool IsFeatured => SubjectId == "math";
     public string BringLabel => BringDate.Length == 0 ? "需带" : $"需带 · {BringDate}";
