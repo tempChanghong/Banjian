@@ -54,6 +54,12 @@ internal sealed partial class BoardViewModel
     private string _noticeLoginCode = "";
     private string _noticePin = "";
 
+    private void ClearEditedConnectionError()
+    {
+        if (!_startupApplyingPrefill && !StartupLoginBusy && HasNoticeConnectionFeedback &&
+            (StartupLoginOpen || NoticeConnectionFormOpen)) SetConnectionFeedback("");
+    }
+
     public string NoticeServer
     {
         get => _noticeServer;
@@ -71,7 +77,9 @@ internal sealed partial class BoardViewModel
                 Changed(nameof(StartupPresetCodeLabel));
             }
             _noticeServer = value;
+            ClearEditedConnectionError();
             Changed();
+            NotifyAccessDestination();
             Changed(nameof(StartupServerSummary));
         }
     }
@@ -90,7 +98,9 @@ internal sealed partial class BoardViewModel
                 NoticeLoginCode = "";
             }
             _noticeSchoolCode = value;
+            ClearEditedConnectionError();
             Changed();
+            NotifyAccessDestination();
             Changed(nameof(StartupPresetCodeLabel));
         }
     }
@@ -102,8 +112,11 @@ internal sealed partial class BoardViewModel
         {
             value ??= "";
             if (string.Equals(_noticeLoginCode, value, StringComparison.Ordinal)) return;
+            if (!_startupApplyingPrefill && _noticeLoginCode.Trim() != value.Trim()) NoticePin = "";
             _noticeLoginCode = value;
+            ClearEditedConnectionError();
             Changed();
+            NotifyAccessDestination();
         }
     }
 
@@ -115,6 +128,7 @@ internal sealed partial class BoardViewModel
             value ??= "";
             if (string.Equals(_noticePin, value, StringComparison.Ordinal)) return;
             _noticePin = value;
+            ClearEditedConnectionError();
             Changed();
         }
     }
@@ -163,6 +177,7 @@ internal sealed partial class BoardViewModel
     public ICommand SelectNoticeCommand { get; private set; } = null!;
     public ICommand EnterDemoBoardCommand { get; private set; } = null!;
     public ICommand UseDetectedPresetCommand { get; private set; } = null!;
+    public ICommand CancelStartupLoginCommand { get; private set; } = null!;
     public ICommand CancelServerEditCommand { get; private set; } = null!;
     public ICommand ToggleChangeServerCommand { get; private set; } = null!;
 
@@ -197,7 +212,8 @@ internal sealed partial class BoardViewModel
         DisconnectNoticesCommand = Command(_ => DisconnectNotices(),
             _ => CanDisconnectNotices() && _noticeDisconnectConfirmationOpen);
         SelectNoticeCommand = Command(value => SelectNotice(value as SchoolNotice));
-        EnterDemoBoardCommand = Command(_ => EnterDemoBoard(), _ => StartupLoginOpen);
+        EnterDemoBoardCommand = Command(_ => EnterDemoBoard(), _ => StartupLoginOpen && !StartupLoginBusy);
+        CancelStartupLoginCommand = Command(_ => CancelStartupLogin(), _ => StartupLoginOpen && StartupLoginBusy);
         ToggleChangeServerCommand = Command(_ => BeginServerEdit(), _ => ShowStartupPresetCard && !StartupLoginBusy);
         UseDetectedPresetCommand = Command(_ => UseDetectedPreset(), _ => ShowDetectedPreset && !StartupLoginBusy);
         CancelServerEditCommand = Command(_ => CollapseStartupServerForBack(), _ => CanCancelServerEdit && !StartupLoginBusy);
@@ -278,7 +294,9 @@ internal sealed partial class BoardViewModel
         if (!SchoolNoticeClient.TryOrigin(NoticeServer, out Uri site) || school.Length == 0 || account.Length == 0 ||
             pin.Length is < 4 or > 8 || !pin.All(char.IsAsciiDigit))
         {
-            SetConnectionFeedback("请填写 HTTPS 后端地址、学校代码、大屏账号和 PIN。");
+            SetConnectionFeedback(site is null ? "请输入以 https:// 开头的学校服务器地址。" :
+                school.Length == 0 ? "请输入学校代码。" : account.Length == 0 ? "请输入大屏账号。" :
+                "PIN 需要 4–8 位数字。");
             return;
         }
         if (!FlushDrafts())
@@ -334,10 +352,7 @@ internal sealed partial class BoardViewModel
             if (error.Status == HttpStatusCode.TooManyRequests)
             {
                 SetStartupRetry(error.RetryAfter);
-                int seconds = StartupRetrySeconds;
-                SetConnectionFeedback(seconds > 0
-                    ? $"学校暂时限制登录，请 {seconds} 秒后重试。"
-                    : "学校暂时限制登录，请稍后再试。");
+                SetConnectionFeedback(StartupRetryLimited ? "" : "学校暂时限制登录，请稍后再试。");
             }
             else
             {
@@ -353,8 +368,9 @@ internal sealed partial class BoardViewModel
         }
         catch (Exception error) when (IsNoticeReadError(error) || IsNoticeStorageError(error))
         {
+            if (_noticeRequest != request) return;
             SetStartupRetry(null);
-            if (_noticeRequest == request) SetConnectionFeedback("暂时无法完成学校连接，请检查地址、网络和本机资料。");
+            SetConnectionFeedback("暂时无法完成学校连接，请检查地址、网络和本机资料。");
         }
         finally { EndNoticeRequest(request); }
         if (connected) StartNotices();
@@ -500,6 +516,7 @@ internal sealed partial class BoardViewModel
     private void ApplySchoolNoticeBoard()
     {
         SyncLiveBinding();
+        NotifyAccessSummary();
         UpdateBoard();
         foreach (string property in new[] { nameof(ClassName), nameof(BoardDateText), nameof(BoardDateDay), nameof(BoardDateCaption), nameof(SyncLabel),
             nameof(ShowLocalBoard), nameof(ShowEntryAction), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
@@ -538,6 +555,8 @@ internal sealed partial class BoardViewModel
 
     private void SetNoticeConnection(bool visible, bool fromBoard = false)
     {
+        // The editable destination is discarded on every exit, including Escape and disconnect.
+        if (_noticeScreen is { } saved) ApplySavedForLogin(saved);
         _noticeConnectionOpen = visible;
         _noticeConnectionFromBoard = visible && fromBoard;
         _noticeDisconnectConfirmationOpen = false;
@@ -545,6 +564,7 @@ internal sealed partial class BoardViewModel
         SetConnectionFeedback("");
         Changed(nameof(NoticeConnectionOpen));
         Changed(nameof(NoticeListOpen));
+        NotifyAccessSummary();
         Changed(nameof(NoticeConnectionFormOpen));
         Changed(nameof(NoticeDisconnectConfirmationOpen));
         Changed(nameof(NoticePin));
@@ -558,6 +578,7 @@ internal sealed partial class BoardViewModel
     {
         _noticeDisconnectConfirmationOpen = open;
         SetConnectionFeedback("");
+        NotifyAccessSummary();
         Changed(nameof(NoticeConnectionFormOpen));
         Changed(nameof(NoticeDisconnectConfirmationOpen));
         RaiseCommandStates();
@@ -576,6 +597,7 @@ internal sealed partial class BoardViewModel
             SetConnectionFeedback("无法移除此 Windows 用户保存的凭据，请稍后重试。");
             return;
         }
+        if (_noticeScreen is { } current) ApplySavedForLogin(current);
         StopNotices();
         _noticeScreen = null;
         _noticeSnapshot = null;

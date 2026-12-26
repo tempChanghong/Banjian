@@ -233,7 +233,7 @@ internal sealed partial class MainWindow : Window
         _ = RequestTouchKeyboardShow();
     }
 
-    internal void RequestTouchKeyboardToggleForEditor(TextBox? fallbackEditor = null)
+    internal Task<bool> RequestTouchKeyboardToggleForEditor(TextBox? fallbackEditor = null)
     {
         bool editableFocus = FocusManager?.GetFocusedElement() is TextBox
             { IsEffectivelyEnabled: true, IsReadOnly: false };
@@ -243,7 +243,7 @@ internal sealed partial class MainWindow : Window
             _lastTouchPointerTicks = 0;
             fallbackEditor.Focus();
         }
-        _ = TouchKeyboardToggle(this);
+        return TouchKeyboardToggle(this);
     }
 
     private Task<bool> RequestTouchKeyboardShow() => TouchKeyboardShow(this);
@@ -291,6 +291,7 @@ internal sealed partial class MainWindow : Window
         model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
         LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
         StartupLoginPanel.AvoidKeyboard(overlap, docked, ClientSize);
+        NoticePanel.AvoidKeyboard(overlap, docked, ClientSize);
     }
 
     private void FinishMotionBeforeLayout()
@@ -330,8 +331,6 @@ internal sealed partial class MainWindow : Window
             SyncDetailScroll();
         if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
             HistoryPanel.ResetReader();
-        if (args.PropertyName == nameof(BoardViewModel.StartupLoginOpen) && Model.StartupLoginOpen)
-            StartupLoginPanel.ResetKeyboardInset();
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
             nameof(BoardViewModel.HistoryOpen) or nameof(BoardViewModel.StartupLoginOpen))
@@ -409,6 +408,9 @@ internal sealed partial class MainWindow : Window
         if (previous == next) return;
         _boardOverlay = next;
         UpdateReadingMotion(previous, next);
+        if (previous is BoardOverlay.StartupLogin or BoardOverlay.Connection ||
+            next is BoardOverlay.StartupLogin or BoardOverlay.Connection)
+            Dispatcher.UIThread.Post(ResizeContent, DispatcherPriority.Loaded);
         OverlayOpener? opener = _boardOverlayOpener;
         if (next == BoardOverlay.None) _boardOverlayOpener = null;
         int version = ++_overlayFocusVersion;

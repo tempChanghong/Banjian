@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:system="using:System"
+             x:Class="Banjian.Views.SchoolAccessFields" x:CompileBindings="False">
+  <UserControl.Resources>
+    <system:Double x:Key="TextControlPlaceholderOpacity">1</system:Double>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="TextBlock.field-label">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
+    </Style>
+    <Style Selector="TextBox.classroom-field">
+      <Setter Property="MinHeight" Value="48"/>
+      <Setter Property="PlaceholderForeground" Value="#AAB9B1"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="12">
+    <Border Background="#23302B" BorderBrush="#608275" BorderThickness="3,0,0,0" Padding="12,8"
+            IsVisible="{Binding HasAccessSummary}">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock Text="{Binding AccessSummaryTitle}" FontSize="17" FontWeight="SemiBold"
+                     Foreground="#C3E6D4" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding AccessSummaryAddress}" FontSize="14" TextWrapping="Wrap"
+                     Foreground="{DynamicResource ClassroomControlText}"/>
+          <TextBlock Text="{Binding StartupPresetSourceLabel}" IsVisible="{Binding ShowStartupPresetCard}"
+                     FontSize="13" Foreground="{DynamicResource ClassroomControlMuted}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Button x:Name="ChangeServer" Grid.Column="1" Content="更换学校" Classes="classroom-action quiet"
+                IsVisible="{Binding ShowStartupPresetCard}" Command="{Binding ToggleChangeServerCommand}"
+                VerticalAlignment="Center"/>
+      </Grid>
+    </Border>
+    <StackPanel Spacing="4" IsVisible="{Binding !ShowStartupPresetCard}">
+      <TextBlock Text="学校服务器地址" Classes="field-label"/>
+      <TextBox x:Name="Server" Text="{Binding NoticeServer}" Classes="classroom-field"
+               AutomationProperties.Name="学校服务器 HTTPS 地址" PlaceholderText="https://school.example.edu"/>
+    </StackPanel>
+    <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowServerOptions}" ColumnSpacing="8">
+      <Button x:Name="UsePreset" IsVisible="{Binding ShowDetectedPreset}" Classes="classroom-action quiet"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,4"
+              AutomationProperties.Name="{Binding DetectedPresetLabel}" Command="{Binding UseDetectedPresetCommand}">
+        <TextBlock Text="{Binding DetectedPresetLabel}" TextWrapping="Wrap"/>
+      </Button>
+      <Button Grid.Column="1" Content="取消更换" Classes="classroom-action quiet" IsVisible="{Binding CanCancelServerEdit}"
+              Command="{Binding CancelServerEditCommand}"/>
+    </Grid>
+    <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
+      <StackPanel Spacing="4">
+        <TextBlock Text="学校代码" Classes="field-label"/>
+        <TextBox x:Name="SchoolCode" Text="{Binding NoticeSchoolCode}" Classes="classroom-field"
+                 AutomationProperties.Name="学校代码"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="4">
+        <TextBlock Text="大屏账号" Classes="field-label"/>
+        <TextBox x:Name="Account" Text="{Binding NoticeLoginCode}" Classes="classroom-field"
+                 AutomationProperties.Name="大屏账号"/>
+      </StackPanel>
+    </Grid>
+    <StackPanel Spacing="4">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <TextBlock Text="PIN" Classes="field-label"/>
+        <TextBlock Text="4–8 位数字" Foreground="{DynamicResource ClassroomControlMuted}" VerticalAlignment="Center"/>
+      </StackPanel>
+      <TextBox x:Name="Pin" Text="{Binding NoticePin}" PasswordChar="●" MaxLength="8"
+               Classes="classroom-field" AutomationProperties.Name="PIN，4 至 8 位数字"/>
+    </StackPanel>
+    <TextBlock x:Name="KeyboardHelp" IsVisible="False" TextWrapping="Wrap" Foreground="#FFBE9F"
+               AutomationProperties.LiveSetting="Polite" Text="未能切换触控键盘。请从任务栏打开键盘，或使用外接键盘。"/>
+  </StackPanel>
+</UserControl>

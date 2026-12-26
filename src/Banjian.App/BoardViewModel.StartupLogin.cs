@@ -26,7 +26,7 @@ internal sealed partial class BoardViewModel
     public bool StartupLoginBusy => _noticeRequest is not null;
     public bool HasStartupPreset => _detectedPreset is not null;
     public bool CanCancelServerEdit => _beforeServerEdit.HasValue;
-    public bool ShowServerOptions => ShowDetectedPreset || CanCancelServerEdit;
+    public bool ShowServerOptions => StartupLoginOpen && (ShowDetectedPreset || CanCancelServerEdit);
     public bool ShowDetectedPreset => HasStartupPreset && (ShowStartupServerEditor || _detectedPreset != _startupPreset);
     public string DetectedPresetLabel => _detectedPreset is { } p ? $"使用 {p.SchoolName} · {p.BackendUrl}" : "";
     public bool ShowStartupPresetCard => StartupLoginOpen && !_startupServerEditor && _startupPreset is not null;
@@ -46,11 +46,42 @@ internal sealed partial class BoardViewModel
         ? Math.Max(0, (int)Math.Ceiling((until - _schoolClock.GetUtcNow()).TotalSeconds))
         : 0;
     public string StartupActionLabel => StartupLoginBusy ? "正在连接…" :
-        StartupRetryLimited ? $"请 {StartupRetrySeconds} 秒后重试" : "连接学校";
+        StartupRetryLimited ? $"{StartupRetrySeconds} 秒后重试" :
+        HasAccessChange ? "确认切换" : NoticeConnectionFormOpen && NoticeConnectionActive ? "重新连接" : "连接学校";
+    public bool HasAccessChange => NoticeConnectionFormOpen && _noticeScreen is { } saved &&
+        (!SameServer(NoticeServer, saved.Origin) || NoticeSchoolCode.Trim() != saved.SchoolCode ||
+            NoticeLoginCode.Trim() != saved.LoginCode);
+    public string AccessChangeHint => HasAccessChange && _noticeScreen is { } saved
+        ? $"连接成功后将替换学校 {saved.SchoolCode} 的大屏账号 {saved.LoginCode}。"
+        : "";
+
+    private void NotifyAccessDestination()
+    {
+        Changed(nameof(HasAccessChange));
+        Changed(nameof(AccessChangeHint));
+        Changed(nameof(StartupActionLabel));
+    }
+
+    public bool HasAccessSummary => ShowStartupPresetCard || (NoticeConnectionFormOpen && NoticeConnectionActive);
+    public string AccessSummaryTitle => ShowStartupPresetCard ? StartupPresetSchoolName : CurrentScreenLabel;
+    public string AccessSummaryAddress => ShowStartupPresetCard ? StartupServerSummary : _noticeScreen?.Origin ?? "";
+    public string CurrentScreenLabel => _noticeScreen is { } saved
+        ? $"当前连接 · 学校 {saved.SchoolCode} · 大屏 {saved.LoginCode}" : "";
+
+    private void NotifyAccessSummary()
+    {
+        NotifyAccessDestination();
+        Changed(nameof(HasAccessSummary));
+        Changed(nameof(AccessSummaryTitle));
+        Changed(nameof(AccessSummaryAddress));
+        Changed(nameof(CurrentScreenLabel));
+        Changed(nameof(DisconnectExplanationText));
+    }
+
     public string DisconnectRequestLabel => StartupLoginEnabled ? "断开并返回登录…" : "断开并返回演示…";
     public string DisconnectExplanationText => StartupLoginEnabled
-        ? "将清除当前 Windows 用户保存的学校登录，并立即返回登录页。"
-        : "将清除当前 Windows 用户保存的学校登录，并返回演示板。";
+        ? "断开后将清除当前 Windows 用户保存的学校登录，返回登录页。"
+        : "断开后将清除当前 Windows 用户保存的学校登录，返回演示板。";
     public string DisconnectConfirmLabel => StartupLoginEnabled ? "断开并返回登录" : "断开并返回演示";
 
     private void InitializeStartupCredential()
@@ -222,8 +253,6 @@ internal sealed partial class BoardViewModel
         }
         else
         {
-            _startupRetryTimer.Stop();
-            _startupRetryUntil = null;
             _startupFeedback = "";
             _startupFeedbackIsAdvice = false;
             _startupApplyingPrefill = true;
@@ -235,6 +264,7 @@ internal sealed partial class BoardViewModel
 
     private void NotifyStartupProperties()
     {
+        NotifyAccessSummary();
         foreach (string property in new[]
         {
             nameof(StartupLoginEnabled), nameof(StartupLoginOpen), nameof(StartupLoginBusy),
@@ -282,6 +312,14 @@ internal sealed partial class BoardViewModel
         SetConnectionFeedback("");
         NotifyStartupProperties();
         return true;
+    }
+
+    private void CancelStartupLogin()
+    {
+        if (!StartupLoginOpen || !StartupLoginBusy) return;
+        CancelNoticeRequest();
+        SetConnectionFeedback("");
+        SetStartupFeedback("已取消连接。", advice: true);
     }
 
     private void EnterDemoBoard()

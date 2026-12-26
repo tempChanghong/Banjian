@@ -37,6 +37,17 @@ internal static partial class DesktopChecks
                     scroll.Extent.Width <= scroll.Viewport.Width + 1,
                     "the wide login page keeps touch targets and has no horizontal overflow", checks);
                 await Snapshot(window, output, "01-startup-login-wide.png");
+                var wideLogin = window.GetVisualDescendants().OfType<StartupLoginView>().Single();
+                var floating = new Rect(1050, 450, 400, 380);
+                wideLogin.AvoidKeyboard(floating, false, window.ClientSize);
+                await WaitForLayout();
+                var first = card.TranslatePoint(default, window);
+                wideLogin.AvoidKeyboard(floating, false, window.ClientSize);
+                await WaitForLayout();
+                Require(first is { } position && position.Y + card.Bounds.Height <= floating.Top &&
+                    card.TranslatePoint(default, window) == first, "repeated floating keyboard reports keep a stable wide layout", checks);
+                wideLogin.AvoidKeyboard(default, false, window.ClientSize);
+                await WaitForLayout();
                 await Invoke(demo);
                 await WaitForNotice(() => !wide.Model.StartupLoginOpen);
                 Require(wide.Model.AllCards.Count == 6 && Named<Button>(window, "BoardConnectSchool").IsEffectivelyVisible &&
@@ -46,8 +57,10 @@ internal static partial class DesktopChecks
                 window = null;
 
                 string narrowProfile = Path.Combine(output, "login-narrow-" + Guid.NewGuid().ToString("N"));
+                using var accessFeed = new AccessRetryFeed();
+                using var accessHttp = new HttpClient(accessFeed);
                 var narrow = await OpenStartup(narrowProfile, 820, 540,
-                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null));
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null), new SchoolNoticeClient(accessHttp));
                 window = narrow.Window;
                 var narrowScroll = Named<ScrollViewer>(window, "StartupLoginScroll");
                 var loginView = window.GetVisualDescendants().OfType<StartupLoginView>().Single();
@@ -64,12 +77,14 @@ internal static partial class DesktopChecks
                 pin.Focus();
                 pin.BringIntoView();
                 await WaitForLayout();
-                Require(narrowScroll.Padding.Bottom == 240 && IsInViewport(window, pin),
+                Require(IsFullyInside(pin, narrowScroll) && IsInViewport(window, pin) &&
+                    narrowConnect.TranslatePoint(new Point(0, narrowConnect.Bounds.Height), window) is { Y: <= 300 },
                     "a docked keyboard reserves the bottom inset and keeps the PIN field reachable", checks);
                 narrowScroll.Offset = new Vector(0, narrowScroll.Extent.Height);
                 await WaitForLayout();
                 Require(IsInViewport(window, Named<Button>(window, "StartupConnectButton")),
                     "the primary action remains reachable after the keyboard inset", checks);
+                await CheckAccessKeyboard(window, narrow.Model, accessFeed, output, checks);
             }
             catch (Exception failure)
             {
@@ -272,8 +287,28 @@ internal static partial class DesktopChecks
                     "usable credentials go straight to the school board without a login flash", checks);
                 await WaitForNotice(() => live.Model.RefreshNoticesCommand.CanExecute(null));
                 await OpenSchoolSettingsFromTools(window);
-                await WaitForNotice(() => live.Model.NoticeConnectionOpen);
+                await WaitForNotice(() => live.Model.NoticeConnectionOpen && !window.IsReadingOverlayAnimating);
+                var server = Named<TextBox>(window, "NoticeServer");
+                server.Text = "https://b.invalid";
+                Named<TextBox>(window, "NoticeSchoolCode").Text = "OTHER";
+                Named<TextBox>(window, "NoticeLoginCode").Text = "screen-b";
+                Named<TextBox>(window, "NoticePin").Text = "1234";
+                await WaitForLayout();
+                Require(live.Model.HasAccessChange && live.Model.CurrentScreenLabel.Contains("original") &&
+                    live.Model.AccessSummaryAddress == EntryReceiptFeed.Origin && live.Model.StartupActionLabel == "确认切换",
+                    "editing B keeps the current A account and address separate", checks);
+                await Snapshot(window, output, "06-switch-target.png");
+                await Invoke(Named<Button>(window, "CloseNoticeConnection"));
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                await OpenSchoolSettingsFromTools(window);
+                await WaitForNotice(() => live.Model.NoticeConnectionOpen && !window.IsReadingOverlayAnimating);
+                Require(server.Text == EntryReceiptFeed.Origin && live.Model.NoticeSchoolCode == "SYNTHETIC" &&
+                    live.Model.NoticeLoginCode == "original" && live.Model.NoticePin == "" && !live.Model.HasAccessChange,
+                    "cancel and reopen restores the saved A identity without a PIN", checks);
+                server.Text = "https://b.invalid";
                 await Invoke(Named<Button>(window, "RequestNoticeDisconnect"));
+                Require(Named<TextBlock>(window, "DisconnectTarget").Text?.Contains("original") == true,
+                    "the disconnect target is A even when the editor shows B", checks);
                 await Invoke(Named<Button>(window, "ConfirmNoticeDisconnect"));
                 await WaitForNotice(() => live.Model.StartupLoginOpen && !live.Model.NoticeConnectionActive);
                 Require(!File.Exists(Path.Combine(liveProfile, "notice-screen.dpapi")) &&

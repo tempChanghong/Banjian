@@ -241,8 +241,9 @@ internal sealed partial class BoardViewModel : ViewState
     {
         if (StartupLoginOpen)
         {
-            if (CollapseStartupServerForBack()) return true;
-            return false;
+            if (!StartupLoginBusy) return CollapseStartupServerForBack();
+            CancelStartupLogin();
+            return true;
         }
         if (HistoryOpen) { CloseHomeworkHistory(byUser: true); return true; }
         if (NoticeCenterOpen && NoticeDisconnectConfirmationOpen) { SetNoticeDisconnectConfirmation(false); return true; }

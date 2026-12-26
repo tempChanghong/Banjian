@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using Avalonia;
+using Avalonia.Layout;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
@@ -28,6 +30,35 @@ internal sealed partial class NoticeWorkspace : UserControl
         AttachedToVisualTree += (_, _) => ObserveNotices(DataContext as BoardViewModel);
         DetachedFromVisualTree += (_, _) => ObserveNotices(null);
         NoticeBodyScroll.KeyDown += PageNotice;
+        SizeChanged += (_, _) => ArrangeAccess();
+    }
+
+    private Thickness _accessInset;
+
+    private void ToggleAccessKeyboard(object? sender, RoutedEventArgs args) => AccessFields.ToggleKeyboard();
+
+    internal void AvoidKeyboard(Rect overlap, bool docked, Size client)
+    {
+        if (_noticeModel?.NoticeConnectionFormOpen != true && _accessInset == default) return;
+        var inset = AccessFields.KeyboardInsets(overlap, docked, client);
+        if (inset == _accessInset) return;
+        _accessInset = inset;
+        ArrangeAccess();
+        if (_accessInset != default) AccessFields.RevealEditor();
+    }
+
+    private void ArrangeAccess()
+    {
+        bool access = _noticeModel?.NoticeConnectionOpen == true;
+        var inset = _noticeModel?.NoticeConnectionFormOpen == true ? _accessInset : default;
+        bool compact = access && (Bounds.Height < 580 || inset != default);
+        double margin = compact ? 8 : 24;
+        double side = access && Bounds.Height < 580 ? 8 : 24;
+        NoticeMotionPanel.Margin = new Thickness(side, margin + inset.Top, side, margin + inset.Bottom);
+        NoticeFrame.VerticalAlignment = access ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        NoticeFrame.MaxWidth = access ? 640 : double.PositiveInfinity;
+        NoticeFrame.MaxHeight = access ? (_noticeModel!.NoticeDisconnectConfirmationOpen ? 360 : 600) : double.PositiveInfinity;
+        WorkspaceBody.Margin = new Thickness(access && Bounds.Height < 580 ? 12 : 18, compact ? 12 : 18);
     }
 
     internal Grid MotionPanel => NoticeMotionPanel;
@@ -61,6 +92,7 @@ internal sealed partial class NoticeWorkspace : UserControl
             _noticeModel.NoticeListChanging -= PreserveNoticeFocus;
         }
         _noticeModel = model;
+        ArrangeAccess();
         _readingNoticeId = null;
         NoticeBodyScroll.ScrollToHome();
         if (model is null) return;
@@ -73,6 +105,16 @@ internal sealed partial class NoticeWorkspace : UserControl
     {
         if (args.PropertyName is nameof(BoardViewModel.SelectedNotice) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen)) PlaceNoticeFeedback.IsVisible = false;
+        if (args.PropertyName is nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeConnectionFormOpen))
+        {
+            if (_noticeModel?.NoticeConnectionFormOpen != true)
+            {
+                _accessInset = default;
+                AccessFields.ResetKeyboardHelp();
+            }
+            ArrangeAccess();
+            AccessScroll.ScrollToHome();
+        }
         if (args.PropertyName != nameof(BoardViewModel.SelectedNotice)) return;
         string? noticeId = _noticeModel?.SelectedNotice?.Id;
         if (noticeId == _readingNoticeId) return;

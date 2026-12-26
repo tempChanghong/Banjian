@@ -150,7 +150,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not MainWindow window) return;
         TextBox? fallback = DataContext is BoardViewModel { CanEditLiveDraft: true } ? LiveAssignmentEditor : null;
-        window.RequestTouchKeyboardToggleForEditor(fallback);
+        _ = window.RequestTouchKeyboardToggleForEditor(fallback);
     }
 
     private void GoToCarryDate(object? sender, RoutedEventArgs args)

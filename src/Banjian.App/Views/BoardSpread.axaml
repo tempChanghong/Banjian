@@ -6,12 +6,12 @@
              Foreground="#F6F0E3" Background="#191F1D" FontFamily="MiSans Normal, Microsoft YaHei UI, Segoe UI">
 
   <UserControl.Resources>
-    <SolidColorBrush x:Key="CorrectionBackground" Color="#D8A086"/>
-    <SolidColorBrush x:Key="CorrectionLabelInk" Color="#4F2819"/>
-    <SolidColorBrush x:Key="NoticeBackground" Color="#DEC9A4"/>
-    <SolidColorBrush x:Key="NoticeLabelInk" Color="#524228"/>
-    <SolidColorBrush x:Key="BulletinHeadingInk" Color="#221814"/>
-    <SolidColorBrush x:Key="BulletinDivider" Color="#33221814"/>
+    <SolidColorBrush x:Key="CorrectionBackground" Color="#282623"/>
+    <SolidColorBrush x:Key="CorrectionLabelInk" Color="#FFB397"/>
+    <SolidColorBrush x:Key="NoticeBackground" Color="#202924"/>
+    <SolidColorBrush x:Key="NoticeLabelInk" Color="#F2B56B"/>
+    <SolidColorBrush x:Key="BulletinHeadingInk" Color="#F6F0E3"/>
+    <SolidColorBrush x:Key="BulletinDivider" Color="#49564F"/>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -23,6 +23,15 @@
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
+    <Style Selector="TextBlock.menu-caption">
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="10,6,10,2"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
+    </Style>
+    <Style Selector="Button.classroom-action.menu-row">
+      <Setter Property="MinHeight" Value="48"/>
+    </Style>
     <Style Selector="Button.classroom-action.dock-action">
       <Setter Property="Height" Value="48"/>
       <Setter Property="MinWidth" Value="48"/>
@@ -60,14 +69,14 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.board-notice-band-button:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#14221814" />
+      <Setter Property="Background" Value="#12F6F0E3" />
     </Style>
     <Style Selector="Button.board-notice-band-button:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#24221814" />
+      <Setter Property="Background" Value="#22F6F0E3" />
     </Style>
     <Style Selector="Button.board-notice-band-button:focus-visible /template/ ContentPresenter">
-      <Setter Property="Background" Value="#14221814" />
-      <Setter Property="BorderBrush" Value="#CC221814" />
+      <Setter Property="Background" Value="#12F6F0E3" />
+      <Setter Property="BorderBrush" Value="#F2B56B" />
       <Setter Property="BorderThickness" Value="1.5" />
     </Style>
 
@@ -94,8 +103,8 @@
 
     <Style Selector="TextBlock.board-front-title">
       <Setter Property="Foreground" Value="{StaticResource BulletinHeadingInk}"/>
-      <Setter Property="FontWeight" Value="Black" />
-      <Setter Property="FontSize" Value="25.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="22" />
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="MaxLines" Value="2" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -167,8 +176,8 @@
       <Setter Property="FontSize" Value="15"/>
     </Style>
     <Style Selector="Button.classroom-action.board-connect-button">
-      <Setter Property="Foreground" Value="#E8C78B"/>
-      <Setter Property="BorderBrush" Value="#6E5739"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
+      <Setter Property="BorderBrush" Value="#94764D"/>
       <Setter Property="BorderThickness" Value="1"/>
     </Style>
   </UserControl.Styles>
@@ -207,7 +216,7 @@
         <Grid ColumnDefinitions="55*,45*">
           <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
             <StackPanel Margin="18,0,17,0" Spacing="3" VerticalAlignment="Center">
-              <TextBlock Text="◆ 数学 · 作业更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
+              <TextBlock Text="数学 · 作业更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
               <TextBlock Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
             </StackPanel>
           </Border>
@@ -215,7 +224,7 @@
                   BorderBrush="{StaticResource BulletinDivider}" BorderThickness="0.67,0,0,0" Background="{StaticResource NoticeBackground}">
             <Button Classes="board-notice-band-button" Command="{Binding OpenNoticesCommand}" AutomationProperties.Name="阅读通知">
               <StackPanel Spacing="3" HorizontalAlignment="Stretch">
-                <TextBlock Text="通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
+                <TextBlock Text="演示通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
                 <TextBlock Text="{Binding NoticeTitle}" Classes="board-front-title"/>
               </StackPanel>
             </Button>
@@ -324,14 +333,22 @@
           <Button.Flyout>
             <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
               <ScrollViewer x:Name="MoreScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel Spacing="4" MinWidth="188">
+              <StackPanel Spacing="6" MinWidth="224" MaxWidth="320">
+                <TextBlock Text="课堂工具" Classes="menu-caption"/>
+                <TextBlock Text="本机演示 · 作业仅保存在本机" IsVisible="{Binding ShowBoardConnect}"
+                           FontSize="14" Foreground="#C5C9BF" Margin="10,0,10,4" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding CurrentScreenLabel}" IsVisible="{Binding NoticeConnectionActive}"
+                           FontSize="14" Foreground="#C5C9BF" Margin="10,0,10,4" TextWrapping="Wrap"/>
+                <Border Height="1" Background="{DynamicResource BoardRule}"/>
                 <StackPanel x:Name="CompactDates">
                   <Button Classes="classroom-action menu-row" Content="{Binding PreparationLabel}" IsVisible="{Binding ShowPreparations}"
                           Click="OpenPreparationsFromTools"/>
-                  <StackPanel Orientation="Horizontal">
-                    <Button Classes="classroom-action menu-row" Content="整板" Command="{Binding BoardPrimaryTabCommand}" Click="CloseToolsAfterCommand"/>
-                    <Button Classes="classroom-action menu-row" Content="远观" Command="{Binding BoardSecondaryTabCommand}" Click="CloseToolsAfterCommand"/>
-                  </StackPanel>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Button Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardPrimaryTabActive}"
+                            Content="{Binding BoardPrimaryTabText}" Command="{Binding BoardPrimaryTabCommand}" Click="CloseToolsAfterCommand"/>
+                    <Button Grid.Column="1" Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardSecondaryTabActive}"
+                            Content="{Binding BoardSecondaryTabText}" Command="{Binding BoardSecondaryTabCommand}" Click="CloseToolsAfterCommand"/>
+                  </Grid>
                   <StackPanel IsVisible="{Binding ShowBoardDateNavigation}">
                     <Button Classes="classroom-action menu-row" Content="前一天" Command="{Binding PreviousBoardDateCommand}" Click="CloseToolsAfterCommand"/>
                     <Button Classes="classroom-action menu-row" Content="回到今天" Command="{Binding TodayBoardDateCommand}" Click="CloseToolsAfterCommand"/>
@@ -360,10 +377,11 @@
           </StackPanel>
           <Button.Flyout>
             <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
-              <StackPanel Spacing="6" MinWidth="204">
-                <TextBlock Text="远观字号" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource ClassroomControlMuted}" Margin="10,2,10,0"/>
-                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardDistanceStandardActive}"
+              <StackPanel Spacing="6" MinWidth="224">
+                <TextBlock Text="远观字号" Classes="menu-caption"/>
+                <TextBlock Text="切到远观后生效" IsVisible="{Binding BoardOnePageActive}" FontSize="14"
+                           Foreground="{DynamicResource ClassroomControlMuted}" Margin="10,0,10,4"/>
+                <Button Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardDistanceStandardActive}"
                         AutomationProperties.Name="标准" AutomationProperties.AutomationId="DockDistanceTextStandard"
                         Command="{Binding UseStandardBoardDistanceTextCommand}">
                   <Grid ColumnDefinitions="*,20">
@@ -373,7 +391,7 @@
                           StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
                   </Grid>
                 </Button>
-                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardDistanceLargeActive}"
+                <Button Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardDistanceLargeActive}"
                         AutomationProperties.Name="加大" AutomationProperties.AutomationId="DockDistanceTextLarge"
                         Command="{Binding UseLargeBoardDistanceTextCommand}">
                   <Grid ColumnDefinitions="*,20">
