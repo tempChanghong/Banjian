@@ -10,6 +10,7 @@ internal sealed partial class App : Application
 {
     public required string Profile { get; init; }
     public BoardPresentation Presentation { get; init; }
+    internal bool IsAlternateProfile { get; init; }
     public bool EntryPreview { get; init; }
     public StartupLoginPolicy StartupPolicy { get; init; } = StartupLoginPolicy.Auto;
     internal StudyCompanionSession? StudyCompanion { get; init; }
@@ -36,13 +37,16 @@ internal sealed partial class App : Application
                     DataContext = new BoardViewModel(Profile, null, null, TimeProvider.System,
                         startup: new StartupSchoolContext(StartupPolicy), studyDate: editSession.Frame.Date)
                 };
-                window.ConfigureForStudyEdit(editSession);
-                desktop.MainWindow = window;
+                if (window.ConfigureForStudyEdit(editSession))
+                    desktop.MainWindow = window;
+                else
+                    Dispatcher.UIThread.Post(() => desktop.Shutdown(2));
             }
             else if (EntryPreview)
             {
                 var window = new MainWindow(Presentation)
                 {
+                    Title = "班笺 · 离线预览",
                     DataContext = Presentation == BoardPresentation.Preview
                         ? SchoolEntryPreview.CreateDesignBoard(Profile)
                         : SchoolEntryPreview.CreateBoard(Profile)
@@ -54,6 +58,8 @@ internal sealed partial class App : Application
             {
                 var window = new MainWindow(Presentation)
                 {
+                    // Only the default, independent desktop is eligible for borrowing by NPEduTools.
+                    Title = IsAlternateProfile ? "班笺 · 独立配置" : "班笺",
                     DataContext = new BoardViewModel(Profile, null, null, TimeProvider.System,
                         startup: new StartupSchoolContext(StartupPolicy))
                 };

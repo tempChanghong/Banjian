@@ -166,14 +166,18 @@ internal sealed partial class MainWindow : Window
         Height = fitted.Height;
     }
 
-    internal void ConfigureForStudyEdit(StudyEditSession session)
+    internal bool ConfigureForStudyEdit(StudyEditSession session)
     {
+        if (!TryPlaceStudyEdit(session)) return false;
+        Model.EnterStudyEdit();
+        CanResize = CanMinimize = CanMaximize = false;
+        WindowDecorations = WindowDecorations.None;
         Title = "班笺 · 自习";
         Topmost = true;
         ShowInTaskbar = false;
-        if (!TryPlaceStudyEdit(session)) FitToWorkArea();
 
         Opened += (_, _) => _ = CloseWhenParentWithdrawsAsync(session);
+        return true;
     }
 
     private bool TryPlaceStudyEdit(StudyEditSession session)
@@ -202,7 +206,9 @@ internal sealed partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             _withdrawingFromStudy = true;
-            if (IsVisible) Close();
+            // Remove school content before any synchronous draft write.
+            if (IsVisible) Hide();
+            Close();
         });
     }
 
@@ -439,7 +445,9 @@ internal sealed partial class MainWindow : Window
     {
         bool Available(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
             button.Focusable && TopLevel.GetTopLevel(button) == this;
-        if (opener?.Scope != Model.ReadingScope) opener = null;
+        // School content belongs to its reading scope. The tools button survives disconnect.
+        if (opener is not null && opener.Scope != Model.ReadingScope &&
+            AutomationProperties.GetAutomationId(opener.Button) != "DockTools") opener = null;
         if (opener is { } source && Available(source.Button) && source.Button.Command == source.Command &&
             SameBoardItem(source.Item, source.Button.CommandParameter) && source.Button.Focus()) return;
 
@@ -528,7 +536,7 @@ internal sealed partial class MainWindow : Window
 
     private void TitleBarPressed(object? sender, PointerPressedEventArgs args)
     {
-        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (Model.IsStudyEdit || !args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (args.ClickCount == 2) ToggleMaximize();
         else BeginMoveDrag(args);
     }
@@ -557,6 +565,7 @@ internal sealed partial class MainWindow : Window
 
     private void ToggleFullScreen()
     {
+        if (Model.IsStudyEdit) return;
         if (WindowState == WindowState.FullScreen) WindowState = _beforeFullScreen;
         else { _beforeFullScreen = WindowState; WindowState = WindowState.FullScreen; }
     }
@@ -576,6 +585,11 @@ internal sealed partial class MainWindow : Window
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && model.Back()) e.Handled = true;
+        else if (e.Key == Key.Escape && model.IsStudyEdit)
+        {
+            Close();
+            e.Handled = true;
+        }
         else if (e.Key == Key.Escape && WindowState == WindowState.FullScreen)
         {
             ToggleFullScreen();

@@ -267,7 +267,7 @@ internal sealed partial class BoardViewModel
         NotifyAccessSummary();
         foreach (string property in new[]
         {
-            nameof(StartupLoginEnabled), nameof(StartupLoginOpen), nameof(StartupLoginBusy),
+            nameof(StartupLoginEnabled), nameof(StartupLoginOpen), nameof(StudyDateInTitle), nameof(StartupLoginBusy),
             nameof(ShowServerOptions), nameof(CanCancelServerEdit), nameof(ShowDetectedPreset), nameof(DetectedPresetLabel),
             nameof(HasStartupPreset), nameof(ShowStartupPresetCard), nameof(ShowStartupServerEditor),
             nameof(StartupPresetSchoolName), nameof(StartupPresetSourceLabel), nameof(StartupPresetCodeLabel),

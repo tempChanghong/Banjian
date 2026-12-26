@@ -24,6 +24,9 @@ internal sealed partial class BoardSpread : UserControl
             bool small = width < 800, compact = width < 1080;
             double scale = Math.Clamp(Math.Min(width / 1280, Bounds.Height / 660), .7, 1.6);
             Sheet.Margin = new Thickness(small ? 8 : compact ? 16 : Math.Round(width * .025), 4, small ? 8 : compact ? 16 : Math.Round(width * .025), 5);
+            CompactBulletins.IsVisible = small || Bounds.Height < 420;
+            WideBulletins.IsVisible = !CompactBulletins.IsVisible;
+            DemoBulletins.Height = CompactBulletins.IsVisible ? 46 : 86;
             Mast.Height = small ? 44 : Math.Max(54, 65 * scale);
             BoardBrand.IsVisible = width >= 680;
             BrandMark.IsVisible = width >= 530;

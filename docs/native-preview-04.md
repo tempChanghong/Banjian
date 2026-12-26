@@ -1,12 +1,14 @@
-# 班笺 04.1 · 第一轮原生样片
+# 班笺 04.1 · 原生实现与复查记录
+
+## 第一轮 · 离线样片
 
 在 Windows 上从仓库根目录运行，需 .NET 10 SDK。
 
 ```powershell
-dotnet run --project src/Banjian.App -c Release -- --preview-04
+dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --preview-04
 ```
 
-`--preview-04` 只能单独使用。常规启动仍打开原版。样片使用离线客户端、固定的板日期与时钟，草稿和本机修改保存在独立的 `%LOCALAPPDATA%\Banjian-Preview-04` 下。切换教师和只读仅用于演示，不代表学校授权。录入不会发送到学校。
+`--preview-04` 只能单独使用。常规启动使用正式学校板和本机演示入口。样片使用离线客户端、固定的板日期与时钟，草稿和本机修改保存在独立的 `%LOCALAPPDATA%\Banjian-Preview-04` 下。切换教师和只读仅用于演示，不代表学校授权。录入不会发送到学校。
 
 ## 建议试用顺序
 
@@ -125,6 +127,29 @@ dotnet run --project src/Banjian.App -c Release -- --preview-04
 `--review-round2` 覆盖更正、切换历史版本、新版读取失败和重试、正文清理、撤回后的延迟响应。见 `08-history-update.png` 和 420 × 280 的 `08-history-narrow.png`。`--review-round3` 核对同科不同作业间切换及返回焦点，见 `08-detail-steps.png`。
 
 `--notice-reading-interaction` 覆盖通知切换、失效、空板、远观、分页和实际可用高度不足，见 `08-distance-notice.png`。`--reading-motion` 核对退出时快速重开同一作业、恢复滚动位置以及关闭动画期间的遮罩。以上为 Windows 原生窗口与模拟学校响应，未连接真实学校服务或使用实体触屏。
+
+## 第九轮 · 自习联动与回归
+
+| 入口 | 操作与边界 | 复查 |
+| --- | --- | --- |
+| 只读陪伴 | 只读本场快照。打开全文后用方向键、翻页键、Home 和 End 阅读。同科不同作业分开记位置。Esc 回到原入口，再按一次返回自习。 | `--study-companion-reading` 覆盖同科两条、切通知、关闭全文、隐藏后断管退出。 |
+| 受控编辑 | 保留宿主给定的日期和位置。小于 360 高时把班级和日期移到标题栏。420 × 280 下仍可录入、收起及返回。无法按指定范围放置时退出。 | `--study-edit-window` 从 420 × 280 的学校板录入数学，切到 600 × 420 后提交一次，核对回读，再回到自习。另测未登录、本机演示和撤权。 |
+| 借用桌面 | 同一资料已打开时，宿主只查找同一安装路径、标题为「班笺」的桌面主窗。找回时先还原。释放时核对进程归属，保留原置顶状态，不关闭桌面实例。 | 配套 NPEduTools 提交 `079243a`。用私有窗口验证排除其他安装位置、独立配置、预览、自习和文件选择窗口，退出后借用窗口仍在。 |
+| 独立启动 | 普通桌面窗口保留最小化、最大化、全屏和任务栏入口。断开学校后丢弃原学校条目焦点，仍可回到「更多」。 | `--study-edit-window` 重新打开同一隔离资料并核对作业。`--notice-disconnect` 核对断开、失败重试和焦点。 |
+
+常规开发启动加 `--no-launch-profile`。保留 `--preview-04` 离线设计样片、`--vs-entry-preview` 录入调试和 `--vs-local-profile` 独立调试目录。Ledger 仅保留本机版式对照，接入学校仍显示正式整板。本机样例固定在示例日，不跟随学校跨日。受控窗口撤权先清屏，再尝试写入草稿。正常退出只证明进程已关闭。
+
+### 23 项审查对应的复查范围
+
+| 审查项 | 本机核对内容 | 对应检查 |
+| --- | --- | --- |
+| 01、02、06、07、19 | 学校预设、跨校清理、连接与断开、键盘避让和首登提示 | startup-login、startup-preset、startup-disconnect-and-recovery、notice-disconnect |
+| 03、08、09、10、11、12 | 原编号回执、迟到响应、纠错、跨日截止、草稿恢复与失效班组 | entry-receipt-scope、entry-destination-refresh、entry-deadlines、review-round2 |
+| 04、15、16、18 | 关闭反馈、学校时间、受控小窗、只读回焦 | 上表四条路径、review-round2、review-round3，以及宿主 banjian-exit、study-preemption |
+| 05、13、14、21 | 更正、历史、通知放置条件、远观阅读 | review-round2、notice-reading-interaction、reading-motion |
+| 17、20、22、23 | 正文与修改入口、长文节选、选中状态和底栏收纳 | review-round3、review-round4、crowded-reading、display-settings、ledger、preview-04 |
+
+本轮在 Windows 桌面以隐藏的原生窗口、模拟学校响应和隔离资料分组执行。另以独立资料启动实际班笺进程，预先占用同一资料目录的互斥量时退出码为 3，释放后传入 360 × 260 的不可用范围时退出码为 2。宿主另测正常退出、无草稿、写入失败、超时、进程先退和自习抢占。以上覆盖代码和交互路径，不能替代安装版双进程联调、全套 DPI、读屏、高对比度、真实触屏与教室后排验收。未合并或发布。班笺回退基点为 `51e4df1`，宿主为 `47e720f`。
 
 ## 复查
 

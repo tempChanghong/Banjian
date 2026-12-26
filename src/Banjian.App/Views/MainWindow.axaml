@@ -79,35 +79,50 @@
                             Background="Transparent"
                             PointerPressed="TitleBarPressed"
                             Padding="20,0,12,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
-                            <StackPanel IsVisible="{Binding StartupLoginOpen}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
-                                <Image Width="20" Height="20"
-                                       Source="avares://Banjian.App/Assets/banjian-titlebar.png"
-                                       VerticalAlignment="Center"
-                                       RenderOptions.BitmapInterpolationMode="HighQuality"
-                                       IsHitTestVisible="False" />
-                                <TextBlock Text="班笺"
-                                           FontSize="15"
-                                           FontWeight="SemiBold"
-                                           Foreground="#EEF0EC"
-                                           VerticalAlignment="Center" />
+                        <Grid>
+                            <Grid IsVisible="{Binding StudyDateInTitle}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ClassName}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding SyncLabel}" FontSize="13" Foreground="#B4C4BB" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" IsVisible="{Binding !ShowLiveKeyboardClose}">
+                                    <TextBlock Text="{Binding BoardDateText}" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Right"/>
+                                    <TextBlock Text="{Binding BoardDateContext}" Foreground="#B4C4BB" FontSize="13" HorizontalAlignment="Right"/>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel IsVisible="{Binding !StudyDateInTitle}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                                <StackPanel IsVisible="{Binding StartupLoginOpen}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                                    <Image Width="20" Height="20"
+                                           Source="avares://Banjian.App/Assets/banjian-titlebar.png"
+                                           VerticalAlignment="Center"
+                                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                                           IsHitTestVisible="False" />
+                                    <TextBlock Text="班笺"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="#EEF0EC"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Border Width="1"
+                                        Height="14"
+                                        Background="#323832"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding StartupLoginOpen}" />
+                                <TextBlock Text="{Binding SyncLabel}"
+                                           FontSize="13"
+                                           Foreground="#9DA59C"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                            <Border Width="1"
-                                    Height="14"
-                                    Background="#323832"
-                                    VerticalAlignment="Center"
-                                    IsVisible="{Binding StartupLoginOpen}" />
-                            <TextBlock Text="{Binding SyncLabel}"
-                                       FontSize="13"
-                                       Foreground="#9DA59C"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- Window Control Buttons (>= 44x44 DIP) -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="WindowMinimize"
+                        <Button Classes="classroom-action quiet" Margin="0,0,4,0" Height="44" MinHeight="44"
+                                IsVisible="{Binding IsStudyEdit}" AutomationProperties.AutomationId="StudyEditReturn"
+                                Click="CloseClicked" Content="返回自习"/>
+                        <Button x:Name="WindowMinimize" IsVisible="{Binding !IsStudyEdit}"
                                 AutomationProperties.AutomationId="WindowMinimize"
                                 AutomationProperties.Name="最小化"
                                 Classes="chrome-btn"
@@ -120,7 +135,7 @@
                                   Height="10"
                                   Stretch="None" />
                         </Button>
-                        <Button x:Name="WindowMaximize"
+                        <Button x:Name="WindowMaximize" IsVisible="{Binding !IsStudyEdit}"
                                 AutomationProperties.AutomationId="WindowMaximize"
                                 AutomationProperties.Name="最大化或还原"
                                 Classes="chrome-btn"
@@ -133,7 +148,7 @@
                                   Height="11"
                                   Stretch="None" />
                         </Button>
-                        <Button x:Name="WindowClose"
+                        <Button x:Name="WindowClose" IsVisible="{Binding !IsStudyEdit}"
                                 AutomationProperties.AutomationId="WindowClose"
                                 AutomationProperties.Name="关闭"
                                 Classes="chrome-close"

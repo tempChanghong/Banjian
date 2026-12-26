@@ -48,20 +48,20 @@ internal static partial class DesktopChecks
                         "Companion uses the shared reading-mode command", checks);
 
                     await Invoke(CardButtons(window).Single());
-                    Require(model.HasDetail && Named<Button>(window, "ReturnFromDetail").IsFocused,
-                        "Opening an assignment focuses its return control", checks);
+                    Require(model.HasDetail && Named<ScrollViewer>(window, "AssignmentReader").IsFocused,
+                        "Opening an assignment focuses its text", checks);
                     ScrollViewer assignment = BodyScroll(window, "StudyCompanionAssignmentBody");
                     await ScrollToEnd(assignment);
-                    await Escape(window, Named<Button>(window, "ReturnFromDetail"));
-                    Require(window.IsVisible && !model.HasDetail && distance.IsFocused,
-                        "Escape closes the assignment and refocuses the active reading tab", checks);
+                    await Escape(window, assignment);
+                    Require(window.IsVisible && !model.HasDetail && CardButtons(window).Single().IsFocused,
+                        "Escape closes the assignment and refocuses the original assignment", checks);
                     await Invoke(CardButtons(window).Single());
-                    Require(assignment.Offset.Y == 0, "Reopening an assignment starts from the beginning", checks);
-                    await Escape(window, Named<Button>(window, "ReturnFromDetail"));
+                    Require(assignment.Offset.Y > 0, "Reopening the same assignment retains its reading position", checks);
+                    await Escape(window, assignment);
 
                     await Invoke(Named<Button>(window, "OpenNotices"));
-                    Require(model.NoticeCenterOpen && Named<Button>(window, "ReturnFromNotice").IsFocused,
-                        "Opening a notice list focuses its return control", checks);
+                    Require(model.NoticeCenterOpen && Named<ScrollViewer>(window, "NoticeReader").IsFocused,
+                        "Opening a notice list focuses its text", checks);
                     ScrollViewer notices = BodyScroll(window, "StudyCompanionNoticeBody");
                     await ScrollToEnd(notices);
                     await Invoke(window.GetVisualDescendants().OfType<Button>()
@@ -71,10 +71,12 @@ internal static partial class DesktopChecks
                         .Single(button => Equals(button.Content, "下节课安排")));
                     Require(model.SelectedNotice?.Title == "下节课安排" && notices.Offset.Y == 0,
                         "A different notice starts from the title after the previous notice was scrolled", checks);
-                    await Escape(window, Named<Button>(window, "ReturnFromNotice"));
-                    Require(window.IsVisible && !model.NoticeCenterOpen && distance.IsFocused,
+                    Require(window.GetVisualDescendants().OfType<Button>().Single(button =>
+                        Equals(button.Content, "下节课安排")).Classes.Contains("selected"), "Notice selection follows the current item", checks);
+                    await Escape(window, notices);
+                    Require(window.IsVisible && !model.NoticeCenterOpen && Named<Button>(window, "OpenNotices").IsFocused,
                         "Escape closes the notices and keeps the companion open", checks);
-                    await Escape(window, distance);
+                    await Escape(window, Named<Button>(window, "OpenNotices"));
                     Require(!window.IsVisible, "Escape from the board returns to self-study", checks);
                 }
                 finally { if (window.IsVisible) window.Close(); }
@@ -83,12 +85,41 @@ internal static partial class DesktopChecks
                 var (second, secondModel) = await Show(secondParent);
                 try
                 {
+                    second.Width = 420;
+                    second.Height = 280;
+                    await WaitForLayout();
+                    if (configure is null) await Snapshot(second, output, "compact.png");
                     await Invoke(Named<Button>(second, "OpenNotices"));
+                    if (configure is null) await Snapshot(second, output, "notices.png");
                     Require(secondModel.NoticeCenterOpen, "The second companion is in the notice reader", checks);
                     await Invoke(Named<Button>(second, "ReturnToStudy"));
                     Require(!second.IsVisible, "Return to self-study closes the window from the reader", checks);
                 }
                 finally { if (second.IsVisible) second.Close(); }
+
+                var pair = frame with { Assignments = [frame.Assignments[0], new("more", "物理", "第二份作业", body)] };
+                using var withdrawn = new CompanionFrameStream(Encoding.UTF8.GetBytes(
+                    JsonSerializer.Serialize(pair, JsonSerializerOptions.Web) + "\n"));
+                var (third, thirdModel) = await Show(withdrawn);
+                third.Width = 420;
+                third.Height = 280;
+                await WaitForLayout();
+                await Invoke(CardButtons(third).First());
+                var firstText = BodyScroll(third, "StudyCompanionAssignmentBody");
+                await ScrollToEnd(firstText);
+                await Invoke(Named<Button>(third, "NextReadingItem"));
+                Require(thirdModel.Detail?.RecordId == "more" && firstText.Offset.Y == 0,
+                    "Two assignments for the same subject have independent reading positions", checks);
+                if (configure is null) await Snapshot(third, output, "pair.png");
+                await Invoke(Named<Button>(third, "PreviousReadingItem"));
+                Require(thirdModel.Detail?.RecordId == "study-work" && firstText.Offset.Y > 0,
+                    "Stepping back restores the first assignment", checks);
+                bool closed = false;
+                third.Closed += (_, _) => closed = true;
+                third.Hide();
+                withdrawn.Dispose();
+                await WaitForNotice(() => closed);
+                Require(!third.IsVisible, "Host withdrawal closes an open reader", checks);
             }
             catch (Exception failure) { error = failure.ToString(); }
             finally
@@ -120,12 +151,12 @@ internal static partial class DesktopChecks
 
         async Task ScrollToEnd(ScrollViewer reader)
         {
-            reader.ScrollToEnd();
+            reader.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End });
             await WaitForLayout();
             Require(reader.Offset.Y > 0, "The long reader can be scrolled down", checks);
         }
 
-        async Task Escape(Window window, Button focused)
+        async Task Escape(Window window, Control focused)
         {
             var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
             focused.RaiseEvent(key);

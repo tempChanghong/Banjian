@@ -75,6 +75,7 @@ internal static class Program
                 Profile = profile,
                 Presentation = presentation,
                 EntryPreview = entryPreview,
+                IsAlternateProfile = ComputeProfileMutexName(profile) != ComputeProfileMutexName(DefaultProfile()),
                 StartupPolicy = boardOnlyPreview ? StartupLoginPolicy.BoardOnly : StartupLoginPolicy.Auto
             })
             .UsePlatformDetect()

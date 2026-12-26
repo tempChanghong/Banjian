@@ -105,12 +105,23 @@ internal sealed partial class BoardViewModel : ViewState
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
     public string ActiveSubject => CardEditChoice?.Subject ?? _liveSelected?.Subject ?? "选择科目";
     public string SyncLabel => IsDesignBoard ? "04.1  ·  离线样片" : StartupLoginOpen ? "连接学校" :
-        _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
+        _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本机演示";
 
     public bool EntryOpen => _section != Section.Board;
     public bool Editing => _section == Section.Editing;
     public bool ShowLiveComposer => Editing;
     public bool HasDetail => Detail is not null;
+    public bool StudyDateInTitle => IsStudyEdit && _height < 360 && !StartupLoginOpen;
+    public bool IsStudyEdit { get; private set; }
+    internal void EnterStudyEdit()
+    {
+        IsStudyEdit = true;
+        Changed(nameof(IsStudyEdit));
+        Changed(nameof(StudyDateInTitle));
+        Changed(nameof(LiveComposerMaxHeight));
+        Changed(nameof(LiveComposerCompact));
+    }
+
     public bool ShowWindowChrome => !_fullScreen;
     public int BoardColumns => _layout.Columns;
     public bool IsThreeColumn => BoardColumns == 3;
@@ -118,13 +129,13 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsSingleColumn => BoardColumns == 1;
     public double LiveComposerWidth => ComposerWidthFor(_width);
     internal double ComposerWidthFor(double width) =>
-        IsDesignBoard ? Math.Max(GetLiveComposerWidth(width), Math.Min(700, width - 8)) : GetLiveComposerWidth(width);
+        (IsDesignBoard || IsStudyEdit) ? Math.Max(GetLiveComposerWidth(width), Math.Min(700, width - 8)) : GetLiveComposerWidth(width);
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     private double LiveComposerAvailableHeight => _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset;
     public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) *
-        (LiveComposerInset > 0 || (IsDesignBoard && _height < 450) ? 1 : .88);
-    public bool LiveComposerCompact => (LiveComposerInset > 0 || IsDesignBoard) && LiveComposerMaxHeight <= 340;
+        (LiveComposerInset > 0 || ((IsDesignBoard || IsStudyEdit) && _height < 450) ? 1 : .88);
+    public bool LiveComposerCompact => (LiveComposerInset > 0 || IsDesignBoard || IsStudyEdit) && LiveComposerMaxHeight <= 340;
     public bool StackLiveFooter => LiveComposerWidth < 550 && LiveComposerMaxHeight >= 160;
     public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
@@ -212,6 +223,7 @@ internal sealed partial class BoardViewModel : ViewState
         if (_width == width && _height == height && _keyboardOpen == keyboardOpen && _keyboardInset == keyboardInset) return;
         _width = width;
         _height = height;
+        Changed(nameof(StudyDateInTitle));
         _keyboardOpen = keyboardOpen;
         _keyboardInset = keyboardInset;
         UpdateLayout();

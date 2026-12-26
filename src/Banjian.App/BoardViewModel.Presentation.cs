@@ -20,10 +20,12 @@ internal sealed partial class BoardViewModel
     public string BoardCorrectionText => TrialBoard.Correction;
     public int BoardNoticeColumn => ShowBoardCorrection ? 1 : 0;
     public int BoardNoticeColumnSpan => ShowBoardCorrection ? 1 : 2;
-    public bool ShowDemoBoardNotice => !_schoolNotices && _boardDate == TrialBoard.Scope.Date;
+    public bool ShowDemoBoardNotice => ShowLocalBoard && _boardDate == TrialBoard.Scope.Date;
     public string BoardDockDate => $"{_boardDate.Month}/{_boardDate.Day}";
     public bool BoardDateIsToday => _boardDate == (_schoolNotices ? SchoolToday : TrialBoard.Scope.Date);
-    public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
+    public string BoardDockTodayLabel => _schoolNotices
+        ? BoardDateIsToday ? "今天" : "回到今天"
+        : BoardDateIsToday ? "示例日" : "回示例日";
     internal string ClockText => (_schoolNotices ? SchoolNow.ToOffset(HomeworkQuickDeadlines.SchoolOffset)
         : _schoolClock.GetLocalNow()).ToString("HH:mm", CultureInfo.InvariantCulture);
     private DateOnly SchoolToday => DateOnly.FromDateTime(SchoolNow.ToOffset(HomeworkQuickDeadlines.SchoolOffset).DateTime);

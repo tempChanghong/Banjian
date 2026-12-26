@@ -16,7 +16,7 @@ internal sealed partial class BoardViewModel
     }) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 12 * 1024 * 1024 });
 
     private static readonly SchoolNotice DemoNotice = new("demo", 1, "明日第一节课前交齐周练",
-        "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本地演示", "高二 4 班", default, null);
+        "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本机演示", "高二 4 班", default, null);
     private const string ExpiredBoardStatus = "上次同步已超过 5 分钟 · 正在重试";
     private const string RateLimitedBoardStatus = "学校暂时限制刷新 · 将自动重试";
     private const string UnreadableSchoolCredentialStatus = "本机大屏凭据无法读取，请重新连接";
@@ -47,7 +47,7 @@ internal sealed partial class BoardViewModel
     public bool NoticeDisconnectConfirmationOpen => _noticeDisconnectConfirmationOpen;
     public bool NoticeListOpen => !_noticeConnectionOpen;
     public bool NoticeConnectionActive => !_entryPreview && _noticeScreen is not null;
-    public bool ShowLocalBoard => !_schoolNotices;
+    public bool ShowLocalBoard => !_schoolNotices && !IsStudyCompanion;
     public bool ShowSchoolNoticeBoard => _schoolNotices || IsStudyCompanion;
     private string _noticeServer = "";
     private string _noticeSchoolCode = "";

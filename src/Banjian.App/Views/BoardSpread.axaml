@@ -183,7 +183,7 @@
   </UserControl.Styles>
 
 <Grid x:Name="Sheet" Margin="32,4,32,5" RowDefinitions="Auto,Auto,*,Auto">
-  <Grid x:Name="Mast" Height="65" ColumnDefinitions="*,Auto,*">
+  <Grid x:Name="Mast" IsVisible="{Binding !StudyDateInTitle}" Height="65" ColumnDefinitions="*,Auto,*">
     <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12" VerticalAlignment="Center">
       <Image x:Name="BrandMark" Width="32" Height="32" Source="avares://Banjian.App/Assets/banjian-titlebar.png"/>
       <TextBlock Grid.Column="1" x:Name="BoardBrand" Text="Banjian" FontFamily="{DynamicResource BoardNumbers}"
@@ -213,22 +213,31 @@
 
     <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
       <Border Grid.ColumnSpan="2" x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="86" BorderBrush="#33E8DECC" BorderThickness="0.67,0.67,0.67,0">
-        <Grid ColumnDefinitions="55*,45*">
-          <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
-            <StackPanel Margin="18,0,17,0" Spacing="3" VerticalAlignment="Center">
-              <TextBlock Text="数学 · 作业更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
-              <TextBlock Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
-            </StackPanel>
-          </Border>
-          <Border Grid.Column="{Binding BoardNoticeColumn}" Grid.ColumnSpan="{Binding BoardNoticeColumnSpan}"
-                  BorderBrush="{StaticResource BulletinDivider}" BorderThickness="0.67,0,0,0" Background="{StaticResource NoticeBackground}">
-            <Button Classes="board-notice-band-button" Command="{Binding OpenNoticesCommand}" AutomationProperties.Name="阅读通知">
-              <StackPanel Spacing="3" HorizontalAlignment="Stretch">
-                <TextBlock Text="演示通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
-                <TextBlock Text="{Binding NoticeTitle}" Classes="board-front-title"/>
+        <Grid>
+          <Grid x:Name="CompactBulletins" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="False">
+            <TextBlock Margin="6,0" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"
+                       Foreground="{StaticResource CorrectionLabelInk}" IsVisible="{Binding ShowBoardCorrection}"
+                       Text="{Binding BoardCorrectionText, StringFormat='数学更正 · {0}'}" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Classes="classroom-action quiet" Command="{Binding OpenNoticesCommand}"
+                    MinHeight="44" Padding="8,0" Content="演示通知"/>
+          </Grid>
+          <Grid x:Name="WideBulletins" ColumnDefinitions="55*,45*">
+            <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
+              <StackPanel Margin="18,0,17,0" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="数学 · 作业更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
+                <TextBlock Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
               </StackPanel>
-            </Button>
-          </Border>
+            </Border>
+            <Border Grid.Column="{Binding BoardNoticeColumn}" Grid.ColumnSpan="{Binding BoardNoticeColumnSpan}"
+                    BorderBrush="{StaticResource BulletinDivider}" BorderThickness="0.67,0,0,0" Background="{StaticResource NoticeBackground}">
+              <Button Classes="board-notice-band-button" Command="{Binding OpenNoticesCommand}" AutomationProperties.Name="阅读通知">
+                <StackPanel Spacing="3" HorizontalAlignment="Stretch">
+                  <TextBlock Text="演示通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
+                  <TextBlock Text="{Binding NoticeTitle}" Classes="board-front-title"/>
+                </StackPanel>
+              </Button>
+            </Border>
+          </Grid>
         </Grid>
       </Border>
       <views:NoticeStrip IsVisible="{Binding ShowSchoolNoticeBoard}"/>
@@ -351,7 +360,7 @@
                   </Grid>
                   <StackPanel IsVisible="{Binding ShowBoardDateNavigation}">
                     <Button Classes="classroom-action menu-row" Content="前一天" Command="{Binding PreviousBoardDateCommand}" Click="CloseToolsAfterCommand"/>
-                    <Button Classes="classroom-action menu-row" Content="回到今天" Command="{Binding TodayBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                    <Button Classes="classroom-action menu-row" Content="{Binding BoardDockTodayLabel}" Command="{Binding TodayBoardDateCommand}" Click="CloseToolsAfterCommand"/>
                     <Button Classes="classroom-action menu-row" Content="后一天" Command="{Binding NextBoardDateCommand}" Click="CloseToolsAfterCommand"/>
                   </StackPanel>
                   <Button Classes="classroom-action menu-row" Content="通知中心" Command="{Binding OpenNoticesCommand}" Click="CloseToolsAfterCommand"/>
@@ -407,7 +416,7 @@
                              FontSize="12" Foreground="#F2B56B"/>
                 </Border>
                 <Border Height="1" Background="{DynamicResource ClassroomControlOutline}" Margin="4,0"/>
-                <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle"
+                <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle" IsVisible="{Binding !IsStudyEdit}"
                         Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDisplayAfterCommand"
                         HorizontalContentAlignment="Left"/>
               </StackPanel>

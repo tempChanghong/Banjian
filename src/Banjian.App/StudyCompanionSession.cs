@@ -71,6 +71,7 @@ internal sealed class StudyCompanionSession
         // EOF, unexpected data, and pipe failure all withdraw this window.
         try { _ = await _parent.ReadAsync(new byte[1]).ConfigureAwait(false); }
         catch (IOException) { }
+        catch (ObjectDisposedException) { }
     }
 }
 

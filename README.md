@@ -20,7 +20,9 @@ dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --profile
 dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --board-layout ledger --profile .artifacts/preview-ledger
 ```
 
-首次启动点「录入作业」即可打开与学校共用的快速录入表单。样例板上，数学自动选中行政班，物理需选择走班 A 组或 B 组。样例只保存本机草稿。旧演示的草稿会在首次打开新版样例工作区时导入，原文件仍可留作备查。连接学校后，同一表单使用学校的去向和草稿。
+从 NPEduTools 打开班笺时，点「返回自习」离开受控窗口。只读窗口只显示宿主交给它的作业和通知。若借用的是已打开的桌面班笺，结束自习后桌面窗口仍保留。四种启动方式和复查步骤见[自习联动与回归记录](docs/native-preview-04.md#第九轮--自习联动与回归)。
+
+首次启动可连接学校，或选「本机演示」试用。进入板面后点「录入作业」即可打开与学校共用的快速录入表单。样例板上，数学自动选中行政班，物理需选择走班 A 组或 B 组。样例只保存本机草稿。旧演示的草稿会在首次打开新版样例工作区时导入，原文件仍可留作备查。连接学校后，同一表单使用学校的去向和草稿。
 
 ## Windows 发布候选
 

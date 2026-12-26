@@ -21,7 +21,7 @@ internal sealed partial class BoardViewModel
         // This display takes an already-scoped snapshot. The normal workspace,
         // connection and writer commands are never initialized.
         OpenPreparationsCommand = OpenEntryCommand = ToggleBoardFullScreenCommand = CloseEntryCommand = Command(_ => { }, _ => false);
-        OpenCardCommand = OpenDetailCommand = Command(OpenDetail, value => value is BoardCard card && AllCards.Contains(card));
+        OpenCardCommand = OpenDetailCommand = Command(OpenDetail, value => !NoticeCenterOpen && value is BoardCard card && AllCards.Contains(card));
         CloseDetailCommand = Command(_ => CloseDetail());
 
         OpenNoticesCommand = Command(_ => OpenStudyNotice(Notices.FirstOrDefault()), _ => HasNotice);
@@ -38,6 +38,7 @@ internal sealed partial class BoardViewModel
         ClearDetail();
         SelectNotice(notice);
         NoticeCenterOpen = true;
+        UpdateReadingSteps();
         Changed(nameof(NoticeCenterOpen));
     }
 }

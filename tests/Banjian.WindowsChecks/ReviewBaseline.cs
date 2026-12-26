@@ -159,7 +159,7 @@ internal static partial class DesktopChecks
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(frame, JsonSerializerOptions.Web) + "\n"));
             var session = await StudyEditSession.ReadAsync(input, CancellationToken.None);
             var window = new MainWindow { DataContext = model };
-            window.ConfigureForStudyEdit(session);
+            if (!window.ConfigureForStudyEdit(session)) throw new InvalidOperationException("Invalid test placement.");
             CloakBeforeShow(window);
             window.Show();
             await WaitForNotice(() => !window.IsVisible);
