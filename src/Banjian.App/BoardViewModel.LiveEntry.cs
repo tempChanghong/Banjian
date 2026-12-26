@@ -155,6 +155,14 @@ internal sealed partial class BoardViewModel
         {
             if (LiveRecovery?.LiveOperation is not { } operation) return "";
             Guid id = operation.RequestId;
+            if (_confirmRetry == id && _liveWorkspace is { } workspace)
+            {
+                var choice = operation.Choice;
+                string body = operation.Draft.Body.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                var text = new System.Globalization.StringInfo(body);
+                if (text.LengthInTextElements > 20) body = text.SubstringByTextElements(0, 20) + "…";
+                return $"重发 {choice.Subject} · {choice.Target} · {workspace.Scope.Date:yyyy-MM-dd}\n{body}";
+            }
             if (_liveLookup == id) return "正在查询原回执…";
             if (_liveRetry == id) return "正在发送原作业…";
             if (_liveRecoveryDetail is { } detail && detail.RequestId == id) return detail.Detail;
@@ -250,6 +258,7 @@ internal sealed partial class BoardViewModel
             var subject = (LiveEntrySubject)value!;
             if (subject.Id == _liveSubjectId || !FlushDrafts()) return;
             SetFeedback("");
+            _confirmRetry = null;
             _selectedLiveRecovery = null;
             SetLiveSubject(subject.Id);
             UpdateLiveEntry();
@@ -260,6 +269,7 @@ internal sealed partial class BoardViewModel
             if (!FlushDrafts()) return;
             var row = (EntryRow)value!;
             bool changed = _liveSelected != row;
+            if (changed) _confirmRetry = null;
             SetFeedback("");
             _selectedLiveRecovery = null;
             _liveDestinationToReview = null;
@@ -281,16 +291,18 @@ internal sealed partial class BoardViewModel
             operation.RequestId == LiveRecovery?.LiveOperation?.RequestId);
         RetryLiveCommand = Command(value =>
         {
-            Guid requestId = ((EntryRow)value!).LiveOperation!.RequestId;
+            if (value is not EntryRow { LiveOperation: { } original }) return;
+            Guid requestId = original.RequestId;
             if (_confirmRetry != requestId)
             {
                 _confirmRetry = requestId;
-                _liveRecoveryDetail = (requestId, "确认后按原编号和原去向发送。");
+                _liveRecoveryDetail = null;
                 UpdateLiveEntry();
                 return;
             }
+            if (!FlushDrafts()) return;
             _confirmRetry = null;
-            _ = PublishLiveAsync(((EntryRow)value!).LiveOperation!.Choice, requestId);
+            _ = PublishLiveAsync(original.Choice, requestId);
         },
             value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
                 operation.RequestId == LiveRecovery?.LiveOperation?.RequestId && CanRetryLiveOperation(operation));
@@ -596,7 +608,12 @@ internal sealed partial class BoardViewModel
         if (!HasLiveRecovery) SetFeedback("");
         _draftTimer.Stop();
         _draftTimer.Start();
-        if (!TryNotifySteadyDraftEdit(previous, draft)) UpdateLiveEntry();
+        if (_confirmRetry is not null)
+        {
+            _confirmRetry = null;
+            UpdateLiveEntry();
+        }
+        else if (!TryNotifySteadyDraftEdit(previous, draft)) UpdateLiveEntry();
     }
 
     // Keystrokes usually only change text. Skip the full 70-property/completion fan-out unless an
@@ -684,6 +701,7 @@ internal sealed partial class BoardViewModel
               ?? unresolved.FirstOrDefault(item => item.State == SchoolEntryState.Pending)
               ?? unresolved[0]
             : null;
+        if (_confirmRetry != operation?.RequestId) _confirmRetry = null;
         if (operation is null)
         {
             _selectedLiveRecovery = null;
@@ -815,7 +833,12 @@ internal sealed partial class BoardViewModel
                 if (!IsCurrent()) return;
                 workspace.Accept(item.RequestId);
                 sent = true;
-                if (IsVisible()) CompleteLiveSave($"{currentChoice.Subject}已保存到{currentChoice.Target}");
+                if (IsVisible())
+                {
+                    string message = $"{currentChoice.Subject}已保存到{currentChoice.Target}";
+                    if (retry is not null && IsEditingAnotherDraft(item)) SetFeedback(message);
+                    else CompleteLiveSave(message);
+                }
             }
             catch (SchoolNoticeException error) when (fresh.SupportsTerminalRejection &&
                 error.Status == HttpStatusCode.Conflict && error.Code == "SCREEN_PUBLICATION_DUPLICATE_FINAL")
@@ -928,14 +951,17 @@ internal sealed partial class BoardViewModel
         {
             _checkedMissing = null;
             string message = $"{item.Choice.Subject}已保存到{item.Choice.Target} · 原编号已查回";
-            if (LiveDestinationNeedsConfirmation ||
-                _liveSelected?.LiveChoice is { } selected && !SameLiveDestination(selected, item.Choice))
+            if (IsEditingAnotherDraft(item))
                 SetFeedback(message);
             else
                 CompleteLiveSave(message);
         }
         return true;
     }
+
+    private bool IsEditingAnotherDraft(SchoolEntryOperation item) =>
+        LiveDestinationNeedsConfirmation || _liveSelected?.LiveChoice is not { } selected ||
+        !SameLiveDestination(selected, item.Choice);
 
     private void CompleteLiveSave(string message)
     {

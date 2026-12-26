@@ -92,7 +92,7 @@ internal static partial class DesktopChecks
             await Invoke(restoredRetry);
             Require(feed.Attempts.Length == 1 && model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId,
                 "Restoring authorization requires a fresh confirmation and does not replay the armed retry", checks);
-            AssertRecoveryUI(board, model, restoredRetry, "确认后按原编号和原去向发送");
+            AssertRecoveryUI(board, model, restoredRetry, "重发 数学");
             await Snapshot(board, output, "02-retry-after-target-restored.png");
             await Invoke(restoredRetry);
             await WaitForNotice(() => !model.HasLiveJob);

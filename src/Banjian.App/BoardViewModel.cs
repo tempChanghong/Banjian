@@ -58,7 +58,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
         IsSelected = selected;
         LiveOperation = operation;
         MayRetry = mayRetry;
-        RetryLabel = confirmRetry ? "确认发送原作业" : operation?.State == SchoolEntryState.Unsent ? "发送这笔" : "再次发送这笔";
+        RetryLabel = confirmRetry ? $"确认重发{Subject}" : operation?.State == SchoolEntryState.Unsent ? "发送这笔" : "再次发送这笔";
         Changed("");
     }
 

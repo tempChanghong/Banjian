@@ -515,7 +515,7 @@
                         <TextBlock Classes="compact-line" Foreground="#F2B56B" FontSize="13" TextTrimming="CharacterEllipsis"
                                    ToolTip.Tip="{Binding LiveRecovery.RequestDisplay}">
                             <Run FontWeight="Bold" Text="{Binding LiveRecovery.Status}"/>
-                            <Run Text="  "/><Run Text="{Binding LiveRecovery.RequestDisplay}"/>
+                            <Run Text="  "/><Run Text="{Binding LiveRecovery.Name}"/>
                         </TextBlock>
                     </StackPanel>
                     <Button Grid.Column="1" Classes="classroom-action primary" MinHeight="44" IsVisible="{Binding LiveRecovery.HasPending}"
