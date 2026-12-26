@@ -113,6 +113,14 @@ internal static partial class DesktopChecks
                 await Click("OpenEntry");
                 await Shot("small-entry");
                 Require(IsFullyInside(Get("LiveCloseEditor"), window), "Small window keeps an editor exit", checks);
+                await Invoke(SubjectButton(window, "数学"));
+                await WaitForNotice(() => model.CanEditLiveDraft);
+                var destination = Named<TextBlock>(window, "LiveDestination");
+                Require(destination.Text == model.LiveSaveDestination && destination.Text!.StartsWith("数学") &&
+                        IsCompleteText([destination], model.LiveSaveDestination) &&
+                        IsFullyInside(Get("LivePublish"), window) && IsFullyInside(Get("LiveCloseEditor"), window),
+                    "At 420 DIP the complete subject, target and board date fit above both actions", checks);
+                await Shot("small-entry-target");
                 window.Close();
 
                 // Record the shipping layout's behavior before generalizing the new composition.

@@ -51,6 +51,9 @@ internal static partial class DesktopChecks
                 var save = Named<Button>(window, "LivePublish");
                 var footer = Named<Border>(window, "LiveFooter");
                 var groupB = DestinationButton("b");
+                await Invoke(Named<Button>(window, "LiveGoToTarget"));
+                Require(DestinationButton("a").IsFocused && model.EditableLiveSelection is null,
+                    "The footer focuses the first teaching group without choosing it", checks);
                 Require(model.LiveTargets.All(target => !target.IsSelected) && model.EditableLiveSelection is null &&
                         !editor.IsEffectivelyEnabled && !save.IsEffectivelyEnabled &&
                         !model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,

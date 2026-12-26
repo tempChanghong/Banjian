@@ -175,9 +175,12 @@ internal sealed partial class BoardViewModel
     internal void RefreshSchoolDate()
     {
         if (!_schoolNotices || _noticeScreen is null) return;
+        // A deadline can expire while the teacher is still typing, without a draft change.
+        if (ShowLiveComposer && _lastDueBeforeNow != IsNewSchoolEntryDueBeforeNow) UpdateLiveEntry();
         DateOnly today = SchoolToday;
         if (today == _lastSchoolToday) return;
         _lastSchoolToday = today;
+        Changed(nameof(LiveQuickDeadlines));
         if (_boardDate == today && _studyDate is null) _followSchoolToday = true;
         Changed(nameof(BoardDateContext));
         if (_followSchoolToday && _boardDate != today)

@@ -125,6 +125,7 @@ internal sealed partial class BoardViewModel : ViewState
     public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) *
         (LiveComposerInset > 0 || (IsDesignBoard && _height < 450) ? 1 : .88);
     public bool LiveComposerCompact => (LiveComposerInset > 0 || IsDesignBoard) && LiveComposerMaxHeight <= 340;
+    public bool StackLiveFooter => LiveComposerWidth < 550 && LiveComposerMaxHeight >= 160;
     public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
@@ -231,6 +232,8 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowWindowChrome));
         Changed(nameof(LiveComposerMaxHeight));
         Changed(nameof(LiveComposerCompact));
+        Changed(nameof(StackLiveFooter));
+        Changed(nameof(LiveFooterDestination));
         Changed(nameof(ShowLiveKeyboardClose));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
@@ -315,8 +318,12 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(HasDetail));
     }
 
+    private long _entrySession;
+
     private void ChangeSection(Section section)
     {
+        // A reopened editor may have exactly the same workspace, subject and target.
+        _entrySession++;
         _section = section;
         Changed(nameof(EntryOpen));
         Changed(nameof(Editing));
@@ -399,7 +406,7 @@ internal sealed partial class BoardViewModel : ViewState
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(ShowLiveKeyboardClose),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose),
             nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight), nameof(LiveEditorVerticalScrollBarVisibility),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
             Changed(property);

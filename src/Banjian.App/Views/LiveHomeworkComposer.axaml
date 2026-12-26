@@ -32,6 +32,13 @@
         <SolidColorBrush x:Key="CalendarViewNavigationButtonForegroundPressed" Color="#F5CC91"/>
     </UserControl.Resources>
     <UserControl.Styles>
+        <StyleInclude Source="avares://Banjian.App/Styles/Blackboard.axaml"/>
+        <Style Selector="TextBox.extra-field">
+            <Setter Property="MinHeight" Value="52"/>
+        </Style>
+        <Style Selector="TextBox.extra-field.filled">
+            <Setter Property="MinHeight" Value="80"/>
+        </Style>
         <Style Selector="Calendar.classroom-calendar CalendarDayButton, Calendar.classroom-calendar CalendarButton">
             <Setter Property="MinWidth" Value="44"/>
             <Setter Property="MinHeight" Value="44"/>
@@ -73,7 +80,7 @@
             <Setter Property="LineHeight" Value="29.4"/>
         </Style>
         <Style Selector="Border.field-caption">
-            <Setter Property="Background" Value="#202320"/>
+            <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
             <Setter Property="Margin" Value="12,-8,0,0"/>
             <Setter Property="Padding" Value="4,0"/>
             <Setter Property="HorizontalAlignment" Value="Left"/>
@@ -122,10 +129,17 @@
             <Setter Property="MaxLines" Value="1"/>
             <Setter Property="TextWrapping" Value="NoWrap"/>
         </Style>
-        <Style Selector="WrapPanel#FooterWarnings">
-            <Setter Property="DockPanel.Dock" Value="Bottom"/>
+        <Style Selector="DockPanel#SaveContext">
+            <Setter Property="Margin" Value="0,0,8,0"/>
         </Style>
-        <Style Selector="Grid.composer-compact WrapPanel#FooterWarnings">
+        <Style Selector="Grid.stacked-footer > DockPanel#SaveContext">
+            <Setter Property="Grid.ColumnSpan" Value="5"/>
+            <Setter Property="Margin" Value="0,4"/>
+        </Style>
+        <Style Selector="Grid.stacked-footer > Button">
+            <Setter Property="Grid.Row" Value="1"/>
+        </Style>
+        <Style Selector="WrapPanel#FooterWarnings">
             <Setter Property="DockPanel.Dock" Value="Right"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
@@ -151,13 +165,19 @@
             Classes.keyboard-close-only="{Binding ShowLiveKeyboardClose}"
             AutomationProperties.AutomationId="LiveEntrySurface">
         <Grid RowDefinitions="Auto,*,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
-            <StackPanel x:Name="ComposerHeading" Orientation="Horizontal" Spacing="12" Margin="20,0"
+            <StackPanel x:Name="ComposerHeading" Margin="20,0"
                         Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding LiveComposerHeading}"
                         AutomationProperties.AutomationId="LiveHeader">
-                <views:ClassroomIcon Width="26" Height="26" VerticalAlignment="Center"
-                                     Data="{x:Static views:ClassroomIcon.EditAssignment}"
-                                     Foreground="{DynamicResource ClassroomPrimaryFill}"/>
-                <TextBlock Text="{Binding LiveComposerHeading}" FontSize="20" FontWeight="Medium" Foreground="#EEF0EC" VerticalAlignment="Center"/>
+                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12" MinHeight="64">
+                    <views:ClassroomIcon Width="26" Height="26" VerticalAlignment="Center"
+                                         Data="{x:Static views:ClassroomIcon.EditAssignment}"
+                                         Foreground="{DynamicResource ClassroomPrimaryFill}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding LiveComposerHeading}" FontSize="21" FontWeight="Bold"
+                               Foreground="{DynamicResource ClassroomControlText}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding LiveEntryDateText}" FontSize="16" TextAlignment="Right"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LiveSaveDestination}"
+                               Foreground="{DynamicResource ClassroomControlMuted}" VerticalAlignment="Center"/>
+                </Grid>
             </StackPanel>
 
             <ScrollViewer x:Name="FormScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -222,7 +242,7 @@
 
                     <StackPanel IsVisible="{Binding ShowLiveTargetPicker}" Margin="0,0,0,20">
                         <TextBlock Classes="form-section" Text="{Binding LiveDestinationPickerLabel}"/>
-                        <ItemsControl ItemsSource="{Binding LiveTargets}" Margin="-5,0,-5,-10">
+                        <ItemsControl x:Name="TargetChoices" ItemsSource="{Binding LiveTargets}" Margin="-5,0,-5,-10">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <UniformGrid Columns="{Binding $parent[Window].DataContext.LiveTargetColumns}"/>
@@ -296,8 +316,12 @@
                     </Border>
 
                     <StackPanel Margin="0,0,0,20" IsVisible="{Binding !ShowSchoolEditReview}">
-                        <TextBlock x:Name="BodyHeading" Classes="form-section" Text="{Binding LiveBodyHeading}"
-                                   AutomationProperties.AutomationId="LiveBodyHeading"/>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock x:Name="BodyHeading" Classes="form-section" Text="{Binding LiveBodyHeading}"
+                                       AutomationProperties.AutomationId="LiveBodyHeading"/>
+                            <TextBlock Text="必填" FontSize="14" LineHeight="24" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                       IsVisible="{Binding !LiveDestinationNeedsConfirmation}"/>
+                        </StackPanel>
                         <Grid>
                             <TextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
                                      AutomationProperties.AutomationId="LiveAssignmentEditor" AutomationProperties.Name="作业内容"
@@ -342,12 +366,13 @@
                             </ItemsControl>
                         </StackPanel>
                         <Grid>
-                            <TextBox Classes="classroom-field form-field" AutomationProperties.AutomationId="LiveOptional"
-                                     AutomationProperties.Name="选做内容" MinHeight="80" MaxLength="6000"
+                            <TextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasLiveOptionalText}"
+                                     AutomationProperties.AutomationId="LiveOptional"
+                                     AutomationProperties.Name="选做内容" MaxLength="6000"
                                      AcceptsReturn="True" IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
-                                     Text="{Binding OptionalText, Mode=TwoWay}" PlaceholderText="选做内容（可选）"/>
+                                     Text="{Binding OptionalText, Mode=TwoWay}" PlaceholderText="选做内容"/>
                             <Border Classes="field-caption" IsVisible="{Binding HasLiveOptionalText}">
-                                <TextBlock Text="选做内容（可选）" Foreground="#BCBFBA" FontSize="12"/>
+                                <TextBlock Text="选做内容" Foreground="#BCBFBA" FontSize="12"/>
                             </Border>
                         </Grid>
                     </StackPanel>
@@ -355,18 +380,19 @@
                     <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}" AutomationProperties.AutomationId="LivePreparation">
                         <TextBlock Classes="form-section" Text="需带清单" Margin="0"/>
                         <Grid>
-                            <TextBox Classes="classroom-field form-field" AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
-                                     MinHeight="80" MaxLength="500" AcceptsReturn="True"
+                            <TextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasBringText}"
+                                     AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
+                                     MaxLength="500" AcceptsReturn="True"
                                      IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
                                      Text="{Binding BringText, Mode=TwoWay}" PlaceholderText="需带物品（可选）"/>
                             <Border Classes="field-caption" IsVisible="{Binding HasBringText}">
                                 <TextBlock Text="需带物品（可选）" Foreground="#BCBFBA" FontSize="12"/>
                             </Border>
                         </Grid>
-                        <StackPanel x:Name="CarryDateSection" Spacing="7">
+                        <StackPanel x:Name="CarryDateSection" Spacing="7" IsVisible="{Binding HasBringText}">
                             <TextBlock Text="携带日期" FontSize="14" Foreground="#C3C6C1"/>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBox Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
+                                <TextBox x:Name="CarryDateInput" Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
                                          AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
                                          IsReadOnly="{Binding !CanEditLiveDraft}"
                                          Text="{Binding BringDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -398,7 +424,7 @@
                     </StackPanel>
 
                     <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}"
-                                AutomationProperties.AutomationId="LiveDeadlineSection">
+                                x:Name="DeadlineSection" Margin="0,20,0,0" AutomationProperties.AutomationId="LiveDeadlineSection">
                         <TextBlock Classes="form-section" Text="截止时间" Margin="0"/>
                         <ItemsControl ItemsSource="{Binding LiveQuickDeadlines}"
                                       AutomationProperties.AutomationId="LiveQuickDeadlines">
@@ -409,11 +435,11 @@
                                 <DataTemplate>
                                     <Button Classes="classroom-action choice form-word" MinHeight="44" MinWidth="92" Margin="0,0,8,8"
                                             IsEnabled="{Binding $parent[Window].DataContext.CanEditLiveDraft}"
-                                            Content="{Binding Label}"
+                                            Content="{Binding Caption}"
                                             Command="{Binding $parent[Window].DataContext.ApplyQuickDeadlineCommand}"
-                                            CommandParameter="{Binding}"
+                                            CommandParameter="{Binding Preset}"
                                             AutomationProperties.AutomationId="LiveQuickDeadline"
-                                            AutomationProperties.Name="{Binding Label}"/>
+                                            AutomationProperties.Name="{Binding Caption}"/>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -436,7 +462,7 @@
                                             Placement="TopEdgeAlignedRight" Opening="OnDeadlineFlyoutOpening">
                                         <StackPanel Spacing="10" MinWidth="320">
                                             <Calendar x:Name="DeadlineCalendar" Classes="classroom-calendar" MinWidth="320"
-                                                      SelectionMode="SingleDate"
+                                                      SelectionMode="SingleDate" SelectedDatesChanged="OnDeadlineDateSelected"
                                                       AutomationProperties.AutomationId="LiveDeadlineCalendarPicker"/>
                                             <WrapPanel ItemSpacing="6" LineSpacing="6">
                                                 <Button Content="07:30" Tag="07:30" Classes="classroom-action choice"
@@ -448,8 +474,8 @@
                                                 <Button Content="21:30" Tag="21:30" Classes="classroom-action choice"
                                                         MinHeight="44" MinWidth="64" Click="SetDeadlineClock"/>
                                             </WrapPanel>
-                                            <WrapPanel ItemSpacing="6" LineSpacing="6" HorizontalAlignment="Center">
-                                                <Button Content="-" Tag="-1" Classes="classroom-action choice"
+                                            <StackPanel Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                                                <Button Content="−1" Tag="-1" Classes="classroom-action choice"
                                                         MinHeight="44" MinWidth="44" Click="AdjustDeadlineHour"
                                                         AutomationProperties.AutomationId="LiveDeadlineHourDown"
                                                         AutomationProperties.Name="截止时间小时减一"/>
@@ -460,11 +486,12 @@
                                                     <TextBlock x:Name="DeadlineHourText" Text="18" FontSize="17" FontWeight="SemiBold"
                                                                Foreground="#EEF0EC" VerticalAlignment="Center" TextAlignment="Center"/>
                                                 </Border>
-                                                <Button Content="+" Tag="1" Classes="classroom-action choice"
+                                                <Button Content="+1" Tag="1" Classes="classroom-action choice"
                                                         MinHeight="44" MinWidth="44" Click="AdjustDeadlineHour"
                                                         AutomationProperties.AutomationId="LiveDeadlineHourUp"
                                                         AutomationProperties.Name="截止时间小时加一"/>
-                                                <Button Content="-5" Tag="-5" Classes="classroom-action choice"
+                                                <TextBlock Text=":" VerticalAlignment="Center" FontSize="20" FontWeight="Bold"/>
+                                                <Button Content="−5" Tag="-5" Classes="classroom-action choice"
                                                         MinHeight="44" MinWidth="44" Click="AdjustDeadlineMinute"
                                                         AutomationProperties.AutomationId="LiveDeadlineMinuteDown"
                                                         AutomationProperties.Name="截止时间分钟减五"/>
@@ -479,20 +506,20 @@
                                                         MinHeight="44" MinWidth="44" Click="AdjustDeadlineMinute"
                                                         AutomationProperties.AutomationId="LiveDeadlineMinuteUp"
                                                         AutomationProperties.Name="截止时间分钟加五"/>
-                                            </WrapPanel>
+                                            </StackPanel>
                                             <Button Classes="classroom-action primary" MinHeight="44"
-                                                    HorizontalAlignment="Stretch" Content="应用截止时间"
+                                                    HorizontalAlignment="Stretch" x:Name="ApplyDeadlineButton" Content="应用截止时间"
                                                     Click="ApplyCustomDeadline"
                                                     AutomationProperties.AutomationId="LiveApplyCustomDeadline"/>
                                         </StackPanel>
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>
-                            <Button Classes="classroom-action quiet" MinHeight="44" IsVisible="{Binding HasLiveDueAt}"
+                            <Button Classes="classroom-action quiet" MinHeight="44" IsVisible="{Binding HasLiveDeadlineInput}"
                                     IsEnabled="{Binding CanEditLiveDraft}" Command="{Binding ClearDueAtCommand}"
                                     Content="清除" AutomationProperties.AutomationId="LiveClearDeadline"/>
                         </WrapPanel>
-                        <TextBlock AutomationProperties.AutomationId="LiveDeadlineHint"
+                        <TextBlock AutomationProperties.AutomationId="LiveDeadlineHint" Padding="0,0,0,10"
                                    IsVisible="{Binding HasLiveDueAtWarning}" Text="{Binding LiveDueAtWarning}"
                                    Foreground="#F2B56B" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
@@ -575,13 +602,18 @@
                     BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="0,1,0,0"
                     AutomationProperties.AutomationId="LiveFooter">
                 <Grid>
-                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
-                    <DockPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto,Auto,Auto"
+                      Classes.stacked-footer="{Binding StackLiveFooter}" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
+                    <DockPanel x:Name="SaveContext" VerticalAlignment="Center">
                         <WrapPanel x:Name="FooterWarnings">
                             <Button x:Name="SchoolEditDiscardDraft" Classes="classroom-action quiet" Padding="0,0,8,0"
                                     IsVisible="{Binding CanDiscardSchoolEditDraft}" Content="放弃本机草稿"
                                     Command="{Binding RequestSchoolEditDiscardCommand}"
                                     AutomationProperties.AutomationId="SchoolEditDiscardDraft"/>
+                            <Button Classes="classroom-action warning" IsVisible="{Binding ShowLiveBodyLink}"
+                                    Content="请填写作业内容 ›" AutomationProperties.AutomationId="LiveGoToBody" Click="GoToBody"/>
+                            <Button Classes="classroom-action warning" IsVisible="{Binding ShowLiveDeadlineLink}"
+                                    Content="请调整截止时间 ›" AutomationProperties.AutomationId="LiveGoToDeadline" Click="GoToDeadline"/>
                             <Button Classes="classroom-action warning" HorizontalAlignment="Left" IsVisible="{Binding ShowLiveBringDateLink}"
                                     Content="去选携带日期 ›" AutomationProperties.AutomationId="LiveGoToBringDate"
                                     Click="GoToCarryDate"/>
@@ -594,7 +626,7 @@
                         <StackPanel Spacing="2" VerticalAlignment="Center">
                             <TextBlock x:Name="FooterDestination" Text="{Binding LiveFooterDestination}" Foreground="#EEF0EC"
                                        FontSize="13" FontWeight="Medium" TextTrimming="CharacterEllipsis"
-                                       ToolTip.Tip="{Binding LiveFooterDestination}" AutomationProperties.AutomationId="LiveDestination"/>
+                                       ToolTip.Tip="{Binding LiveSaveDestination}" AutomationProperties.AutomationId="LiveDestination"/>
                             <TextBlock Classes="footer-status" Text="{Binding LiveFooterStatus}"
                                        Foreground="#C3C6C1" FontSize="13" TextTrimming="CharacterEllipsis"
                                        ToolTip.Tip="{Binding LiveFooterStatus}" AutomationProperties.AutomationId="LiveStatus">
@@ -614,12 +646,14 @@
                             AutomationProperties.Name="呼出或收起触控键盘"/>
                     <Button Grid.Column="2" Classes="classroom-action quiet" VerticalAlignment="Center" Margin="0,0,8,0"
                             Command="{Binding CloseEntryCommand}" Content="收起" AutomationProperties.AutomationId="LiveCloseEditor"/>
-                    <TextBlock Grid.Column="3" Text="先选教学班" IsVisible="{Binding ShowLiveChooseTargetHint}"
-                               Foreground="#E9D3B6" FontSize="12" FontWeight="Medium"
-                               VerticalAlignment="Center" Margin="2,0,10,0" TextWrapping="NoWrap"
-                               IsHitTestVisible="False" Focusable="False"
-                               AutomationProperties.AutomationId="LiveChooseTargetHint"
-                               AutomationProperties.LiveSetting="Polite"/>
+                    <Button Grid.Column="3" Classes="classroom-action warning" IsVisible="{Binding ShowLiveChooseTargetHint}"
+                            VerticalAlignment="Center" Margin="0,0,6,0" Click="GoToTarget"
+                            AutomationProperties.Name="选择教学班" AutomationProperties.AutomationId="LiveGoToTarget">
+                        <TextBlock Text="{Binding LiveTargetHint}" FontSize="14" FontWeight="Medium"
+                                   IsHitTestVisible="False" Focusable="False"
+                                   AutomationProperties.AutomationId="LiveChooseTargetHint"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                    </Button>
                     <Button Grid.Column="4" Classes="classroom-action" Classes.primary="{Binding !ShowLiveRecovery}"
                             Classes.quiet="{Binding ShowLiveRecovery}" MinWidth="128" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LivePublish" AutomationProperties.Name="{Binding LivePublishLabel}"
@@ -637,7 +671,7 @@
                       AutomationProperties.AutomationId="SchoolEditDiscardConfirmation">
                     <StackPanel VerticalAlignment="Center" Spacing="3" Margin="0,4,0,4">
                         <TextBlock Text="只删除本机这份草稿" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#F5EDE1"/>
-                        <TextBlock Text="{Binding LiveFooterDestination}" TextWrapping="Wrap" Foreground="#C9BBA8" FontSize="12"/>
+                        <TextBlock Text="{Binding LiveSaveDestination}" TextWrapping="Wrap" Foreground="#C9BBA8" FontSize="12"/>
                         <TextBlock Text="{Binding SchoolEditDiscardError}" Foreground="#F0AB97" TextWrapping="Wrap"
                                    IsVisible="{Binding SchoolEditDiscardError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="SchoolEditDiscardError"/>

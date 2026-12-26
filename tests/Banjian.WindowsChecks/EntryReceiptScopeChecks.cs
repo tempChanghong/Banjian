@@ -35,6 +35,7 @@ internal static partial class DesktopChecks
                 await CheckRejectedAfterRebinding();
                 await CheckCapabilityLoss();
                 await CheckLockedCapabilityCache();
+                await CheckLateEntryResults();
                 await CheckCapabilityDuringReceiptRead();
                 await CheckPublishPreflightLoss();
                 await CheckFeedScopeRevalidation();
@@ -351,6 +352,85 @@ internal static partial class DesktopChecks
                     ReadWorkspace(profile, original.Scope).Results.Single().RequestId == original.RequestId && feed.Attempts.Length == 1,
                 "Unlocking the cache allows a verified grant to replace the old targets while preserving pending data", checks);
             board.Close();
+        }
+
+        async Task CheckLateEntryResults()
+        {
+            foreach (var route in new[] { "publish", "lookup", "retry", "duplicate", "edit" })
+            {
+                using var feed = new EntryReceiptFeed();
+                if (route == "edit") feed.EditBaseline = EditFixtureBaseline.WithPreparation;
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, profile) = await OpenScenario(http);
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                SchoolEntryScope scope;
+                try
+                {
+                    if (route is "publish" or "edit")
+                    {
+                        await Invoke(Named<Button>(board, "OpenEntry"));
+                        await Invoke(SubjectButton(board, "数学"));
+                        Named<TextBox>(board, "LiveAssignmentEditor").Text = "延迟回包的作业";
+                        scope = model.EditableLiveSelection!.Value.Scope;
+                        feed.LosePostResponse = false;
+                        feed.ReleasePost = release;
+                        await Invoke(Named<Button>(board, "LivePublish"));
+                        await WaitForNotice(() => feed.Attempts.Length == 1);
+                    }
+                    else
+                    {
+                        scope = (await PublishWithoutReply(board, model, feed)).Scope;
+                        if (route == "lookup")
+                        {
+                            feed.Receipt = EntryReceiptOutcome.Accepted;
+                            feed.ReleaseReceipt = release;
+                            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+                            await WaitForNotice(() => feed.ReceiptRequests.Length == 1);
+                        }
+                        else
+                        {
+                            await Invoke(Named<Button>(board, "LiveVerifyReceipt"));
+                            await WaitForNotice(() => model.LiveRecovery?.MayRetry == true);
+                            await EditChinese(board, model, "语文新稿");
+                            feed.LosePostResponse = false;
+                            if (route == "duplicate")
+                            {
+                                feed.PostDenial = (HttpStatusCode.Conflict, "SCREEN_PUBLICATION_DUPLICATE_FINAL", true);
+                                feed.Receipt = EntryReceiptOutcome.Accepted;
+                                feed.ReleaseReceipt = release;
+                            }
+                            else feed.ReleasePost = release;
+                            await Invoke(Named<Button>(board, "LiveRetryOperation"));
+                            await Invoke(Named<Button>(board, "LiveRetryOperation"));
+                            await WaitForNotice(() => feed.Attempts.Length == 2 &&
+                                (route != "duplicate" || feed.ReceiptRequests.Length == 2));
+                        }
+                    }
+                    if (route is "publish" or "lookup" or "edit")
+                    {
+                        await Invoke(Named<Button>(board, "LiveCloseEditor"));
+                        await Invoke(Named<Button>(board, route == "edit" ? "HomeworkEditAction" : "OpenEntry"));
+                        await WaitForNotice(() => model.EntryOpen && (route != "edit" || model.IsSchoolCardEditing && model.CanEditLiveDraft));
+                        if (route == "edit") Named<TextBox>(board, "LiveAssignmentEditor").Text = "另一条已发布作业的新修改";
+                        else Require(model.LiveSubjects.Single(s => s.IsSelected).Id == "math",
+                            $"{route}: the new session reopened the same subject", checks);
+                    }
+                }
+                finally { release.TrySetResult(); }
+
+                await WaitForNotice(() => !model.HasLiveJob);
+                await WaitForLayout();
+                Require(ReadWorkspace(profile, scope).Results.Single() is { State: SchoolEntryState.Saved } saved &&
+                        saved.RequestId == feed.Attempts[0].RequestId && saved.Recovered == (route is "lookup" or "duplicate") &&
+                        model.EntryOpen && model.IsSchoolCardEditing == (route == "edit") && model.CanEditLiveDraft &&
+                        model.EditorText == (route switch { "edit" => "另一条已发布作业的新修改",
+                            "retry" or "duplicate" => "语文新稿", _ => "" }),
+                    $"{route}: only the original number settles and the active editor remains usable", checks);
+                await Invoke(Named<Button>(board, "LiveCloseEditor"));
+                await Invoke(Named<Button>(board, "OpenEntry"));
+                Require(model.EntryOpen && !model.IsEditingBoardCard, $"{route}: normal close restores quick entry", checks);
+                board.Close();
+            }
         }
 
         async Task CheckCapabilityDuringReceiptRead()
@@ -776,6 +856,7 @@ internal static partial class DesktopChecks
         internal bool BackgroundSessionRevoked { get; set; }
         internal int SessionReads => Volatile.Read(ref _sessionReads);
         internal TaskCompletionSource? ReleaseSession { get; set; }
+        internal TaskCompletionSource? ReleasePost { get; set; }
         internal TaskCompletionSource? ReleaseReceipt { get; set; }
         internal EntryCapabilityReply Capability { get; set; }
         internal HttpStatusCode FeedStatus { get; set; } = HttpStatusCode.OK;
@@ -821,6 +902,8 @@ internal static partial class DesktopChecks
                 _attempts.Enqueue(new(id, binding, post.GetProperty("boardDate").GetString()!,
                     post.GetProperty("subjectId").GetString()!, post.GetProperty("targetWorkspaceIds")[0].GetString()!,
                     post.GetProperty("content").GetString()!));
+                if (ReleasePost is { } heldPost)
+                    await heldPost.Task.WaitAsync(cancellationToken);
                 if (PostDenial is { } denial)
                     return new(denial.Status) { Content = denial.Canonical
                         ? JsonContent.Create(new { success = false, code = denial.Code })
@@ -847,7 +930,7 @@ internal static partial class DesktopChecks
                 _receiptRequests.Enqueue(id);
                 if (ReleaseReceipt is { } heldReceipt)
                     await heldReceipt.Task.WaitAsync(cancellationToken);
-                var original = Attempts.SingleOrDefault(post => post.RequestId == id && post.Binding == binding);
+                var original = Attempts.Distinct().SingleOrDefault(post => post.RequestId == id && post.Binding == binding);
                 if (original is null || Receipt == EntryReceiptOutcome.Missing)
                     return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { success = false,
                         code = "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND" }) };

@@ -153,10 +153,31 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         _ = window.RequestTouchKeyboardToggleForEditor(fallback);
     }
 
-    private void GoToCarryDate(object? sender, RoutedEventArgs args)
+    private void RevealField(Control field)
     {
         CancelBodyReveal();
-        CarryDateSection.BringIntoView();
+        field.Focus(NavigationMethod.Tab);
+        field.BringIntoView();
+        QueueKeyboardReveal();
+    }
+
+    private void GoToBody(object? sender, RoutedEventArgs args) => RevealField(LiveAssignmentEditor);
+    private void GoToCarryDate(object? sender, RoutedEventArgs args)
+    {
+        RevealField(CarryDateInput);
+        if (CarryDateSection.Bounds.Height <= FormScroll.Viewport.Height) CarryDateSection.BringIntoView();
+    }
+
+    private void GoToDeadline(object? sender, RoutedEventArgs args)
+    {
+        RevealField(CustomDeadlineButton);
+        if (DeadlineSection.Bounds.Height <= FormScroll.Viewport.Height) DeadlineSection.BringIntoView();
+    }
+
+    private void GoToTarget(object? sender, RoutedEventArgs args)
+    {
+        if (TargetChoices.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyEnabled) is { } target)
+            RevealField(target);
     }
 
     private void OnCalendarOpening(object? sender, EventArgs args)
@@ -167,7 +188,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         try
         {
             BringCalendar.SelectedDate = model.BringDateValue?.Year >= 2000 ? model.BringDateValue : null;
-            BringCalendar.DisplayDate = BringCalendar.SelectedDate ?? DateTime.Today;
+            BringCalendar.DisplayDate = BringCalendar.SelectedDate ?? model.SchoolNow.ToOffset(HomeworkQuickDeadlines.SchoolOffset).Date;
         }
         finally
         {
@@ -219,24 +240,34 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         UpdateDeadlineClockText();
     }
 
-    private void AdjustDeadlineHour(object? sender, RoutedEventArgs args)
+    private void AdjustDeadlineHour(object? sender, RoutedEventArgs args) => StepDeadline(sender, 60);
+    private void AdjustDeadlineMinute(object? sender, RoutedEventArgs args) => StepDeadline(sender, 1);
+
+    private DateTime SelectedDeadline => (DeadlineCalendar.SelectedDate ?? DeadlineCalendar.DisplayDate)
+        .Date.AddHours(_deadlineHour).AddMinutes(_deadlineMinute);
+
+    private void StepDeadline(object? sender, int unit)
     {
         if (sender is not Button { Tag: string text } || !int.TryParse(text, out int delta)) return;
-        _deadlineHour = ((_deadlineHour + delta) % 24 + 24) % 24;
+        var current = SelectedDeadline;
+        int minutes = delta * unit;
+        // Keep the selected wall time representable in UTC at the school's offset.
+        if (minutes > 0 && current > DateTime.MaxValue.AddMinutes(-minutes) ||
+            minutes < 0 && current < DateTime.MinValue.Add(HomeworkQuickDeadlines.SchoolOffset).AddMinutes(-minutes)) return;
+        var next = current.AddMinutes(minutes);
+        _deadlineHour = next.Hour;
+        _deadlineMinute = next.Minute;
+        if (next.Date != current.Date) SyncDeadlineCalendar(next.Date);
         UpdateDeadlineClockText();
     }
 
-    private void AdjustDeadlineMinute(object? sender, RoutedEventArgs args)
-    {
-        if (sender is not Button { Tag: string text } || !int.TryParse(text, out int delta)) return;
-        _deadlineMinute = ((_deadlineMinute + delta) % 60 + 60) % 60;
-        UpdateDeadlineClockText();
-    }
+    private void OnDeadlineDateSelected(object? sender, SelectionChangedEventArgs args) => UpdateDeadlineClockText();
 
     private void UpdateDeadlineClockText()
     {
         DeadlineHourText.Text = _deadlineHour.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
         DeadlineMinuteText.Text = _deadlineMinute.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        ApplyDeadlineButton.Content = $"应用 · {SelectedDeadline:yyyy年M月d日 HH:mm}";
     }
 
     private void ApplyCustomDeadline(object? sender, RoutedEventArgs args)
