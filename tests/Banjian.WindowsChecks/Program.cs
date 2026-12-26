@@ -19,6 +19,8 @@ internal static partial class DesktopChecks
     {
         if (OperatingSystem.IsWindows() && args is [var designOutput, "--preview-04"])
             return CheckDesignBoard(designOutput);
+        if (OperatingSystem.IsWindows() && args is [var reviewOutput, "--review-round2"])
+            return CaptureReviewBaseline(reviewOutput, verify: true);
         if (OperatingSystem.IsWindows() && args is [var baselineOutput, "--review-baseline"])
             return CaptureReviewBaseline(baselineOutput);
         if (OperatingSystem.IsWindows() && args is [var boardLayoutOutput, "--board-layout-round1"])

@@ -51,7 +51,7 @@ try {
     foreach ($check in @('entry-local', 'entry-destination-refresh', 'entry-receipt-scope', 'entry-deadlines',
             'notice-reading-interaction', 'notice-disconnect', 'startup-login', 'startup-preset',
             'startup-disconnect-and-recovery', 'entry-keyboard-geometry', 'touch-keyboard-trigger',
-            'entry-scroll-perf', 'display-settings', 'crowded-reading')) {
+            'entry-scroll-perf', 'display-settings', 'crowded-reading', 'review-round2')) {
         Invoke-Check $check @('run', '--project', 'tests/Banjian.WindowsChecks', '-c', 'Release', '--no-build',
             '--', (Join-Path $evidence $check), "--$check")
     }

@@ -11,14 +11,14 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
-    // Diagnostic only: report observed state rather than turning known defects
-    // into required behavior. Every request is handled in memory.
-    private static int CaptureReviewBaseline(string output)
+    // Retain the first-round observations and optionally enforce the corrected behavior.
+    private static int CaptureReviewBaseline(string output, bool verify = false)
     {
         Directory.CreateDirectory(output);
         string root = Path.Combine(output, "review-" + Guid.NewGuid().ToString("N"));
         AppBuilder.Configure(() => new App { Profile = root }).UsePlatformDetect().SetupWithoutStarting();
         var observations = new Dictionary<string, object>();
+        var checks = new List<string>();
         string? error = null;
         using var stop = new CancellationTokenSource();
         Dispatcher.UIThread.Post(async () =>
@@ -34,7 +34,7 @@ internal static partial class DesktopChecks
             catch (Exception ex) { error = ex.ToString(); Console.Error.WriteLine(error); }
             finally
             {
-                var json = JsonSerializer.Serialize(new { observations, error }, new JsonSerializerOptions { WriteIndented = true });
+                var json = JsonSerializer.Serialize(new { observations, checks, error }, new JsonSerializerOptions { WriteIndented = true });
                 Console.WriteLine(json);
                 File.WriteAllText(Path.Combine(output, "baseline.json"), json);
                 stop.Cancel();
@@ -58,6 +58,10 @@ internal static partial class DesktopChecks
                     model.NoticePin = "1234";
                     preset = new("https://b.invalid/", "乙校", "BBB", SchoolAccessPresetSource.LocalDownloader);
                     model.RefreshStartupPresetOnActivation();
+                    if (verify) Require(model.NoticeServer == "https://a.invalid/" && model.NoticeSchoolCode == "AAA" &&
+                        model.StartupPresetSchoolName == "甲校" && model.NoticeLoginCode == "test-screen" &&
+                        model.NoticePin == "1234" && handler.Host is null && model.ShowDetectedPreset,
+                        "A newly detected school stays separate from the entered credentials", checks);
                     observations["02"] = new { model.NoticeServer, accountRetained = model.NoticeLoginCode.Length > 0,
                         pinRetained = model.NoticePin.Length > 0, requestSent = handler.Host != null };
                     return;
@@ -69,6 +73,8 @@ internal static partial class DesktopChecks
                 model.NoticePin = "1234";
                 model.ConnectNoticesCommand.Execute(null);
                 await WaitForNotice(() => handler.Host != null);
+                if (verify) Require(handler.Host == "a.invalid" && model.NoticeSchoolCode == "AAA" &&
+                    model.StartupPresetSchoolName == "甲校", "The active preset owns the actual request", checks);
                 observations["01"] = new { preset = preset.BackendUrl, model.StartupPresetSchoolName, requestHost = handler.Host };
             }
             finally { window.Close(); }
@@ -95,6 +101,14 @@ internal static partial class DesktopChecks
                 await Invoke(SubjectButton(window, "语文"));
                 if (!model.CanEditLiveDraft) await Invoke(Target(window, "行政班 · 试验班"));
                 Named<TextBox>(window, "LiveAssignmentEditor").Text = "语文草稿";
+                var scope = model.EditableLiveSelection!.Value.Scope;
+                if (verify)
+                {
+                    model.Resize(840, 600, true, 215);
+                    await WaitForLayout();
+                    Require(!model.LiveComposerCompact && model.LiveRecovery?.Subject == "数学",
+                        "The expanded 341 DIP row still identifies the original record", checks);
+                }
                 model.Resize(840, 600, true, 216);
                 await WaitForLayout();
                 var retry = Named<Button>(window, "LiveRetryOperation");
@@ -103,9 +117,27 @@ internal static partial class DesktopChecks
                 var selected = model.ActiveSubject;
                 var confirmation = model.LiveRecoveryDetail;
                 bool compact = model.LiveComposerCompact;
+                if (verify)
+                {
+                    Require(compact && selected == "语文" && confirmation.Contains("数学") &&
+                        confirmation.Contains("试验班") && confirmation.Contains(scope.Date.ToString("yyyy-MM-dd")) &&
+                        confirmation.Contains("整理数学错题") && feed.Attempts.Length == 1,
+                        "The compact confirmation identifies the original math submission before retry", checks);
+                    Named<TextBox>(window, "LiveAssignmentEditor").Text = "语文草稿修改";
+                    await Invoke(retry);
+                    Require(feed.Attempts.Length == 1 && model.LiveRecoveryDetail == confirmation,
+                        "Typing in another draft cancels the armed retry", checks);
+                }
                 feed.LosePostResponse = false;
                 await Invoke(retry);
                 await WaitForNotice(() => feed.Attempts.Length == 2);
+                if (verify)
+                {
+                    await WaitForNotice(() => !model.HasLiveJob);
+                    Require(feed.Attempts[0] == feed.Attempts[1] && model.Editing && model.EditorText == "语文草稿修改" &&
+                        new SchoolEntryWorkspace(path, scope).Drafts.Any(d => d.Body == "语文草稿修改"),
+                        "Retry preserves the original request and keeps the other draft open and on disk", checks);
+                }
                 observations["03"] = new { compact, selected, confirmation, resent = feed.Attempts[1].Subject,
                     originalUnchanged = feed.Attempts[0] == feed.Attempts[1] };
             }
@@ -131,6 +163,7 @@ internal static partial class DesktopChecks
             CloakBeforeShow(window);
             window.Show();
             await WaitForNotice(() => !window.IsVisible);
+            if (verify) Require(!saved && !window.IsVisible, "Failed disk writes cannot block controlled withdrawal", checks);
             observations["04"] = new { saved, closedAfterParentEof = !window.IsVisible, hostStatus = "not measured" };
         }
 
@@ -159,6 +192,40 @@ internal static partial class DesktopChecks
                 observations["05"] = new { before, after = reader.Offset.Y, revision = feed.Revision,
                     hasUpdateLabel = overlay.GetVisualDescendants().OfType<TextBlock>().Any(t =>
                         t.IsEffectivelyVisible && (t.Text?.Contains("已更新") == true || t.Text?.Contains("从头查看") == true)) };
+                if (!verify) return;
+                Require(model.DetailUpdated && before > 0 && Math.Abs(before - reader.Offset.Y) < 1,
+                    "Same-ID revision preserves the offset and offers a return to the start", checks);
+                await Invoke(Named<Button>(window, "ReadUpdatedFromStart"));
+                Require(!model.DetailUpdated && reader.Offset.Y < 1 && reader.IsFocused,
+                    "Acknowledging a revision starts at the top with keyboard focus", checks);
+                async Task Poll()
+                {
+                    await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+                    model.RefreshNoticesCommand.Execute(null);
+                    await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+                    await WaitForLayout();
+                }
+                await Poll();
+                Require(!model.DetailUpdated, "An unchanged feed does not announce again", checks);
+                foreach (var change in new Action[] { () => feed.Prefix = "更正首段。", () => feed.Title = "新标题",
+                             () => feed.Deadline = DateTimeOffset.UtcNow.AddDays(1) })
+                {
+                    change();
+                    await Poll();
+                    Require(model.DetailUpdated, "A changed opening line, title or deadline prompts review", checks);
+                    await Invoke(Named<Button>(window, "ReadUpdatedFromStart"));
+                }
+                feed.Withdrawn = true;
+                await Poll();
+                Require(!model.HasDetail && !model.DetailUpdated && model.AllCards.Count == 0,
+                    "Withdrawal clears both the article and the prompt", checks);
+                feed.Withdrawn = false;
+                await Poll();
+                await Invoke(CardButtons(window).Single());
+                feed.Forbidden = true;
+                await Poll();
+                Require(!model.HasDetail && !model.DetailUpdated && model.AllCards.Count == 0,
+                    "Denied access clears previously readable content immediately", checks);
             }
             finally { window.Close(); }
         }
