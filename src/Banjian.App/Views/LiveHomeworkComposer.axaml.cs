@@ -42,7 +42,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         };
     }
 
-    internal void Open()
+    internal void Open(bool focusRecovery = false)
     {
         CancelBodyReveal();
         ClearQuickInputHint();
@@ -51,9 +51,10 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             if (version != _openFocusVersion || !IsEffectivelyVisible || IsKeyboardFocusWithin) return;
+            if (focusRecovery && RecoveryStrip.IsEffectivelyVisible && RecoveryStrip.Focus()) return;
             if (!ComposerHeading.Focus()) FormScroll.Focus();
         }, DispatcherPriority.Loaded);
-        if (DataContext is BoardViewModel { CanResumeLiveDraft: true })
+        if (!focusRecovery && DataContext is BoardViewModel { CanResumeLiveDraft: true })
             QueueBodyReveal(animate: false);
     }
 

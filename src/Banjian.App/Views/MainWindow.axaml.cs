@@ -303,10 +303,11 @@ internal sealed partial class MainWindow : Window
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
     {
         if (args.Source is not Button { Command: { } command } button || DataContext is not BoardViewModel model) return;
-        if (command == model.OpenCardCommand && !model.EntryOpen)
+        if ((command == model.OpenCardCommand || command == model.OpenEntryCommand) && !model.EntryOpen)
             RememberQuickEntryOpener(button);
         if (command == model.OpenNoticesCommand || command == model.OpenNoticeFromBoardCommand ||
-            command == model.OpenDetailCommand || command == model.OpenHomeworkHistoryCommand)
+            command == model.OpenDetailCommand || command == model.OpenPreparationsCommand ||
+            command == model.OpenHomeworkHistoryCommand)
             RememberBoardOverlayOpener(button);
     }
 

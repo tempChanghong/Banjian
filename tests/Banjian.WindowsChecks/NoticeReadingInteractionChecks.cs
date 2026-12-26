@@ -711,9 +711,13 @@ internal static partial class DesktopChecks
 
             feed.BoardFeedUnavailable = true;
             await Invoke(Named<Button>(window, "BoardPreviousDate"));
-            await WaitForNotice(() => !model.HasBoardForSelectedDate &&
-                board.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible &&
-                    label.Name == "BoardEmptyHeadline" && label.Text == "尚未取得这一天的作业"));
+            await WaitForNotice(() => !model.HasBoardForSelectedDate && model.ShowBoardSyncRetry);
+            await WaitForLayout();
+            Require(Named<TextBlock>(window, "BoardSyncTitle").Text == "暂未同步作业" &&
+                    Named<Button>(window, "BoardSyncRetry").IsEffectivelyEnabled &&
+                    !board.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                        label.IsEffectivelyVisible && label.Name == "BoardEmptyHeadline"),
+                "An unconfirmed day offers retry without a second empty-board headline", checks);
             Require(InlineNotice().IsEffectivelyVisible && WithinWindow(InlineNotice()).Height < noticeOnly.Height &&
                     Named<Button>(window, "ReadInlineSchoolNotice").CommandParameter is SchoolNotice { Revision: 3 },
                 "An unconfirmed day keeps the active notice beside the status instead of looking like a confirmed empty day", checks);

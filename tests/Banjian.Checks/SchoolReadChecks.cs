@@ -14,6 +14,7 @@ internal static class SchoolReadChecks
     public static async Task RunAsync()
     {
         await ReadOptionalMetadataAsync();
+        await ReadBoardAndPreparationsAsync();
         await RejectMismatchedDateAsync();
         await ClassifyBindingFailureAsync();
         await ExpireNoticeWhileReceivingAsync();
@@ -23,6 +24,50 @@ internal static class SchoolReadChecks
         await ReadPublicationHistoryAsync();
         await ReadRetryAfterAsync();
         await SchoolPublicationEditChecks.RunAsync();
+    }
+
+    private static async Task ReadBoardAndPreparationsAsync()
+    {
+        const string bring = """{"preparation":{"text":"直尺","date":"2030-12-01"}}""";
+        string first = Assignment("first", bring).Replace("\"targets\": [", """
+            "targets": [{"workspaceId":"group","workspace":{"type":"COURSE_GROUP","name":"实验 A 班"}},
+                        {"workspaceId":"foreign","workspace":{"type":"COURSE_GROUP","name":"其他班"}},
+            """);
+        string Earlier(string id, string metadata) => Assignment(id, metadata)
+            .Replace("\"boardDate\": \"2030-11-30\"", "\"boardDate\": \"2030-11-29\"");
+        var items = new[] {
+            first, Assignment("second", "{}"), Earlier("prior", bring),
+            Earlier("past", bring.Replace("2030-12-01", "2030-11-29")),
+            Earlier("later", bring).Replace("07:59:00", "08:01:00"),
+            Earlier("different", bring).Replace("\"class\"", "\"other\"")
+        };
+        string legacy = BoardResponse(items).Replace("[\"class\"]", "[\"class\",\"group\"]");
+        string response = legacy;
+        using var http = new HttpClient(new ScriptedHandler(() => Json(HttpStatusCode.OK, response)));
+        var client = new SchoolNoticeClient(http);
+        Task<SchoolBoardSnapshot> Read() => client.ReadAsync(Origin, Session, BoardDate, CancellationToken.None);
+        var board = await Read();
+        Require(!board.IncludesPreparations && board.Preparations is [{ PublicationId: "first" }],
+            "older servers only advertise dated preparations on the selected board");
+        response = legacy.Replace("\"items\":", "\"includesPreparations\":true,\"total\":6,\"items\":");
+        board = await Read();
+        Require(board.Assignments.Length == 2 && board.Assignments.All(a => a.SubjectId == "math") &&
+            board.Assignments.Single(a => a.Id == "first").CourseGroups == "实验 A 班" &&
+            board.Assignments.Single(a => a.Id == "second").CourseGroups == "",
+            "one publication across two targets is distinct from another publication of the same subject");
+        Require(board.Preparations is [{ PublicationId: "prior" }, { PublicationId: "first", CourseGroups: "实验 A 班" }],
+            "cross-day list excludes expired, unpublished and out-of-scope materials without adding homework");
+        string complete = response;
+        foreach (var partial in new[] {
+            complete.Replace("\"total\":6", "\"total\":7"),
+            complete.Replace("\"includesPreparations\":true", "\"includesPreparations\":\"true\"")
+        })
+        {
+            response = partial;
+            try { await Read(); }
+            catch (InvalidDataException) { continue; }
+            throw new InvalidOperationException("a truncated or malformed board must not be applied");
+        }
     }
 
     private static async Task ReadRetryAfterAsync()

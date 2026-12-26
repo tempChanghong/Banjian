@@ -3,15 +3,7 @@
              xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.BoardSpread"
              x:CompileBindings="False"
-             Foreground="#F5EFE4" FontFamily="Source Han Sans SC, Microsoft YaHei UI, Segoe UI">
-
-  <UserControl.Background>
-    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-      <GradientStop Color="#1F1C17" Offset="0" />
-      <GradientStop Color="#1B1814" Offset="0.55" />
-      <GradientStop Color="#171511" Offset="1" />
-    </LinearGradientBrush>
-  </UserControl.Background>
+             Foreground="#F6F0E3" Background="#191F1D" FontFamily="MiSans Normal, Microsoft YaHei UI, Segoe UI">
 
   <UserControl.Resources>
     <SolidColorBrush x:Key="CorrectionBackground" Color="#D8A086"/>
@@ -23,6 +15,7 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
+    <StyleInclude Source="avares://Banjian.App/Styles/Blackboard.axaml" />
     <!-- Align icons and labels to the center of their hit targets. -->
     <Style Selector="Button">
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -30,9 +23,16 @@
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
+    <Style Selector="Button.classroom-action.dock-action">
+      <Setter Property="Height" Value="48"/>
+      <Setter Property="MinWidth" Value="48"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
     <Style Selector="Button.classroom-action.board-mode-button">
-      <Setter Property="Padding" Value="10,0"/>
-      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="FontSize" Value="17"/>
       <Setter Property="Foreground" Value="{DynamicResource ClassroomControlMuted}"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button:pointerover">
@@ -110,12 +110,6 @@
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="14,8"/>
       <Setter Property="Margin" Value="0,6,0,4"/>
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.18"/>
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.18"/>
-        </Transitions>
-      </Setter>
     </Style>
     <Style Selector="Border.board-sync-strip.warning">
       <Setter Property="Background" Value="#2D1F17"/>
@@ -179,68 +173,32 @@
     </Style>
   </UserControl.Styles>
 
-<Grid Margin="32,16,32,5" RowDefinitions="53,Auto,*,Auto">
-  <Grid Grid.Row="0" ColumnDefinitions="*,Auto,*">
-    <Grid Grid.Column="0"
-          ColumnDefinitions="Auto,Auto,*,Auto"
-          ColumnSpacing="10"
-          VerticalAlignment="Center"
-          Margin="0,0,12,0">
-      <TextBlock Grid.Column="0"
-                 x:Name="BoardBrand"
-                 Text="BANJIAN"
-                 LetterSpacing="-0.65"
-                 Padding="0,0,6,0"
-                 FontFamily="Spotify Mix, Segoe UI"
-                 FontWeight="ExtraBold"
-                 FontStyle="Italic"
-                 FontSize="30.5"
-                 Foreground="#D9B46C"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap" />
-      <Border Grid.Column="1"
-              Width="1"
-              Height="22"
-              Background="#33FFFFFF"
-              VerticalAlignment="Center" />
-      <TextBlock Grid.Column="2"
-                 x:Name="BoardClass"
-                 Text="{Binding ClassName}"
-                 ToolTip.Tip="{Binding ClassName}"
-                 FontWeight="Bold"
-                 FontSize="22"
-                 Foreground="#F6F1E7"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap"
-                 TextTrimming="CharacterEllipsis" />
-      <TextBlock Grid.Column="3"
-                 x:Name="BoardMastheadDate"
-                 Text="{Binding BoardDateText}"
-                 FontSize="19"
-                 Foreground="#B8B0A4"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap" />
+<Grid x:Name="Sheet" Margin="32,4,32,5" RowDefinitions="Auto,Auto,*,Auto">
+  <Grid x:Name="Mast" Height="65" ColumnDefinitions="*,Auto,*">
+    <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12" VerticalAlignment="Center">
+      <Image x:Name="BrandMark" Width="32" Height="32" Source="avares://Banjian.App/Assets/banjian-titlebar.png"/>
+      <TextBlock Grid.Column="1" x:Name="BoardBrand" Text="Banjian" FontFamily="{DynamicResource BoardNumbers}"
+                 FontWeight="Bold" FontSize="30" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="2" x:Name="BoardClass" Text="{Binding ClassName}" ToolTip.Tip="{Binding ClassName}"
+                 FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </Grid>
-
-    <TextBlock Grid.Column="1" x:Name="BoardClock" LetterSpacing="1.1" Padding="5.33,0,0,2"
-               FontFamily="Spotify Mix, Segoe UI" FontWeight="Black" FontSize="41" Foreground="#F5EFE4"
-               HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
-      <Button AutomationProperties.AutomationId="BoardModeOnePage" Classes="classroom-action board-mode-button"
-              Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
-        <Grid Height="42" RowDefinitions="*,2,5">
-          <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
-          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
-        </Grid>
-      </Button>
-      <Button AutomationProperties.AutomationId="BoardModeDistance" Classes="classroom-action board-mode-button"
-              Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}">
-        <Grid Height="42" RowDefinitions="*,2,5">
-          <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
-          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
-        </Grid>
-      </Button>
+      <Viewbox Grid.Column="1" x:Name="Flight" Width="280" Margin="24,6" Opacity=".8" IsHitTestVisible="False">
+        <Canvas Width="550" Height="102">
+          <Path Stroke="#C4C8B3" StrokeThickness="1.5" StrokeDashArray="4,6"
+                Data="M9 58 C77 14 123 49 185 68 S303 77 288 42 C275 13 234 24 246 51 S333 98 426 47"/>
+          <Path Stroke="#C4C8B3" StrokeThickness="1.5" Data="M122 28l1-10 4 9 9 1-9 4-1 9-4-8-10-2z M389 72l3 9m-6-3 9-4 M205 48l4 8m-6-1 8-6 M520 24l1 6m-4-2 7-2"/>
+          <Path Stroke="#F2B56B" StrokeThickness="2.2" StrokeJoin="Round"
+                Data="M427 32Q460 21 500 10L475 67 458 47 446 58 449 41Z M449 41L500 10 457 47 M447 56L458 47 M467 63l-9 9m3-11-7 5 M422 25l-13-3m20-3-7-9 M94 65q2 10 10 10-9 2-10 11-1-10-10-11 9-2 10-10z M340 18q1 10 9 11-9 1-10 11-1-9-9-11 9-1 10-11z"/>
+        </Canvas>
+      </Viewbox>
+    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="15" VerticalAlignment="Center">
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="BoardMastheadDate" Text="{Binding BoardDateText}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+        <TextBlock x:Name="DateContext" Text="{Binding BoardDateContext}" FontSize="13" HorizontalAlignment="Right"
+                   Foreground="#B4C4BB" AutomationProperties.AutomationId="BoardDateContext"/>
+      </StackPanel>
+      <TextBlock x:Name="BoardClock" FontFamily="{DynamicResource BoardNumbers}" FontWeight="Bold"
+                 FontSize="46" VerticalAlignment="Center" AutomationProperties.AutomationId="BoardClock"/>
     </StackPanel>
   </Grid>
 
@@ -301,24 +259,34 @@
       <views:AdaptiveHomeworkBoard/>
     </Grid>
 
-  <Grid Grid.Row="3" AutomationProperties.AutomationId="BoardDock" HorizontalAlignment="Center" Margin="0,8,0,0">
-    <Border Background="{DynamicResource ClassroomControlSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}"
-            BorderThickness="1" CornerRadius="14"/>
-    <StackPanel Margin="8,5" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-      <StackPanel IsVisible="{Binding ShowBoardDateNavigation}" Orientation="Horizontal" Spacing="4">
+  <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BoardRule}" Padding="0,5,0,0">
+    <Grid AutomationProperties.AutomationId="BoardDock" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+      <StackPanel x:Name="ModeAndDate" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+      <Button AutomationProperties.AutomationId="BoardModeOnePage" Classes="classroom-action board-mode-button"
+              Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
+        <Grid Height="42" RowDefinitions="*,2,5">
+          <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
+          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
+        </Grid>
+      </Button>
+      <Button AutomationProperties.AutomationId="BoardModeDistance" Classes="classroom-action board-mode-button"
+              Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}">
+        <Grid Height="42" RowDefinitions="*,2,5">
+          <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
+          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
+        </Grid>
+      </Button>
+      <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowBoardDateNavigation}">
         <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
                 AutomationProperties.Name="前一天" AutomationProperties.AutomationId="BoardPreviousDate"
                 Command="{Binding PreviousBoardDateCommand}" ToolTip.Tip="前一天">
           <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Previous}" Foreground="{Binding $parent[Button].Foreground}"/>
         </Button>
 
-        <Button Classes="classroom-action" Height="48" AutomationProperties.Name="{Binding BoardDockTodayLabel}"
+        <Button Classes="classroom-action dock-action" AutomationProperties.Name="{Binding BoardDockTodayLabel}"
                 AutomationProperties.AutomationId="BoardToday" Command="{Binding TodayBoardDateCommand}">
           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Calendar}" Foreground="{Binding $parent[Button].Foreground}"/>
             <TextBlock Text="{Binding BoardDockTodayLabel}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding BoardDockDate}" IsVisible="{Binding BoardDateIsToday}" FontSize="14"
-                       Opacity=".78" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>
 
@@ -328,36 +296,68 @@
           <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Next}" Foreground="{Binding $parent[Button].Foreground}"/>
         </Button>
       </StackPanel>
-
-      <Border Width="1" Height="28" Background="{DynamicResource ClassroomControlOutline}"
-              IsVisible="{Binding ShowBoardDateNavigation}" VerticalAlignment="Center"/>
-
-      <StackPanel Orientation="Horizontal" Spacing="4">
-        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
+      </StackPanel>
+      <TextBlock Grid.Column="1" x:Name="PreparationSummary" Text="{Binding PreparationSummary}" Margin="6,0"
+                 TextAlignment="Center" Foreground="#B4D8C5" FontSize="16" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" ClipToBounds="True"/>
+      <StackPanel x:Name="BoardActions" Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+        <StackPanel x:Name="PreparationAction">
+        <Button Classes="classroom-action dock-action" IsVisible="{Binding ShowPreparations}" Foreground="#B4D8C5"
+                Command="{Binding OpenPreparationsCommand}"
+                AutomationProperties.AutomationId="OpenPreparations" Content="{Binding PreparationLabel}"/>
+        </StackPanel>
+        <Button x:Name="NoticesDockButton" Classes="classroom-action dock-action"
                 AutomationProperties.Name="通知中心" AutomationProperties.AutomationId="DockNotices"
                 Command="{Binding OpenNoticesCommand}" ToolTip.Tip="通知中心">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Bell}" Foreground="{Binding $parent[Button].Foreground}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <views:ClassroomIcon x:Name="BellIcon" Data="{x:Static views:ClassroomIcon.Bell}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="通知" VerticalAlignment="Center"/>
+          </StackPanel>
         </Button>
 
-        <Button x:Name="ToolsDockButton" Classes="classroom-action" Width="48" Height="48" Padding="0"
+        <Button x:Name="ToolsDockButton" Classes="classroom-action dock-action"
                 AutomationProperties.Name="课堂工具" AutomationProperties.AutomationId="DockTools" ToolTip.Tip="课堂工具">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Toolbox}" Foreground="{Binding $parent[Button].Foreground}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <views:ClassroomIcon x:Name="ToolboxIcon" Data="{x:Static views:ClassroomIcon.Toolbox}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="更多" VerticalAlignment="Center"/>
+          </StackPanel>
           <Button.Flyout>
             <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+              <ScrollViewer x:Name="MoreScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="4" MinWidth="188">
+                <StackPanel x:Name="CompactDates">
+                  <Button Classes="classroom-action menu-row" Content="{Binding PreparationLabel}" IsVisible="{Binding ShowPreparations}"
+                          Click="OpenPreparationsFromTools"/>
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="classroom-action menu-row" Content="整板" Command="{Binding BoardPrimaryTabCommand}" Click="CloseToolsAfterCommand"/>
+                    <Button Classes="classroom-action menu-row" Content="远观" Command="{Binding BoardSecondaryTabCommand}" Click="CloseToolsAfterCommand"/>
+                  </StackPanel>
+                  <StackPanel IsVisible="{Binding ShowBoardDateNavigation}">
+                    <Button Classes="classroom-action menu-row" Content="前一天" Command="{Binding PreviousBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                    <Button Classes="classroom-action menu-row" Content="回到今天" Command="{Binding TodayBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                    <Button Classes="classroom-action menu-row" Content="后一天" Command="{Binding NextBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                  </StackPanel>
+                  <Button Classes="classroom-action menu-row" Content="通知中心" Command="{Binding OpenNoticesCommand}" Click="CloseToolsAfterCommand"/>
+                </StackPanel>
                 <Button Classes="classroom-action menu-row" Content="学校接入"
                         IsEnabled="{Binding CanOpenBoardSchoolConnection}"
                         AutomationProperties.AutomationId="DockSchoolConnection" Click="OpenSchoolConnectionFromTools"/>
-                <Button Classes="classroom-action menu-row" Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}"
-                        Command="{Binding RefreshNoticesCommand}" Click="CloseToolsAfterCommand"/>
+                <StackPanel x:Name="CompactRefresh">
+                  <Button Classes="classroom-action menu-row" Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}"
+                          Command="{Binding RefreshNoticesCommand}" Click="CloseToolsAfterCommand"/>
+                </StackPanel>
               </StackPanel>
+              </ScrollViewer>
             </views:DockFlyout>
           </Button.Flyout>
         </Button>
 
-        <Button x:Name="DisplayDockButton" Classes="classroom-action" Width="48" Height="48" Padding="0"
+        <Button x:Name="DisplayDockButton" Classes="classroom-action dock-action"
                 AutomationProperties.Name="显示设置" AutomationProperties.AutomationId="DockDisplay" ToolTip.Tip="显示设置">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Display}" Foreground="{Binding $parent[Button].Foreground}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <views:ClassroomIcon x:Name="DisplayIcon" Data="{x:Static views:ClassroomIcon.Display}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="{Binding DisplayLabel}" VerticalAlignment="Center"/>
+          </StackPanel>
           <Button.Flyout>
             <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
               <StackPanel Spacing="6" MinWidth="204">
@@ -397,13 +397,22 @@
           </Button.Flyout>
         </Button>
 
-        <Button Classes="classroom-action" Width="48" Height="48" Padding="0" IsVisible="{Binding ShowSchoolNoticeBoard}"
+        <StackPanel x:Name="QuickRefresh">
+        <Button x:Name="RefreshDockButton" Classes="classroom-action dock-action" IsVisible="{Binding ShowSchoolNoticeBoard}"
                 AutomationProperties.Name="刷新作业与通知" Command="{Binding RefreshNoticesCommand}" ToolTip.Tip="刷新作业与通知">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Refresh}" Foreground="{Binding $parent[Button].Foreground}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Refresh}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="刷新" VerticalAlignment="Center"/>
+          </StackPanel>
         </Button>
-      </StackPanel>
+        </StackPanel>
 
-      <Button x:Name="SchoolEditDockButton" Classes="classroom-action" Height="48" Padding="12,0" Foreground="#F2B56B"
+      <Button x:Name="RecoveryDockButton" Classes="classroom-action dock-action" Foreground="#F2B56B"
+              IsVisible="{Binding ShowBoardRecovery}" Content="{Binding BoardRecoveryLabel}"
+              AutomationProperties.AutomationId="OpenBoardRecovery" ToolTip.Tip="查看未完成的录入"
+              Command="{Binding OpenEntryCommand}"/>
+
+      <Button x:Name="SchoolEditDockButton" Classes="classroom-action dock-action" Height="48" Padding="6,0" Foreground="#F2B56B"
               IsVisible="{Binding HasSchoolEditRecoveries}" IsEnabled="{Binding CanOpenSchoolEditEntries}"
               Content="{Binding SchoolEditEntriesLabel}" ToolTip.Tip="继续写草稿或核对修改结果"
               AutomationProperties.Name="{Binding SchoolEditEntriesLabel}" AutomationProperties.AutomationId="OpenSchoolEditRecovery"
@@ -462,16 +471,17 @@
         <TextBlock Text="连接学校" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </Button>
 
-      <Button Classes="classroom-action primary" Height="48" MinWidth="138" Padding="16,0"
+      <Button x:Name="EntryDockButton" Classes="classroom-action primary" Height="48" Padding="9,0"
               AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowEntryAction}"
               Command="{Binding OpenEntryCommand}">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>
+          <views:ClassroomIcon x:Name="EntryIcon" Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>
           <TextBlock Text="{Binding EntryActionLabel}" VerticalAlignment="Center"/>
         </StackPanel>
       </Button>
-    </StackPanel>
-  </Grid>
+      </StackPanel>
+    </Grid>
+  </Border>
 
 </Grid>
 </UserControl>

@@ -217,7 +217,7 @@ internal sealed partial class DesignBoard : UserControl
             ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = _size * .29,
             MinHeight = !_stack && first.Subject is "化学" or "语文" ? 44 : 0
         };
-        header.Children.Add(Sketch(first.Subject));
+        header.Children.Add(Sketch(first.Subject, _size));
         var subject = Label(first.Subject, 1.03, weight: FontWeight.Bold);
         Grid.SetColumn(subject, 1);
         header.Children.Add(subject);
@@ -318,7 +318,7 @@ internal sealed partial class DesignBoard : UserControl
         return edit;
     }
 
-    private Control Sketch(string name)
+    internal static Control Sketch(string name, double size)
     {
         var canvas = new Canvas { Width = 46, Height = 44 };
         var (ink, path) = name switch
@@ -340,6 +340,6 @@ internal sealed partial class DesignBoard : UserControl
             Canvas.SetTop(orbit, 14.5);
             canvas.Children.Add(orbit);
         }
-        return new Viewbox { Width = _size * 1.1, Height = _size * 1.1, Child = canvas };
+        return new Viewbox { Width = size * 1.1, Height = size * 1.1, Child = canvas };
     }
 }

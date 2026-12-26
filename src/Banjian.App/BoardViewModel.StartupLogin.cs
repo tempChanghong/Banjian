@@ -69,7 +69,7 @@ internal sealed partial class BoardViewModel
                 ApplySavedForLogin(saved);
                 _noticeScreen = saved;
                 _schoolNotices = true;
-                _boardDate = SchoolToday;
+                InitializeSchoolDate();
                 _startupFirstReadPending = true;
                 SetNoticeStatus("正在连接学校作业板");
                 UpdateNoticeList();

@@ -14,9 +14,10 @@ internal sealed partial class AdaptiveHomeworkBoard
         public int Width => CardActionSize * ((CanEdit ? 1 : 0) + (HasHistory ? 1 : 0));
     }
 
-    private sealed class HomeworkCardButton(CardActions actions) : Button
+    private sealed class HomeworkCardButton(CardActions actions, bool preview) : Button
     {
         protected override Type StyleKeyOverride => typeof(Button);
+        public bool IsExcerpt { get; } = preview;
         public CardActions Actions { get; } = actions;
         public Grid? ActionSurface { get; set; }
     }

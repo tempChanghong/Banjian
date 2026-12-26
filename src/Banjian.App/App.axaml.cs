@@ -34,7 +34,7 @@ internal sealed partial class App : Application
                 var window = new MainWindow(Presentation)
                 {
                     DataContext = new BoardViewModel(Profile, null, null, TimeProvider.System,
-                        startup: new StartupSchoolContext(StartupPolicy))
+                        startup: new StartupSchoolContext(StartupPolicy), studyDate: editSession.Frame.Date)
                 };
                 window.ConfigureForStudyEdit(editSession);
                 desktop.MainWindow = window;

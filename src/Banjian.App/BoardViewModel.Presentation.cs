@@ -8,6 +8,7 @@ internal sealed partial class BoardViewModel
 {
     private static readonly DateTimeFormatInfo ChineseDate = CultureInfo.GetCultureInfo("zh-CN").DateTimeFormat;
     private readonly TimeProvider _schoolClock;
+    private readonly DateOnly? _studyDate;
     private DateOnly _boardDate = TrialBoard.Scope.Date;
     private bool _followSchoolToday = true;
     private DateOnly? _lastSchoolToday;
@@ -23,7 +24,27 @@ internal sealed partial class BoardViewModel
     public string BoardDockDate => $"{_boardDate.Month}/{_boardDate.Day}";
     public bool BoardDateIsToday => _boardDate == (_schoolNotices ? SchoolToday : TrialBoard.Scope.Date);
     public string BoardDockTodayLabel => BoardDateIsToday ? "今天" : "回到今天";
-    private DateOnly SchoolToday => DateOnly.FromDateTime(_schoolClock.GetUtcNow().ToOffset(TimeSpan.FromHours(8)).DateTime);
+    internal string ClockText => (_schoolNotices ? SchoolNow.ToOffset(HomeworkQuickDeadlines.SchoolOffset)
+        : _schoolClock.GetLocalNow()).ToString("HH:mm", CultureInfo.InvariantCulture);
+    private DateOnly SchoolToday => DateOnly.FromDateTime(SchoolNow.ToOffset(HomeworkQuickDeadlines.SchoolOffset).DateTime);
+    private void InitializeSchoolDate()
+    {
+        _lastSchoolToday = SchoolToday;
+        _boardDate = _studyDate ?? _lastSchoolToday.Value;
+        _followSchoolToday = _studyDate is null;
+    }
+
+    private string _excerptLabel = "";
+    internal void UpdateBoardExcerpts(int count)
+    {
+        string label = count == 0 ? "" : $" · {count} 条预览";
+        if (_excerptLabel == label) return;
+        _excerptLabel = label;
+        Changed(nameof(BoardDateContext));
+    }
+
+    public string BoardDateContext => (IsStudyCompanion ? "本场自习" : !_schoolNotices ? "演示" :
+        _studyDate == _boardDate && !_followSchoolToday ? "自习指定" : BoardDateIsToday ? "今天" : "所选日期") + _excerptLabel;
     internal DateTimeOffset SchoolNow => _schoolClock.GetUtcNow();
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
     public bool ShowBoardDateNavigation => !IsStudyCompanion && (!_schoolNotices || _noticeScreen is not null);
@@ -51,7 +72,7 @@ internal sealed partial class BoardViewModel
         BoardSyncState.RateLimited or BoardSyncState.Expired or BoardSyncState.Reconnect;
     public bool ShowBoardSyncRetry => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.Expired;
     public bool ShowBoardSyncReconnect => BoardSync == BoardSyncState.Reconnect;
-    internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Cached or BoardSyncState.RateLimited or
+    internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Reading or BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.RateLimited or
         BoardSyncState.Expired or BoardSyncState.Reconnect or BoardSyncState.EmptyWithNotices;
     public string BoardSyncTitle => BoardSync switch
     {
@@ -82,10 +103,11 @@ internal sealed partial class BoardViewModel
     {
         foreach (string name in new[] { nameof(ShowBoardConnect), nameof(ShowBoardSyncStatus), nameof(ShowBoardSyncInline), nameof(BoardSyncTitle),
             nameof(BoardSyncDetail), nameof(IsBoardSyncWarning), nameof(ShowBoardSyncRetry), nameof(ShowBoardSyncReconnect),
-            nameof(BoardEmptyText) })
+            nameof(BoardEmptyText), nameof(BoardDateContext) })
             Changed(name);
     }
 
+    public string DisplayLabel => BoardDistanceActive ? "远观字号" : "显示";
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
     public bool BoardDistanceStandardActive => !_largeDistanceText;
@@ -93,7 +115,7 @@ internal sealed partial class BoardViewModel
     public string BoardDistancePreferenceNotice { get; private set; } = "";
     public bool HasBoardDistancePreferenceNotice => BoardDistancePreferenceNotice.Length > 0;
     internal bool? OnePageLayoutReplay { get; private set; }
-    public string BoardPrimaryTabText => OnePageLayoutReplay.HasValue ? "一页模式" : "一页全文";
+    public string BoardPrimaryTabText => OnePageLayoutReplay.HasValue ? "一页模式" : "整板";
     public string BoardSecondaryTabText => OnePageLayoutReplay.HasValue ? "适应模式" : "远观";
     public bool BoardPrimaryTabActive => OnePageLayoutReplay ?? BoardOnePageActive;
     public bool BoardSecondaryTabActive => !BoardPrimaryTabActive;
@@ -134,7 +156,8 @@ internal sealed partial class BoardViewModel
 
     private void SelectBoardDate(DateOnly date, bool followToday)
     {
-        _followSchoolToday = followToday;
+        _followSchoolToday = followToday || _schoolNotices && date == SchoolToday;
+        Changed(nameof(BoardDateContext));
         ChangeBoardDate(date);
     }
 
@@ -144,6 +167,8 @@ internal sealed partial class BoardViewModel
         DateOnly today = SchoolToday;
         if (today == _lastSchoolToday) return;
         _lastSchoolToday = today;
+        if (_boardDate == today && _studyDate is null) _followSchoolToday = true;
+        Changed(nameof(BoardDateContext));
         if (_followSchoolToday && _boardDate != today)
             ChangeBoardDate(today);
         else
@@ -158,6 +183,7 @@ internal sealed partial class BoardViewModel
     {
         if (_boardDate == date) return;
         _boardDate = date;
+        Changed(nameof(BoardDateContext));
         if (!ShowLiveComposer) SetFeedback("");
         SetLiveSaveNotice("");
         UpdateLiveDate();
@@ -184,6 +210,7 @@ internal sealed partial class BoardViewModel
     {
         if (_boardDistance == value) return;
         _boardDistance = value;
+        Changed(nameof(DisplayLabel));
         Changed(nameof(BoardOnePageActive));
         Changed(nameof(BoardDistanceActive));
         Changed(nameof(BoardPrimaryTabActive));

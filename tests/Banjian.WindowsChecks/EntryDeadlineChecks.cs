@@ -179,7 +179,8 @@ internal static partial class DesktopChecks
                 "Publishing sends the exact UTC ISO dueAt derived from the school quick deadline", checks);
 
             await WaitForNotice(() => model.AllCards.Any(card => card.SubjectId == "pub-due-a"));
-            var dueCard = CardButtons(board).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "pub-due-a");
+            var dueCard = board.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible &&
+                button.Command == model.OpenCardCommand && button.CommandParameter is BoardCard { SubjectId: "pub-due-a" });
             await Invoke(dueCard);
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
             Require(model.HasLiveDueAt && model.DueAtText.Length > 0,
@@ -194,7 +195,8 @@ internal static partial class DesktopChecks
                 "Editing only the deadline enables save and PATCHes the new dueAt", checks);
 
             await WaitForNotice(() => model.AllCards.Any(card => card.SubjectId == "pub-due-b"));
-            var clearCard = CardButtons(board).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "pub-due-b");
+            var clearCard = board.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible &&
+                button.Command == model.OpenCardCommand && button.CommandParameter is BoardCard { SubjectId: "pub-due-b" });
             await Invoke(clearCard);
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft && model.HasLiveDueAt);
             await Invoke(Named<Button>(board, "LiveClearDeadline"));

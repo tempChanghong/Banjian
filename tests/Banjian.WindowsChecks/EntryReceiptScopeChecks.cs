@@ -143,8 +143,14 @@ internal static partial class DesktopChecks
                     afterChinese.Drafts.Single().SubjectId == "math" && model.ShowEntryAction,
                 "Other subjects publish with their own request ID while preserving the revoked destination archive and draft", checks);
 
-            // Reopen and verify that a late receipt for the revoked Math destination still settles by original RequestId.
-            await Invoke(Named<Button>(board, "OpenEntry"));
+            // Reopening via the receipt shortcut must not send anything.
+            var recovery = Named<Button>(board, "OpenBoardRecovery");
+            Require(model.BoardRecoveryLabel == "待核实 · 1" && model.EntryActionLabel == "录入作业" &&
+                BoundsIn(recovery, board).Right <= BoundsIn(Named<Button>(board, "OpenEntry"), board).Left,
+                "pending count and regular entry have separate targets", checks);
+            await Invoke(recovery);
+            Require(Named<Border>(board, "LiveRecovery").IsFocused && feed.Attempts.Length == 2,
+                "the pending shortcut focuses the original result without resending", checks);
             Require(model.LiveRecovery?.LiveOperation is { RequestId: var stillPending, State: SchoolEntryState.Pending } &&
                     stillPending == original.RequestId,
                 "Reopening still presents the revoked destination read-only archive", checks);
@@ -664,7 +670,9 @@ internal static partial class DesktopChecks
         {
             var (board, model, profile) = await OpenScenario(http);
             await WaitForNotice(() => model.AllCards is [var card] && model.CanEditBoardCard(card));
-            await Invoke(CardButtons(board).Single());
+            Require(CardButtons(board).Single().Command == model.OpenDetailCommand,
+                "the board body opens the reader even for editable school homework", checks);
+            await Invoke(Named<Button>(board, "HomeworkEditAction"));
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
             var date = DateOnly.ParseExact(feed.LastFeedDate!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             return (board, model, (profile, new(EntryReceiptFeed.Origin, "school", "term", "original", "room", date)));
@@ -763,6 +771,7 @@ internal static partial class DesktopChecks
         internal int FeedReads => Volatile.Read(ref _feedReads);
         internal string? LastFeedDate { get; private set; }
         internal TaskCompletionSource? ReleaseNextFeed { get; set; }
+        internal Func<string, object>? BoardResponse { get; set; }
         internal bool ShowPublishedAssignments { get; set; }
         internal bool BackgroundSessionRevoked { get; set; }
         internal int SessionReads => Volatile.Read(ref _sessionReads);
@@ -820,9 +829,10 @@ internal static partial class DesktopChecks
                 return Success(new { creationRequestId = id.ToString("N"), creationScreenBindingId = binding });
             }
 
-            if (path == screen + "publications/edit-fixture" && EditBaseline is { } edit)
+            if ((path == screen + "publications/edit-fixture" || path == screen + "publications/edit-second") &&
+                EditBaseline is { } edit)
             {
-                if (request.Method == HttpMethod.Get) return Success(EditPublication(edit, LastFeedDate!));
+                if (request.Method == HttpMethod.Get) return Success(EditPublication(edit, LastFeedDate!, path.Split('/')[^1]));
                 if (request.Method == HttpMethod.Patch)
                 {
                     Interlocked.Increment(ref _editPatches);
@@ -869,6 +879,12 @@ internal static partial class DesktopChecks
             {
                 string? date = System.Web.HttpUtility.ParseQueryString(uri.Query)["boardDate"];
                 LastFeedDate = date;
+                if (BoardResponse is { } respond)
+                {
+                    if (System.Web.HttpUtility.ParseQueryString(uri.Query)["includePreparations"] != "true")
+                        throw new InvalidOperationException("The school board did not request preparations.");
+                    return Success(respond(date!));
+                }
                 object[] items = ShowPublishedAssignments
                     ? Attempts.Where(post => post.Date == date).Select(post => (object)new
                     {
@@ -913,12 +929,12 @@ internal static partial class DesktopChecks
             return Success(data);
         }
 
-        private object EditPublication(EditFixtureBaseline baseline, string date) => new
+        internal object EditPublication(EditFixtureBaseline baseline, string date, string id = "edit-fixture") => new
         {
-            id = "edit-fixture", revision = 1, boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
+            id, revision = 1, boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
             subjectId = "math", subject = new { id = "math", name = MathName },
             title = baseline == EditFixtureBaseline.NoHomework ? "今日无作业" : "课堂练习",
-            content = baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
+            content = id == "edit-second" ? "整理本周错题。" : baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
             contentJson = baseline == EditFixtureBaseline.NoHomework
                 ? (object)new { kind = "NO_HOMEWORK", version = 1 }
                 : new { optionalContent = "第 9 题", preparation = new { text = "直尺", date } },

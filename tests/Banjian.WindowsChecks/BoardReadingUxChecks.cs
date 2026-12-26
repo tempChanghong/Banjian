@@ -217,7 +217,7 @@ internal static partial class DesktopChecks
                     var date = spread.FindControl<TextBlock>("BoardMastheadDate") ??
                         throw new InvalidOperationException("The board date text is unavailable.");
                     var clock = spread.FindControl<TextBlock>("BoardClock") ??
-                        throw new InvalidOperationException("The central clock text is unavailable.");
+                        throw new InvalidOperationException("The board clock text is unavailable.");
                     var classroom = spread.FindControl<TextBlock>("BoardClass") ??
                         throw new InvalidOperationException("The classroom label is unavailable.");
                     var one = Named<Button>(window, "BoardModeOnePage");
@@ -230,15 +230,15 @@ internal static partial class DesktopChecks
                         primary.Right <= secondary.Left + 1 && secondary.Right <= screen.Right + 1 &&
                         primary.Height >= 44 && secondary.Height >= 44 &&
                         !InkIntersects(date, primary, window) && !InkIntersects(date, secondary, window);
-                    bool centered = Math.Abs(time.Center.X - screen.Center.X) <= 2 &&
+                    bool rightAligned = time.Left >= BoundsIn(date, window).Right && time.Right <= screen.Right && screen.Right - time.Right < 48 &&
                         !InksOverlap(clock, date, window);
                     bool dateFits = Text(date) == model.BoardDateText && Text(date).Contains("星期", StringComparison.Ordinal) &&
                         WholeTextFits(date, spread, window) && !InksOverlap(classroom, date, window);
                     bool classFits = classroom.IsEffectivelyVisible && Text(classroom).Length > 0 &&
                         InkFits(classroom, spread, window) && !InksOverlap(classroom, clock, window);
-                    Add($"UX13 {width}×{height}", model.ClassName == className && dateFits && centered && modeButtons && classFits,
+                    Add($"UX13 {width}×{height}", model.ClassName == className && dateFits && rightAligned && modeButtons && classFits,
                         $"Date {InkDescription(date, window)}; clock {time}; mode buttons {primary} and {secondary}; " +
-                        $"date intact={dateFits}, centered={centered}, mode buttons clear={modeButtons}, class clear={classFits}.");
+                        $"date intact={dateFits}, rightAligned={rightAligned}, mode buttons clear={modeButtons}, class clear={classFits}.");
                     if (configure is null) await Snapshot(window, output, $"04-class-heading-{width}.png");
                 }
                 finally { window.Close(); }

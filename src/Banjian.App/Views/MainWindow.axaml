@@ -80,7 +80,7 @@
                             PointerPressed="TitleBarPressed"
                             Padding="20,0,12,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                            <StackPanel IsVisible="{Binding StartupLoginOpen}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
                                 <Image Width="20" Height="20"
                                        Source="avares://Banjian.App/Assets/banjian-titlebar.png"
                                        VerticalAlignment="Center"
@@ -96,7 +96,7 @@
                                     Height="14"
                                     Background="#323832"
                                     VerticalAlignment="Center"
-                                    IsVisible="{Binding SyncLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    IsVisible="{Binding StartupLoginOpen}" />
                             <TextBlock Text="{Binding SyncLabel}"
                                        FontSize="13"
                                        Foreground="#9DA59C"

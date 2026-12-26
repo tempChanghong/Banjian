@@ -1,0 +1,151 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Banjian;
+using Banjian.Core;
+using Banjian.Views;
+
+internal static partial class DesktopChecks
+{
+    private sealed class MidnightClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2030, 11, 30, 15, 59, 0, TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static int ReviewSchoolBoard(string output)
+    {
+        Directory.CreateDirectory(output);
+        string root = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
+        AppBuilder.Configure(() => new App { Profile = root }).UsePlatformDetect().SetupWithoutStarting();
+        var checks = new List<string>();
+        using var stop = new CancellationTokenSource();
+        var clock = new MidnightClock();
+        bool truncated = false, passed = false;
+        var feed = new EntryReceiptFeed
+        {
+            EditBaseline = EditFixtureBaseline.WithPreparation,
+            ReportedClassName = "高二（4）班"
+        };
+        feed.BoardResponse = Board;
+        using var http = new HttpClient(feed);
+        var client = new SchoolNoticeClient(http, clock);
+        new SchoolNoticeProfile(root).Save(new(EntryReceiptFeed.Origin, "SYNTHETIC", "original",
+            new("token-original", "original", "school", "原试验屏")));
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                await Verify(840, 600);
+                await Verify(1280, 720);
+                passed = true;
+            }
+            catch (Exception error) { Console.Error.WriteLine(error); }
+            finally { stop.Cancel(); }
+        });
+        Dispatcher.UIThread.MainLoop(stop.Token);
+        return passed ? 0 : 1;
+
+        object Board(string date)
+        {
+            var tomorrow = DateOnly.Parse(date).AddDays(1).ToString("yyyy-MM-dd");
+            object[] items = truncated ? [] : [
+                feed.EditPublication(EditFixtureBaseline.WithPreparation, date),
+                feed.EditPublication(EditFixtureBaseline.WithPreparation, date, "edit-second"),
+                new {
+                    id = "physics", type = "ASSIGNMENT", status = "PUBLISHED", boardDate = date,
+                    subject = new { id = "physics", name = "物理" }, content = "画出小车的速度与时间关系图。",
+                    publishAt = clock.Now.AddMinutes(-1), dueAt = clock.Now.AddHours(9),
+                    targets = new[] { new { workspaceId = "group", workspace = new { type = "COURSE_GROUP", name = "实验 A 班" } } }
+                },
+                new {
+                    id = "art", type = "ASSIGNMENT", status = "PUBLISHED", boardDate = DateOnly.Parse(date).AddDays(-1).ToString("yyyy-MM-dd"),
+                    subject = new { id = "art", name = "美术" }, content = "跨日正文不可读", publishAt = clock.Now.AddMinutes(-1),
+                    contentJson = new { preparation = new { text = "水彩笔、画纸", date = tomorrow } },
+                    targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } }
+                }
+            ];
+            return new { boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room", "group" },
+                nextAfterId = (string?)null, includesPreparations = true, total = 4, items };
+        }
+
+        async Task Verify(int width, int height)
+        {
+            var (window, model) = await Open(root, width, height, BoardPresentation.Spread, client, schoolClock: clock);
+            try
+            {
+                await WaitForNotice(() => model.AllCards.Count == 3 && model.AllCards.Count(model.CanEditBoardCard) == 2);
+                await WaitForLayout();
+                var entry = Named<Button>(window, "OpenEntry");
+                Require(model.ClockText == "23:59" && model.BoardDockDate == "11/30" &&
+                    BoundsIn(entry, window).Right <= window.ClientSize.Width + 1 && CardButtons(window).Count() == 3,
+                    $"{width}: visible school board uses UTC+8 and keeps its entry action on screen", checks);
+                await Snapshot(window, output, $"board-{width}.png");
+                var materials = Named<Button>(window, "OpenPreparations");
+                await Invoke(materials);
+                Require(model.Detail?.Body.Contains("水彩笔、画纸") == true && !model.Detail.Body.Contains("跨日正文") &&
+                    model.PreparationLabel == "需带 · 3", "cross-day materials open in the reader without unrelated homework", checks);
+                model.CloseDetailCommand.Execute(null);
+                await WaitForLayout();
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                Require(materials.IsFocused, "the reader restores focus to the materials button", checks);
+                if (width == 840)
+                {
+                    await Invoke(Named<Button>(window, "BoardModeDistance"));
+                    Require(model.BoardDistanceActive && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
+                        "distance mode keeps the action row within the compact window", checks);
+                    await Invoke(Named<Button>(window, "BoardModeOnePage"));
+                    window.MinWidth = 420;
+                    window.MinHeight = 280;
+                    await ResizeTestViewport(window, 420, 360, CloakWindows);
+                    await Snapshot(window, output, "board-420.png");
+                    var more = Named<Button>(window, "DockTools");
+                    Require(BoundsIn(more, window).Left >= 0 && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
+                        "compact actions stay on screen", checks);
+                    return;
+                }
+                foreach (var card in model.AllCards.Where(c => c.Subject == "数学").ToArray())
+                {
+                    await Invoke(CardButtons(window).Single(b => Equals(b.CommandParameter, card)));
+                    Require(model.Detail == card, "reading " + card.SubjectId, checks);
+                    model.CloseDetailCommand.Execute(null);
+                    await WaitForLayout();
+                    await Invoke(window.GetVisualDescendants().OfType<Button>().Single(b =>
+                        b.Command == model.OpenCardCommand && Equals(b.CommandParameter, card) && b.IsEffectivelyVisible));
+                    await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
+                    Require(model.EditorText == card.Body, "editing " + card.SubjectId, checks);
+                    await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                }
+
+                truncated = true;
+                model.RefreshNoticesCommand.Execute(null);
+                await WaitForNotice(() => model.ShowBoardSyncRetry);
+                Require(model.ShowBoardSyncInline && model.AllCards.Count == 3 && model.ShowPreparations,
+                    "a truncated response preserves both parts of the last complete board", checks);
+                truncated = false;
+                await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+                model.RefreshNoticesCommand.Execute(null);
+                await WaitForNotice(() => !model.ShowBoardSyncRetry && model.RefreshNoticesCommand.CanExecute(null));
+                await Invoke(Named<Button>(window, "BoardPreviousDate"));
+                await WaitForNotice(() => feed.LastFeedDate == "2030-11-29" && model.AllCards.Count == 3);
+                await Invoke(Named<Button>(window, "BoardNextDate"));
+                await WaitForNotice(() => feed.LastFeedDate == "2030-11-30" && model.AllCards.Count == 3);
+                await Invoke(entry);
+                await Invoke(SubjectButton(window, "数学"));
+                Named<TextBox>(window, "LiveAssignmentEditor").Text = "换日保留";
+                clock.Now = clock.Now.AddMinutes(2);
+                model.RefreshSchoolDate();
+                await WaitForNotice(() => feed.LastFeedDate == "2030-12-01" && model.AllCards.Count == 3);
+                Require(model.BoardDateIsToday && model.ClockText == "00:01" && model.EditorText == "换日保留" &&
+                    model.EditableLiveSelection?.Scope.Date == new DateOnly(2030, 11, 30),
+                    "returning by arrow follows today without retargeting the open draft", checks);
+                var pinned = new BoardViewModel(root, client, null, clock, studyDate: new DateOnly(2030, 11, 29));
+                Require(pinned.BoardDockDate == "11/29" && pinned.BoardDateContext == "自习指定",
+                    "controlled study date is respected", checks);
+            }
+            finally { window.Close(); }
+        }
+    }
+}

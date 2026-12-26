@@ -224,7 +224,7 @@ internal sealed partial class BoardViewModel
                 NoticeSchoolCode = saved.SchoolCode;
                 NoticeLoginCode = saved.LoginCode;
                 _schoolNotices = true;
-                _boardDate = SchoolToday;
+                InitializeSchoolDate();
                 if (!string.IsNullOrWhiteSpace(saved.Session?.Token) && !string.IsNullOrWhiteSpace(saved.Session.ClassName))
                     _noticeScreen = saved;
                 SetNoticeStatus(_noticeScreen is null ? "学校大屏绑定已失效，请重新连接" : "正在连接学校作业板");
@@ -234,7 +234,7 @@ internal sealed partial class BoardViewModel
         catch (Exception error) when (IsNoticeStorageError(error))
         {
             _schoolNotices = true;
-            _boardDate = SchoolToday;
+            InitializeSchoolDate();
             _noticeScreen = null;
             SetNoticeStatus(UnreadableSchoolCredentialStatus);
             UpdateNoticeList();
@@ -313,9 +313,7 @@ internal sealed partial class BoardViewModel
             _noticeRefresh.ClearRateLimit();
             _noticeRefresh.Reset();
             _schoolNotices = true;
-            _boardDate = SchoolToday;
-            _followSchoolToday = true;
-            _lastSchoolToday = _boardDate;
+            InitializeSchoolDate();
             SelectNotice(null);
             if (EntryOpen) ChangeSection(Section.Board);
             SetNoticeConnection(false);

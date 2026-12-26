@@ -20,7 +20,7 @@ internal sealed partial class BoardViewModel
 
         // This display takes an already-scoped snapshot. The normal workspace,
         // connection and writer commands are never initialized.
-        OpenEntryCommand = ToggleBoardFullScreenCommand = CloseEntryCommand = Command(_ => { }, _ => false);
+        OpenPreparationsCommand = OpenEntryCommand = ToggleBoardFullScreenCommand = CloseEntryCommand = Command(_ => { }, _ => false);
         OpenCardCommand = OpenDetailCommand = Command(OpenDetail, value => value is BoardCard card && AllCards.Contains(card));
         CloseDetailCommand = Command(_ => CloseDetail());
 

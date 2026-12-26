@@ -500,7 +500,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Border x:Name="RecoveryStrip" Grid.Row="2" IsVisible="{Binding ShowLiveRecovery}" Background="#332A1E"
+            <Border x:Name="RecoveryStrip" Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding LiveRecoveryDetail}" Grid.Row="2" IsVisible="{Binding ShowLiveRecovery}" Background="#332A1E"
                     ToolTip.Tip="{Binding LiveRecoveryDetail}"
                     AutomationProperties.AutomationId="LiveRecovery">
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4"

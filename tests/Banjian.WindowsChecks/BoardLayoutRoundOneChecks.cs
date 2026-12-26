@@ -213,10 +213,10 @@ internal static partial class DesktopChecks
             var line = brand.TextLayout.TextLines.Single();
             var origin = brand.TranslatePoint(new Point(brand.Padding.Left, 0), header)!.Value;
             double trailingInk = origin.X + line.Start + line.Width - line.OverhangTrailing;
-            double separator = header.GetVisualChildren().OfType<Border>().Single().Bounds.Left;
-            Require(brand.Text == "BANJIAN" && line.Length >= brand.Text.Length && !line.HasCollapsed &&
+            double separator = header.GetVisualChildren().OfType<TextBlock>().Single(text => text.Name == "BoardClass").Bounds.Left;
+            Require(brand.Text == "Banjian" && line.Length >= brand.Text.Length && !line.HasCollapsed &&
                     !line.HasOverflowed && line.Extent > 0 && trailingInk <= separator - 1,
-                $"The italic BANJIAN line has seven complete glyphs and clears its divider ({brand.FontFamily.Name}; " +
+                $"The Banjian name has seven complete glyphs and clears the class name ({brand.FontFamily.Name}; " +
                 $"ink {trailingInk:g4} of {separator:g4} DIP, line length {line.Length}, collapsed {line.HasCollapsed}, overflowed {line.HasOverflowed})", checks);
         }
     }

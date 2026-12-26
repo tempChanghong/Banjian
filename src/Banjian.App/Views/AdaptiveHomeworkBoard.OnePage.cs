@@ -52,7 +52,14 @@ internal sealed partial class AdaptiveHomeworkBoard
         }
 
         var widerRow = PickWiderRow(cards, templates.Max(t => t.RowSizes.Max()), width, densities[0]);
-        foreach (var density in GrowType(densities, width, height, cards.Count))
+        var fullSizes = GrowType(densities, width, height, cards.Count);
+        // Give short school assignments a larger first pass. Only use it when all text fits.
+        if (!distance && _model.ShowSchoolNoticeBoard && cards.Count is >= 3 and <= 4 && width >= 1000 && height >= 400)
+        {
+            double size = Math.Min(36, 2 * Math.Floor(Math.Min(width / 40, height / 16) / 2));
+            fullSizes = fullSizes.Prepend(new Density(size, 19, 13, 10, 14));
+        }
+        foreach (var density in fullSizes)
         {
             // Preserve the approved six-subject composition if the complete content fits.
             if (canMeasureReference && Place(cards, density, [], width, height - reserve, referenceOnly: true) is { } reference)

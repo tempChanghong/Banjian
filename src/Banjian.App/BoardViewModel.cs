@@ -141,6 +141,8 @@ internal sealed partial class BoardViewModel : ViewState
     public IEnumerable<BoardCard> RightHalf => CardsInColumn(LedgerColumns, 1);
     public BoardCard? Detail { get; private set; }
     public string EntryActionLabel => _liveContext is { SupportsPublication: false } ? "查原回执" : "录入作业";
+    public bool ShowBoardRecovery => ShowEntryAction && _liveContext is { SupportsPublication: true } && HasLiveRecovery;
+    public string BoardRecoveryLabel { get; private set; } = "";
     public string FullScreenLabel => _fullScreen ? "退出全屏" : "全屏";
 
     public string Feedback => _feedback;
@@ -161,6 +163,7 @@ internal sealed partial class BoardViewModel : ViewState
     public ICommand ToggleBoardFullScreenCommand { get; }
     public ICommand CloseEntryCommand { get; }
     public ICommand OpenCardCommand { get; }
+    public ICommand OpenPreparationsCommand { get; }
     public ICommand OpenDetailCommand { get; }
     public ICommand CloseDetailCommand { get; }
 
@@ -172,8 +175,9 @@ internal sealed partial class BoardViewModel : ViewState
 
     internal BoardViewModel(string profile, SchoolNoticeClient? noticeClient,
         IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false,
-        StartupSchoolContext? startup = null)
+        StartupSchoolContext? startup = null, DateOnly? studyDate = null)
     {
+        _studyDate = studyDate;
         _startup = startup;
         _schoolClock = schoolClock;
         _noticeRefresh = new NoticeRefreshSchedule(schoolClock);
@@ -192,6 +196,7 @@ internal sealed partial class BoardViewModel : ViewState
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
         CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
         OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !PreviewReadOnly && !HistoryOpen && value is BoardCard);
+        OpenPreparationsCommand = Command(_ => OpenDetail(PreparationDetail), _ => !HistoryOpen && ShowPreparations);
         OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
         CloseDetailCommand = Command(_ => CloseDetail());
         InitializeBoardPresentation();
@@ -294,6 +299,7 @@ internal sealed partial class BoardViewModel : ViewState
     private void OpenDetail(object? value)
     {
         AcknowledgeDetailUpdate();
+        _readingPreparations = ReferenceEquals(value, PreparationDetail) && value is not null;
         Detail = value as BoardCard;
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
@@ -302,6 +308,7 @@ internal sealed partial class BoardViewModel : ViewState
     private void ClearDetail()
     {
         AcknowledgeDetailUpdate();
+        _readingPreparations = false;
         Detail = null;
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
@@ -320,6 +327,7 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
+        RefreshPreparations();
         UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
             ? (_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
@@ -334,25 +342,31 @@ internal sealed partial class BoardViewModel : ViewState
         AllCards = cards;
         if (_schoolNotices && emptyChanged) NotifyBoardSync();
         GuardHomeworkHistoryScope();
-        if (Detail is { } previous)
+        if (!_readingPreparations && Detail is { } previous)
         {
-            var refreshed = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
-            if (refreshed != previous)
-            {
-                Detail = refreshed;
-                if (refreshed is null) AcknowledgeDetailUpdate();
-                else if (_schoolNotices && !DetailUpdated)
-                {
-                    DetailUpdated = true;
-                    Changed(nameof(DetailUpdated));
-                }
-                Changed(nameof(Detail));
-                if (refreshed is null) Changed(nameof(HasDetail));
-            }
+            RefreshReader(cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId));
         }
         foreach (string property in new[] { nameof(AllCards), nameof(FirstColumn), nameof(SecondColumn),
             nameof(ThirdColumn), nameof(LeftHalf), nameof(RightHalf) })
             Changed(property);
+    }
+
+    private void RefreshReader(BoardCard? refreshed)
+    {
+        if (Detail == refreshed) return;
+        Detail = refreshed;
+        if (refreshed is null)
+        {
+            _readingPreparations = false;
+            AcknowledgeDetailUpdate();
+        }
+        else if (_schoolNotices && !DetailUpdated)
+        {
+            DetailUpdated = true;
+            Changed(nameof(DetailUpdated));
+        }
+        Changed(nameof(Detail));
+        if (refreshed is null) Changed(nameof(HasDetail));
     }
 
     private static BoardCard SchoolCard(SchoolAssignment item) => new(item.Id, item.Subject, item.Title, item.Content,

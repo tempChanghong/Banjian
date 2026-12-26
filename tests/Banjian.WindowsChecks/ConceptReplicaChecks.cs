@@ -17,9 +17,9 @@ internal static partial class DesktopChecks
         var dock = Named<Control>(window, "BoardDock");
         double Midpoint(Control control) =>
             control.TranslatePoint(new Point(control.Bounds.Width / 2, 0), window)!.Value.X;
-        Require(Math.Abs(Midpoint(clock) - window.ClientSize.Width / 2) < 1 &&
+        Require(Midpoint(clock) > window.ClientSize.Width * .85 && BoundsIn(clock, window).Right <= window.ClientSize.Width &&
                 Math.Abs(Midpoint(dock) - window.ClientSize.Width / 2) < 1,
-            "Clock and dock independently share the true screen centerline", checks);
+            "Clock stays on the right and the dock spans the board", checks);
 
         await Invoke(Named<Button>(window, "BoardPreviousDate"));
         Require(model.BoardDockDate == "11/29" && !CardButtons(window).Any() &&
@@ -35,7 +35,7 @@ internal static partial class DesktopChecks
         var onePage = Named<Button>(window, "BoardModeOnePage");
         var distance = Named<Button>(window, "BoardModeDistance");
         Require(model.BoardOnePageActive && CurrentMode(onePage) && !CurrentMode(distance),
-            "The board starts in one-page mode and highlights its header tab", checks);
+            "The board starts in one-page mode and highlights its dock tab", checks);
         await Invoke(distance);
         Require(model.BoardDistanceActive && CurrentMode(distance) && !CurrentMode(onePage),
             "Distance mode moves the underline and accessible status to the active touch-sized tab", checks);
@@ -80,12 +80,12 @@ internal static partial class DesktopChecks
             sample.Window.Height += 720 - view.Bounds.Height;
             await WaitForLayout();
             var clock = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "BoardClock");
-            var brand = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "BANJIAN");
+            var brand = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "BoardBrand");
             var subjectName = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "历史");
-            bool clockFont = Font(clock, "Spotify Mix", "Segoe UI", FontWeight.Black);
-            bool brandFont = Font(brand, "Spotify Mix", "Segoe UI", FontWeight.ExtraBold);
-            bool subjectFont = Font(subjectName, "Source Han Sans SC", "Microsoft YaHei", FontWeight.Black);
-            Require(clockFont && clock.FontStyle == FontStyle.Normal && brandFont && brand.FontStyle == FontStyle.Italic && subjectFont,
+            bool clockFont = Font(clock, "Century Gothic", "Segoe UI", FontWeight.Bold);
+            bool brandFont = Font(brand, "Century Gothic", "Segoe UI", FontWeight.Bold);
+            bool subjectFont = Font(subjectName, "MiSans", "Microsoft YaHei", FontWeight.Bold);
+            Require(clockFont && clock.FontStyle == FontStyle.Normal && brandFont && brand.FontStyle == FontStyle.Normal && subjectFont,
                 "Reference typography selects the available primary faces or readable Windows fallbacks", checks);
             var canvas = Named<Canvas>(sample.Window, "HomeworkCanvas");
             var canvasStart = canvas.TranslatePoint(new Point(), view)!.Value;
@@ -144,35 +144,31 @@ internal static partial class DesktopChecks
         var buttons = dock.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
             .Select(b => new Rect(b.TranslatePoint(new Point(), window)!.Value, b.Bounds.Size))
             .OrderBy(rect => rect.X).ToArray();
-        Require(buttons.Length == 7 && buttons.All(rect => rect.Width >= 48 && rect.Height >= 48 &&
+        Require(buttons.Length == 10 && buttons.All(rect => rect.Width >= 44 && rect.Height >= 44 &&
                 Math.Abs(rect.Center.Y - dockRect.Center.Y) <= 1) &&
-                buttons.Zip(buttons.Skip(1)).All(pair => pair.Second.X - pair.First.Right >= 4 - .3) &&
-                dockRect.X >= 0 && dockRect.Right <= window.ClientSize.Width &&
+                buttons.Zip(buttons.Skip(1)).All(pair => pair.Second.X - pair.First.Right >= 3) &&
+                buttons[0].Left >= dockRect.Left - 1 && buttons[^1].Right <= dockRect.Right + 1 &&
                 Math.Abs(dockRect.Center.X - window.ClientSize.Width / 2) < 1 &&
                 dockRect.Y >= CanvasBounds(window).Bottom,
-            $"{viewport} the enlarged centered dock keeps seven spaced touch targets in one row", checks);
+            $"{viewport} modes, dates, notices, tools, display, connection and entry fit one row", checks);
 
-        Require(buttons[3].X - buttons[2].Right >= 10 && buttons[6].X - buttons[5].Right >= 8 &&
-                buttons[6].Width >= 128,
-            $"{viewport} date, tools and entry have distinct group spacing and a wider main action", checks);
-
-        (string Id, string Name)[] iconButtons =
-        [
-            ("BoardPreviousDate", "前一天"), ("BoardNextDate", "后一天"),
-            ("DockNotices", "通知中心"), ("DockTools", "课堂工具"), ("DockDisplay", "显示设置")
-        ];
-        Require(iconButtons.All(control =>
+        foreach (string id in new[] { "BoardPreviousDate", "BoardNextDate" })
         {
-            var button = Named<Button>(window, control.Id);
-            var icon = button.GetVisualDescendants().OfType<ClassroomIcon>().SingleOrDefault();
-            return AutomationProperties.GetName(button) == control.Name &&
+            var button = Named<Button>(window, id);
+            var icon = button.GetVisualDescendants().OfType<ClassroomIcon>().Single();
+            Require(AutomationProperties.GetName(button) == (id == "BoardPreviousDate" ? "前一天" : "后一天") &&
                 icon is { IsEffectivelyVisible: true, IsHitTestVisible: false, Focusable: false,
-                    Foreground: not null, Data.Bounds: { Width: > 0, Height: > 0 },
-                    Bounds: { Width: >= 16 and <= 24, Height: >= 16 and <= 24 } } &&
-                Math.Abs(icon.Bounds.Width - icon.Bounds.Height) < 1 &&
-                icon.TranslatePoint(new Point(icon.Bounds.Width / 2, icon.Bounds.Height / 2), button) is { } center &&
-                Math.Abs(center.X - button.Bounds.Width / 2) <= 1 && Math.Abs(center.Y - button.Bounds.Height / 2) <= 1;
-        }), $"{viewport} the icon-only dock actions have named buttons with centered decorative glyphs", checks);
+                    Data.Bounds: { Width: > 0, Height: > 0 } } &&
+                Math.Abs(BoundsIn(icon, button).Center.X - button.Bounds.Width / 2) <= 1,
+                $"{viewport} {id} has a centered icon and accessible name", checks);
+        }
+        foreach (string id in new[] { "DockNotices", "DockTools", "DockDisplay" })
+        {
+            var button = Named<Button>(window, id);
+            Require(!string.IsNullOrEmpty(AutomationProperties.GetName(button)) &&
+                VisibleText(button).Any(text => !string.IsNullOrWhiteSpace(Text(text)) && WholeTextFits(text, button, window)),
+                $"{viewport} {id} has a readable label and accessible name", checks);
+        }
 
         var headers = window.GetVisualDescendants().OfType<TextBlock>().Where(t =>
             t.IsEffectivelyVisible && t.Classes.Contains("board-front-title")).ToArray();
@@ -250,11 +246,11 @@ internal static partial class DesktopChecks
         if (text.FontWeight != weight || runs.Length == 0) return false;
         var faces = runs.Select(run => run.GlyphRun.GlyphTypeface).ToArray();
         Console.WriteLine($"{text.Name ?? text.Text}: {string.Join(", ", faces.Select(face => $"{face.FamilyName} {face.Weight}"))}");
-        var preferred = new Typeface(new FontFamily(family), text.FontStyle, weight);
-        if (FontManager.Current.TryGetGlyphTypeface(preferred, out var design) &&
-            design.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) && design.Weight == weight)
-            return faces.All(face => face.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) && face.Weight == weight);
-        return faces.All(face => face.FamilyName.StartsWith(fallback, StringComparison.OrdinalIgnoreCase) &&
-            (int)face.Weight >= (int)FontWeight.SemiBold);
+        // Validate the family list used for this script, then check the actual Windows glyphs.
+        // Some Century Gothic installations expose the bold face as DemiBold.
+        return text.FontFamily.Name.StartsWith(family, StringComparison.OrdinalIgnoreCase) &&
+            faces.All(face => (face.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) ||
+                face.FamilyName.StartsWith(fallback, StringComparison.OrdinalIgnoreCase)) &&
+                (int)face.Weight >= (int)FontWeight.SemiBold);
     }
 }

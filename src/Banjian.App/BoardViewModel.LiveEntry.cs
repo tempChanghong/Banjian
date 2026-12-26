@@ -690,6 +690,9 @@ internal sealed partial class BoardViewModel
             .Where(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent)
             .ToArray();
         LiveRecoveryCount = unresolved?.Length ?? 0;
+        int pending = unresolved?.Count(item => item.State == SchoolEntryState.Pending) ?? 0;
+        string label = pending == 0 ? "未发送" : pending == LiveRecoveryCount ? "待核实" : "待处理";
+        BoardRecoveryLabel = $"{label} · {LiveRecoveryCount}";
         var operation = unresolved is { Length: > 0 }
             ? (_selectedLiveRecovery is { } pinned
                 ? unresolved.FirstOrDefault(item => item.RequestId == pinned)
@@ -747,6 +750,7 @@ internal sealed partial class BoardViewModel
             nameof(LiveFooterStatus), nameof(ShowLiveFooterStatus), nameof(ShowLiveChooseTargetHint), nameof(HasLiveJob),
             nameof(LiveRecovery), nameof(HasMultipleLiveRecoveries), nameof(LiveRecoveryCycleLabel),
             nameof(ShowLiveRecovery), nameof(LiveRecoveryDetail),
+            nameof(ShowBoardRecovery), nameof(BoardRecoveryLabel),
             nameof(ShowEntryAction), nameof(EntryActionLabel), nameof(SyncLabel), nameof(ActiveSubject),
             nameof(IsSchoolCardEditing), nameof(SchoolEditLoading), nameof(ShowSchoolEditRecovery), nameof(SchoolEditStatus),
             nameof(HasSchoolEditStatus), nameof(SchoolEditRequestNumber), nameof(SchoolEditReloadLabel), nameof(CanVerifySchoolEdit),
