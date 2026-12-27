@@ -140,7 +140,8 @@ internal sealed partial class BoardViewModel
     public SchoolNotice? SelectedNotice { get; private set; }
     public bool HasSelectedNotice => SelectedNotice is not null;
     public bool HasNotice => Notices.Count > 0;
-    public string NoticeHeading => ShowSchoolNoticeBoard ? $"学校通知 · {Notices.Count} 条" : "演示通知";
+    public string NoticeHeading => !ShowSchoolNoticeBoard ? "演示通知" :
+        HasNotice ? $"学校通知 · {Notices.Count} 条" : "学校通知";
     public string NoticeTitle => Notices.FirstOrDefault() is { } notice
         ? (notice.Priority == "URGENT" ? "紧急 · " : "") + notice.DisplayTitle : "";
     public string NoticeStatus => _noticeStatus;

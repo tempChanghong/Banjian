@@ -77,6 +77,33 @@ internal static partial class DesktopChecks
         {
             var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().First(b => b.IsEffectivelyVisible);
             await OpenFromDock(window);
+            foreach (bool left in new[] { true, false })
+            {
+                model.SetDockLeft(left);
+                await WaitForLayout();
+                var back = BoundsIn(Named<Button>(window, "CloseNotices"), window);
+                var prev = BoundsIn(Named<Button>(window, "PreviousReadingItem"), window);
+                var next = BoundsIn(Named<Button>(window, "NextReadingItem"), window);
+                Require(window.ClientSize.Height - back.Bottom < 80 && back.Height >= 48 &&
+                    (left ? back.Left : window.ClientSize.Width - back.Right) < 70 &&
+                    prev.Right <= next.Left && (left ? back.Right <= prev.Left : next.Right <= back.Left),
+                    $"Notice return and ordered reading steps follow dock left={left}", checks);
+            }
+            await Snapshot(window, output, "13-notice-reader.png");
+            var original = window.ClientSize;
+            window.MinWidth = 420;
+            window.MinHeight = 280;
+            await ResizeTestViewport(window, 420, 280, CloakWindows);
+            var (_, smallReader) = GetReader(window);
+            var actions = new[] { "CloseNotices", "PreviousReadingItem", "NextReadingItem", "PlaceNoticeOnBoard", "RefreshNotices" }
+                .Select(id => BoundsIn(Named<Button>(window, id), window)).OrderBy(rect => rect.X).ToArray();
+            await Snapshot(window, output, "13-notice-narrow.png");
+            Require(smallReader.Viewport.Width > 330 && smallReader.Viewport.Height >= 96 &&
+                actions.All(rect => rect.Height >= 48 && rect.Left >= 0 && rect.Right <= window.ClientSize.Width + 1 &&
+                    rect.Top >= BoundsIn(smallReader, window).Bottom - 1 && rect.Bottom <= window.ClientSize.Height + 1) &&
+                actions.Zip(actions.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left + 1),
+                "420 DIP keeps the notice and all five touch targets readable without overlap", checks);
+            await ResizeTestViewport(window, (int)original.Width, (int)original.Height, CloakWindows);
             var place = Named<Button>(window, "PlaceNoticeOnBoard");
             Require(!place.IsEffectivelyEnabled && place.Content?.ToString() == "已在板面" && model.AllCards.Count == 0,
                 "An empty homework board identifies the notice already on display", checks);
@@ -112,6 +139,13 @@ internal static partial class DesktopChecks
             Require(board.PlaceNotice(old) == NoticePlacement.Changed && !model.OpenNoticeFromBoardCommand.CanExecute(old) &&
                     !model.SelectNoticeCommand.CanExecute(old) && model.SelectedNotice?.Id == "a",
                 "An expired target cannot be read or placed through an old action", checks);
+            Require(Named<Button>(window, "ReadNoticeFromStart").Focus(NavigationMethod.Tab),
+                "The notice replacement prompt is keyboard accessible", checks);
+            feed.Rows = [];
+            await Poll(model, () => !model.HasNotice);
+            await WaitForLayout();
+            Require(Named<Button>(window, "CloseNotices").IsFocused,
+                "Removing the last notice moves focus from its disappearing action to Return", checks);
         }
 
         async Task CheckReadingPosition(MainWindow window, BoardViewModel model, NoticeReadingFeed feed)
@@ -555,12 +589,21 @@ internal static partial class DesktopChecks
             await WaitForLayout();
             var noNotices = Geometry();
             await Snapshot(window, output, "09-crowded-board-no-notices.png");
-            Require(SameBoard(offline) && SameBoard(restored) && SameBoard(noNotices),
-                $"Disconnect, reconnect and the last notice disappearing keep the same page and geometry " +
+            Require(SameBoard(offline) && SameBoard(restored) &&
+                noNotices.Board.Height > baseline.Board.Height &&
+                noNotices.Cards.Any(card => card.Id == baseline.Cards[0].Id) &&
+                !window.GetVisualDescendants().OfType<NoticeStrip>().Any(strip => strip.IsEffectivelyVisible),
+                $"Cached notices preserve geometry. An empty strip returns height without losing the reading anchor " +
                 $"(board Y/H online {baseline.Board.Y:F1}/{baseline.Board.Height:F1}, cached {offline.Board.Y:F1}/{offline.Board.Height:F1}, " +
                 $"restored {restored.Board.Y:F1}/{restored.Board.Height:F1}, empty {noNotices.Board.Y:F1}/{noNotices.Board.Height:F1})", checks);
             Require(accessibleOfflineStatus, "The offline badge binds the original status for accessibility and its tooltip", checks);
-            Require(IsCompleteText(VisibleText(window), "当前没有通知"), "The empty notification band remains readable", checks);
+            await OpenFromDock(window);
+            Require(IsCompleteText(VisibleText(window), "当前没有通知") &&
+                !window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible &&
+                    AutomationProperties.GetAutomationId(button) == "PlaceNoticeOnBoard"),
+                "The notice center remains reachable with an explicit empty state and no placement action", checks);
+            await Snapshot(window, output, "14-notice-empty.png");
+            await Invoke(Named<Button>(window, "CloseNotices"));
 
             bool SameBoard((Rect Board, int Page, (string Id, Rect Bounds)[] Cards) observed) =>
                 baseline.Board == observed.Board && baseline.Page == observed.Page && baseline.Cards.SequenceEqual(observed.Cards);
@@ -836,10 +879,20 @@ internal static partial class DesktopChecks
                         board.Bounds.Width >= 1800 && board.Bounds.Height >= 750,
                     $"Wide notice fixture uses a {board.Bounds.Width:g}×{board.Bounds.Height:g} DIP board without resizing the native window", checks);
 
-                var (before, beforeSize) = ReadFullBoard("Before the long notice");
+                var (before, emptySize) = ReadFullBoard("Without a notice");
+                var emptyHeight = board.Bounds.Height;
                 CaptureWideBoard("16-roomy-homework-baseline.png");
 
                 const string firstSentence = "请各班课代表把周练交到年级办公室。";
+                // Compare short and long messages with the same strip. The empty state now gives
+                // that space back to homework and can support a larger font.
+                feed.Rows = [new("short", "本周作业收交安排", firstSentence, "URGENT")];
+                await Poll(model, () => model.Notices is [{ Id: "short" }]);
+                await WaitForLayout();
+                await WaitForNotice(() => !board.IsBoardAnimating);
+                var (_, beforeSize) = ReadFullBoard("With the short notice");
+                Require(emptyHeight > board.Bounds.Height && emptySize >= beforeSize && beforeSize >= 30,
+                    "An empty band increases available room, and a notice keeps six complete assignments at 30 DIP or above", checks);
                 const string id = "roomy-urgent";
                 var urgent = new NoticeReadingFeed.NoticeRowData(id, "本周作业收交安排", firstSentence + "\n\n" +
                     string.Join("\n\n", Enumerable.Range(1, 24)
@@ -859,7 +912,7 @@ internal static partial class DesktopChecks
                 windows["roomy-school-notice"] = new
                 {
                     native = WindowSize(window), target, board = board.Bounds.Size,
-                    homeworkBodyBeforeDip = beforeSize, homeworkBodyWithNoticeDip = afterSize,
+                    homeworkBodyBeforeDip = emptySize, homeworkBodyWithShortNoticeDip = beforeSize, homeworkBodyWithNoticeDip = afterSize,
                     notice = new Rect(inline.TranslatePoint(default, board)!.Value, inline.Bounds.Size)
                 };
                 Require(VisibleText(BoardNotice(window, model, id)).Any(label => IsCompleteText([label], urgent.Title)) &&

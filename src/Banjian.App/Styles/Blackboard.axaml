@@ -80,4 +80,20 @@
   <Style Selector="ScrollViewer#DetailReader TextBlock">
     <Setter Property="FontSize" Value="19"/>
   </Style>
+  <Style Selector="Border.reader-bar">
+    <Setter Property="Background" Value="{DynamicResource BoardPaper}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BoardRule}"/>
+    <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    <Setter Property="Padding" Value="12,6"/>
+    <Setter Property="CornerRadius" Value="0,0,12,12"/>
+  </Style>
+  <Style Selector="views|ReaderDock Button.classroom-action">
+    <Setter Property="MinHeight" Value="48"/>
+    <Setter Property="MinWidth" Value="48"/>
+    <Setter Property="Padding" Value="10,0"/>
+  </Style>
+  <Style Selector="views|ReaderDock.compact Button.classroom-action">
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="FontSize" Value="15"/>
+  </Style>
 </Styles>

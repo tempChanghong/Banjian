@@ -64,17 +64,31 @@ internal sealed partial class NoticeWorkspace : UserControl
         bool compact = access && (Bounds.Height < 580 || inset != default);
         bool narrow = !access && (Bounds.Width < 680 || Bounds.Height < 420);
         NoticeHeadingBlock.IsVisible = !narrow;
-        NoticeColumns.ColumnSpacing = narrow ? 5 : 14;
-        NoticeActions.Spacing = narrow ? 2 : 8;
+        bool split = _noticeModel?.HasNotice == true;
+        // Narrow readers already show the title and sender above the body.
+        // Keep the index whenever it carries status or placement guidance.
+        bool index = !split || Bounds.Width >= 540 || _noticeModel?.HasNoticeStatus == true || PlaceNoticeFeedback.IsVisible;
+        NoticeIndex.IsVisible = index;
+        NoticeArticle.Classes.Set("single", !index);
+        NoticeColumns.ColumnDefinitions[0].Width = new GridLength(index ? 0.8 : 0, GridUnitType.Star);
+        NoticeColumns.ColumnSpacing = split && index ? (narrow ? 5 : 14) : 0;
+        NoticeColumns.ColumnDefinitions[1].Width = new GridLength(split ? 1.6 : 0, GridUnitType.Star);
+        NoticeColumns.Margin = new Thickness(narrow ? 6 : 18, 0);
+        NoticeHeadingBlock.Margin = access ? new Thickness(0, 0, 0, 12) : new Thickness(18, 14, 18, 12);
+        NoticeActions.Classes.Set("compact", narrow);
         RefreshNoticesButton.Content = narrow ? "刷新" : "刷新通知";
         ReturnToBoard.Content = narrow ? "返回" : "返回板面";
         double margin = narrow ? 4 : compact ? 8 : 24;
         double side = narrow ? 4 : access && Bounds.Height < 580 ? 8 : 24;
-        NoticeMotionPanel.Margin = new Thickness(side, margin + inset.Top, side, margin + inset.Bottom);
+        NoticeMotionPanel.Margin = access
+            ? new Thickness(side, margin + inset.Top, side, margin + inset.Bottom)
+            : ReaderDock.Insets(Bounds.Size, split ? 1000 : 480, split ? 700 : 230, margin, _noticeModel?.DockLeft == true);
         NoticeFrame.VerticalAlignment = access ? VerticalAlignment.Center : VerticalAlignment.Stretch;
         NoticeFrame.MaxWidth = access ? 640 : double.PositiveInfinity;
         NoticeFrame.MaxHeight = access ? (_noticeModel!.NoticeDisconnectConfirmationOpen ? 360 : 600) : double.PositiveInfinity;
-        WorkspaceBody.Margin = narrow ? new Thickness(6) : new Thickness(access && Bounds.Height < 580 ? 12 : 18, compact ? 12 : 18);
+        WorkspaceBody.Margin = access
+            ? new Thickness(Bounds.Height < 580 ? 12 : 18, compact ? 12 : 18)
+            : default;
     }
 
     internal Grid MotionPanel => NoticeMotionPanel;
@@ -108,6 +122,7 @@ internal sealed partial class NoticeWorkspace : UserControl
             _noticeModel.NoticeListChanging -= PreserveNoticeFocus;
         }
         _noticeModel = model;
+        _visibleNoticeId = null;
         ArrangeAccess();
         ObserveBoard(null);
         _positions.Clear();
@@ -120,6 +135,8 @@ internal sealed partial class NoticeWorkspace : UserControl
 
     private void NoticeChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(BoardViewModel.HasNotice) or nameof(BoardViewModel.HasNoticeStatus) or nameof(BoardViewModel.DockLeft))
+            ArrangeAccess();
         if (args.PropertyName is nameof(BoardViewModel.SelectedNotice) or nameof(BoardViewModel.NoticeCenterOpen)
             or nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.BoardDateText))
             SyncNoticeReader();
@@ -135,10 +152,13 @@ internal sealed partial class NoticeWorkspace : UserControl
         }
     }
 
+    private string? _visibleNoticeId;
+
     private void SyncNoticeReader()
     {
         if (_noticeModel is not { NoticeCenterOpen: true } model)
         {
+            _visibleNoticeId = null;
             ObserveBoard(null);
             _pressedNotice = null;
             _positions.Clear();
@@ -149,8 +169,19 @@ internal sealed partial class NoticeWorkspace : UserControl
             _scope = model.ReadingScope;
             _positions.Clear();
         }
+        if (model.NoticeListOpen && _visibleNoticeId != model.SelectedNotice?.Id)
+        {
+            _visibleNoticeId = model.SelectedNotice?.Id;
+            if (_visibleNoticeId is { } id)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_visibleNoticeId == id && NoticeRows.IsEffectivelyVisible)
+                        NoticeRows.GetVisualDescendants().OfType<Button>()
+                            .FirstOrDefault(button => button.CommandParameter is SchoolNotice row && row.Id == id)?.BringIntoView();
+                }, DispatcherPriority.Loaded);
+        }
         _positions.Retain(model.Notices.Select(row => row.Id));
-        _positions.Switch(NoticeBodyScroll, model.SelectedNotice?.Id);
+        if (model.NoticeListOpen) _positions.Switch(NoticeBodyScroll, model.SelectedNotice?.Id);
         ObserveBoard(model.NoticeListOpen && model.ShowSchoolNoticeBoard
             ? TopLevel.GetTopLevel(this)?.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>()
                 .FirstOrDefault(candidate => candidate.IsEffectivelyVisible)
@@ -192,7 +223,10 @@ internal sealed partial class NoticeWorkspace : UserControl
             NoticePlacement.NoSpace => "整板空间不足，无法放下这条通知。",
             _ => ""
         };
-        PlaceNoticeFeedback.IsVisible = !string.IsNullOrEmpty(PlaceNoticeFeedback.Text);
+        bool feedback = !string.IsNullOrEmpty(PlaceNoticeFeedback.Text);
+        if (PlaceNoticeFeedback.IsVisible == feedback) return;
+        PlaceNoticeFeedback.IsVisible = feedback;
+        ArrangeAccess();
     }
 
     private void ReadNoticeFromStart(object? sender, RoutedEventArgs args)
@@ -213,6 +247,7 @@ internal sealed partial class NoticeWorkspace : UserControl
             RefreshPlacement();
             PlaceNoticeFeedback.Text = "通知已变更，请核对后再放到板面。";
             PlaceNoticeFeedback.IsVisible = true;
+            ArrangeAccess();
             return;
         }
         var state = model.SelectedNotice == notice ? _board.PlaceNotice(notice) : NoticePlacement.Changed;
@@ -234,7 +269,8 @@ internal sealed partial class NoticeWorkspace : UserControl
         bool inBody = source.GetSelfAndVisualAncestors().Contains(NoticeBodyScroll);
         string? rowId = source is Button { CommandParameter: SchoolNotice notice } && source.GetVisualAncestors().Contains(NoticeRows)
             ? notice.Id : null;
-        if (!inBody && rowId is null) return;
+        bool inActions = source.GetVisualAncestors().Contains(NoticeActions);
+        if (!inActions && !inBody && rowId is null) return;
 
         var previous = model.Notices;
         Dispatcher.UIThread.Post(() =>
@@ -242,7 +278,11 @@ internal sealed partial class NoticeWorkspace : UserControl
             var current = focus.GetFocusedElement();
             if (_noticeModel != model || !model.NoticeCenterOpen || !model.NoticeListOpen || !IsEffectivelyVisible ||
                 current is not null && current != source) return;
-            if (inBody)
+            if (inActions)
+            {
+                if (source.IsEffectivelyVisible && source.IsEffectivelyEnabled) return;
+            }
+            else if (inBody)
             {
                 if (model.HasSelectedNotice) return;
             }

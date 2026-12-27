@@ -215,7 +215,7 @@
                             Background="{DynamicResource ClassroomControlSurface}"
                             BorderBrush="{DynamicResource ClassroomControlOutline}"
                             BorderThickness="1"
-                            CornerRadius="14"
+                            CornerRadius="12"
                             HorizontalAlignment="Stretch"
                             VerticalAlignment="Stretch">
                         <Grid RowDefinitions="Auto,*,Auto">
@@ -224,22 +224,13 @@
                                     Padding="28,22,24,18"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,0,0,1">
-                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
-                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="24" FontWeight="Bold"
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="24" FontWeight="{x:Static views:BoardTypography.Heading}"
                                                Foreground="{DynamicResource ClassroomControlText}" TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"/>
-                                    <Button x:Name="DetailHistory" Grid.Column="2" Classes="classroom-action quiet" MinHeight="44"
-                                            AutomationProperties.AutomationId="DetailHistory" IsVisible="{Binding ShowDetailHistory}"
-                                            Command="{Binding OpenHomeworkHistoryCommand}" CommandParameter="{Binding Detail}" Content="历史版本"/>
-                                    <Button Grid.Column="3" Classes="classroom-action quiet" MinWidth="68" MinHeight="44"
-                                            AutomationProperties.AutomationId="CloseAssignmentDetail"
-                                            Command="{Binding CloseDetailCommand}" Content="关闭"/>
-                                    <Button x:Name="DetailUpdate" Grid.Column="1" Classes="classroom-action quiet"
-                                            AutomationProperties.AutomationId="ReadUpdatedFromStart" MinHeight="44"
-                                            IsVisible="{Binding DetailUpdated}" Click="ReadUpdatedFromStart">
-                                        <TextBlock Text="{Binding DetailUpdateLabel}" Foreground="{DynamicResource ClassroomPrimaryFill}"
-                                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                    </Button>
+                                    <Button Grid.Column="1" Classes="classroom-action quiet" MinWidth="48" MinHeight="48"
+                                            AutomationProperties.AutomationId="CloseAssignmentDetail" AutomationProperties.Name="关闭全文"
+                                            Command="{Binding CloseDetailCommand}" Content="×" FontSize="23"/>
                                 </Grid>
                             </Border>
 
@@ -257,14 +248,14 @@
                                 <StackPanel Spacing="11">
                                     <TextBlock Text="同一班组还有作业，请核对两条记录。" Foreground="#FFAE91" TextWrapping="Wrap"
                                                FontSize="{Binding ReaderNoteSize}" IsVisible="{Binding Detail.ConflictingHomework}"/>
-                                    <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="Bold"
+                                    <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="{x:Static views:BoardTypography.Heading}"
                                                IsVisible="{Binding Detail.Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                Foreground="#F4EFE7" TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="DetailGroup"
                                                Text="{Binding Detail.Group}" FontSize="{Binding ReaderNoteSize}" Foreground="#C8CEC6"
                                                IsVisible="{Binding Detail.Group, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail.Deadline}" FontSize="{Binding ReaderNoteSize}" Foreground="#D3BA93"
+                                    <TextBlock Text="{Binding Detail.Deadline}" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" FontSize="{Binding ReaderNoteSize}" Foreground="#D3BA93"
                                                IsVisible="{Binding Detail.Deadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="FullAssignmentBody" Text="{Binding Detail.Body}"
@@ -292,32 +283,32 @@
                             </ScrollViewer>
 
                             <!-- Detail Footer -->
-                            <Border x:Name="DetailFooter" Grid.Row="2"
-                                    Padding="16,6"
-                                    Background="{DynamicResource ClassroomFieldSurface}"
-                                    BorderBrush="{DynamicResource ClassroomControlOutline}"
-                                    BorderThickness="0,1,0,0"
-                                    CornerRadius="0,0,14,14">
-                                <DockPanel>
-                                    <StackPanel x:Name="DetailActions" Orientation="Horizontal" Spacing="8" DockPanel.Dock="Right">
-                                        <Button x:Name="DetailEdit" Classes="classroom-action choice" MinHeight="48"
-                                                AutomationProperties.AutomationId="DetailEdit" IsVisible="{Binding ShowDetailEdit}"
-                                                Command="{Binding OpenCardCommand}" CommandParameter="{Binding Detail}" Content="修改作业"/>
-                                        <Button Classes="classroom-action quiet choice" MinHeight="48"
-                                                AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
-                                                Command="{Binding CloseDetailCommand}" Content="返回板面"/>
-                                    </StackPanel>
-                                    <Border x:Name="DetailStepsHost" HorizontalAlignment="Left">
-                                        <views:ReaderSteps/>
-                                    </Border>
-                                </DockPanel>
+                            <Border x:Name="DetailFooter" Grid.Row="2" Classes="reader-bar">
+                                <views:ReaderDock x:Name="DetailActions" DockLeft="{Binding DockLeft}">
+                                    <Button x:Name="DetailReturn" Classes="classroom-action choice"
+                                            AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
+                                            Command="{Binding CloseDetailCommand}" Content="返回板面"/>
+                                    <views:ReaderSteps/>
+                                    <Button x:Name="DetailEdit" Classes="classroom-action quiet" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                            AutomationProperties.AutomationId="DetailEdit" IsVisible="{Binding ShowDetailEdit}"
+                                            Command="{Binding OpenCardCommand}" CommandParameter="{Binding Detail}" Content="修改作业"/>
+                                    <Button x:Name="DetailHistory" Classes="classroom-action quiet"
+                                            AutomationProperties.AutomationId="DetailHistory" IsVisible="{Binding ShowDetailHistory}"
+                                            Command="{Binding OpenHomeworkHistoryCommand}" CommandParameter="{Binding Detail}" Content="历史版本"/>
+                                    <Button x:Name="DetailUpdate" Classes="classroom-action quiet"
+                                            AutomationProperties.AutomationId="ReadUpdatedFromStart"
+                                            IsVisible="{Binding DetailUpdated}" Click="ReadUpdatedFromStart">
+                                        <TextBlock Text="{Binding DetailUpdateLabel}" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    </Button>
+                                </views:ReaderDock>
                             </Border>
                         </Grid>
                     </Border>
                 </Grid>
 
                 <views:HomeworkHistoryView x:Name="HistoryPanel" IsVisible="False" IsEnabled="False"
-                                           Margin="36,24" MaxWidth="1040"
+                                           Margin="36,24" MaxWidth="960"
                                            KeyboardNavigation.TabNavigation="Cycle" />
                 <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="False" IsEnabled="False"
                                        KeyboardNavigation.TabNavigation="Cycle" />

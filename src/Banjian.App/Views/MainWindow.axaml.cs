@@ -63,18 +63,7 @@ internal sealed partial class MainWindow : Window
             BoardSurface.Content = new DesignBoard();
         }
         else BoardSurface.Content = presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
-        SizeChanged += (_, _) =>
-        {
-            bool compact = ClientSize.Height < 480 || ClientSize.Width < 680;
-            DetailOverlay.Margin = HistoryPanel.Margin = new Thickness(compact ? 4 : 24);
-            DetailFooter.IsVisible = ClientSize.Height >= 420 || ClientSize.Width >= 600;
-            if (DataContext is BoardViewModel) PlaceDetailActions();
-            Grid.SetRow(DetailUpdate, compact ? 1 : 0);
-            Grid.SetColumn(DetailUpdate, compact ? 0 : 1);
-            Grid.SetColumnSpan(DetailUpdate, compact ? 4 : 1);
-            DetailHeader.Padding = compact ? new Thickness(10, 2) : new Thickness(22, 12);
-            DetailReader.Padding = compact ? new Thickness(14, 6) : new Thickness(24, 18);
-        };
+        OverlayHost.SizeChanged += (_, _) => PlaceDetailActions();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
         DetailEdit.Click += (_, _) => _entryCardOpener = _boardOverlayOpener;
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
@@ -352,10 +341,19 @@ internal sealed partial class MainWindow : Window
 
     private void PlaceDetailActions()
     {
-        DockPanel.SetDock(DetailActions, ClientSize.Width < 560 ? Dock.Bottom : Model.DockLeft ? Dock.Left : Dock.Right);
-        DetailActions.HorizontalAlignment = Model.DockAlignment;
-        DetailStepsHost.HorizontalAlignment = Model.DockLeft ? Avalonia.Layout.HorizontalAlignment.Right :
-            Avalonia.Layout.HorizontalAlignment.Left;
+        if (DataContext is not BoardViewModel model) return;
+        var size = OverlayHost.Bounds.Size;
+        bool compact = size.Height < 436 || size.Width < 680;
+        int gap = compact ? 4 : 20;
+        DetailOverlay.Margin = ReaderDock.Insets(size, DetailOverlay.MaxWidth, DetailOverlay.MaxHeight, gap, model.DockLeft);
+        HistoryPanel.Margin = ReaderDock.Insets(size, 960, 680, gap, model.DockLeft);
+        DetailHeader.Padding = compact ? new Thickness(12, 0) : new Thickness(22, 6);
+        DetailReader.Padding = compact ? new Thickness(14, 6) : new Thickness(24, 18);
+        DetailFooter.Padding = compact ? new Thickness(4, 2) : new Thickness(12, 6);
+        DetailActions.Classes.Set("compact", compact);
+        DetailEdit.Content = compact ? "修改" : "修改作业";
+        DetailHistory.Content = compact ? "历史" : "历史版本";
+        DetailReturn.Content = compact ? "返回" : "返回板面";
     }
 
     private void FinishMotionBeforeLayout()
@@ -408,7 +406,7 @@ internal sealed partial class MainWindow : Window
             PruneReaderOffsets();
         if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
             SyncDetailScroll();
-        if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
+        if (args.PropertyName is nameof(BoardViewModel.SelectedHistoryRow) or nameof(BoardViewModel.HistoryLoading))
             HistoryPanel.SyncReader(Model);
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or

@@ -246,7 +246,14 @@
           </Grid>
         </Grid>
       </Border>
-      <views:NoticeStrip IsVisible="{Binding ShowSchoolNoticeBoard}"/>
+      <views:NoticeStrip>
+        <views:NoticeStrip.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="ShowSchoolNoticeBoard"/>
+            <Binding Path="!ShowNoticeEmpty"/>
+          </MultiBinding>
+        </views:NoticeStrip.IsVisible>
+      </views:NoticeStrip>
       <Border IsVisible="{Binding ShowBoardSyncStatus}"
               Classes="board-sync-strip"
               Classes.cached="{Binding ShowBoardSyncInline}"
@@ -281,6 +288,15 @@
 
     <Grid Grid.Row="2" ClipToBounds="True">
       <views:AdaptiveHomeworkBoard/>
+      <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource BoardRule}" IsHitTestVisible="False">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="ShowSchoolNoticeBoard"/>
+            <Binding Path="ShowNoticeEmpty"/>
+            <Binding Path="!ShowBoardSyncStatus"/>
+          </MultiBinding>
+        </Border.IsVisible>
+      </Border>
     </Grid>
 
   <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BoardRule}" Padding="0,5,0,0">

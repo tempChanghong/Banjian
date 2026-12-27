@@ -38,6 +38,7 @@ internal sealed partial class BoardViewModel
     public string HistorySubtitle { get; private set; } = "";
     public string HistoryStatus { get; private set; } = "";
     public IReadOnlyList<HomeworkHistoryRow> HistoryRows => _historyRows;
+    public bool ShowHistoryVersionInfo => SelectedHistoryRow is { Revision: > 0 };
     public string HistoryBody => _selectedHistoryRow?.Body ?? "";
     public HomeworkHistoryRow? SelectedHistoryRow
     {
@@ -49,6 +50,7 @@ internal sealed partial class BoardViewModel
             UpdateReadingSteps();
             Changed();
             Changed(nameof(HistoryBody));
+            Changed(nameof(ShowHistoryVersionInfo));
         }
     }
 
@@ -272,6 +274,7 @@ internal sealed partial class BoardViewModel
     {
         Changed(nameof(SelectedHistoryRow));
         Changed(nameof(HistoryBody));
+        Changed(nameof(ShowHistoryVersionInfo));
     }
 
     private void PublishHomeworkHistoryState()

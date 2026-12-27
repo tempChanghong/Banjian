@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.ReaderSteps" x:CompileBindings="False"
              IsVisible="{Binding ShowReadingSteps}">
   <UserControl.Styles>
@@ -9,12 +9,12 @@
       <Setter Property="Opacity" Value="0.62"/>
     </Style>
   </UserControl.Styles>
-  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-    <Button x:Name="Previous" Classes="classroom-action quiet" MinHeight="44" Content="{Binding ReadPreviousLabel}"
+  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+    <Button x:Name="Previous" Classes="classroom-action quiet" MinHeight="48" Content="{Binding ReadPreviousLabel}"
             AutomationProperties.AutomationId="PreviousReadingItem" IsEnabled="{Binding CanReadPrevious}" Click="Move"/>
-    <TextBlock Text="{Binding ReadingPosition}" VerticalAlignment="Center" TextAlignment="Center"
+    <TextBlock Text="{Binding ReadingPosition}" FontFamily="{x:Static views:BoardTypography.Numbers}" VerticalAlignment="Center" TextAlignment="Center"
                Foreground="{DynamicResource ClassroomControlMuted}" FontSize="16"/>
-    <Button x:Name="Next" Classes="classroom-action quiet" MinHeight="44" Content="{Binding ReadNextLabel}"
+    <Button x:Name="Next" Classes="classroom-action quiet" MinHeight="48" Content="{Binding ReadNextLabel}"
             AutomationProperties.AutomationId="NextReadingItem" IsEnabled="{Binding CanReadNext}" Click="Move"/>
   </StackPanel>
 </UserControl>

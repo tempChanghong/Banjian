@@ -245,6 +245,11 @@ internal static partial class DesktopChecks
                     model.HistoryBody.Contains(corrected, StringComparison.Ordinal) &&
                     model.HistoryStatus.Contains("只保留当前版本", StringComparison.Ordinal),
                     "Local history opens the saved assignment current version and discloses the absence of earlier records", checks);
+                var historyBack = BoundsIn(Named<Button>(wide, "CloseHomeworkHistory"), wide);
+                Require(!wide.GetVisualDescendants().OfType<ListBox>().Any(list => list.Name == "HistoryVersions" && list.IsEffectivelyVisible)
+                        && wide.ClientSize.Height - historyBack.Bottom < 80 &&
+                        (model.DockLeft ? historyBack.Left : wide.ClientSize.Width - historyBack.Right) < 70,
+                    "Single-version history reclaims the list column and keeps Back in the preferred lower corner", checks);
                 await Snapshot(wide, output, $"05-{scenario}-card-history.png");
                 await Invoke(Named<Button>(wide, "CloseHomeworkHistory"));
                 Require(!model.HistoryOpen && ReferenceEquals(wide.FocusManager?.GetFocusedElement(), PhysicsAction("HomeworkHistoryAction")),

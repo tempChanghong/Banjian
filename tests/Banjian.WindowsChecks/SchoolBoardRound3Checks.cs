@@ -150,6 +150,20 @@ internal static partial class DesktopChecks
                 Require(model.Detail == model.AllCards[1] && !window.IsReadingOverlayAnimating && !model.EntryOpen,
                     "Next opens the next publication in place, including repeated subjects", checks);
                 await Snapshot(window, output, "08-detail-steps.png");
+                foreach (bool left in new[] { true, false })
+                {
+                    model.SetDockLeft(left);
+                    await WaitForLayout();
+                    var back = BoundsIn(Named<Button>(window, "ReturnFromAssignmentDetail"), window);
+                    var prev = BoundsIn(Named<Button>(window, "PreviousReadingItem"), window);
+                    var next = BoundsIn(Named<Button>(window, "NextReadingItem"), window);
+                    Require((left ? back.Left : window.ClientSize.Width - back.Right) < 70 &&
+                        window.ClientSize.Height - back.Bottom < 80 && back.Height >= 48 &&
+                        prev.Right <= next.Left && (left ? back.Right <= prev.Left : next.Right <= back.Left) &&
+                        Math.Abs(prev.Bottom - back.Bottom) < 2 && model.Detail == model.AllCards[1],
+                        $"Detail stays open with ordered steps and reachable return (left={left})", checks);
+                    if (left) await Snapshot(window, output, "13-detail-left.png");
+                }
                 await Invoke(Named<Button>(window, "PreviousReadingItem"));
                 await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
