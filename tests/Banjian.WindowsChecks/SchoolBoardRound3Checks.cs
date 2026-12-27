@@ -198,7 +198,21 @@ internal static partial class DesktopChecks
                 if (width >= 1080)
                 {
                     var summary = BoundsIn(total, window);
+                    var editDock = Named<Button>(window, "OpenBoardEdits");
+                    Require(BoundsIn(editDock, window).Right < BoundsIn(entry, window).Left &&
+                            editDock.Bounds.Height >= 48 && entry.GetVisualDescendants().OfType<ClassroomIcon>().Single().Data == ClassroomIcon.Add,
+                        "Modify precedes the primary add action in the right corner", checks);
+                    await Press(editDock);
+                    await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                    var back = Named<Button>(window, "ReturnToEntry");
+                    Require(model.PickingExisting && !model.Editing && !model.CanPublishLive && model.EditOptions.Count == 2 &&
+                        back.IsFocused && Equals(back.Content, "返回作业板"), "Direct edit lists only authorized publications and skips new entry", checks);
+                    await Press(back);
+                    await WaitForNotice(() => !window.IsQuickEntryAnimating && editDock.IsFocused);
+                    Require(!model.EntryOpen && !model.PickingExisting, "Direct picker returns to its dock opener", checks);
                     await Recall(true);
+                    Require(BoundsIn(entry, window).Right < BoundsIn(editDock, window).Left,
+                        "Left docking keeps add outermost with edit next to it", checks);
                     CheckDockAlignment(window, checks);
                     await Snapshot(window, output, $"board-{width}-left.png");
                     await Recall(false);
@@ -267,6 +281,16 @@ internal static partial class DesktopChecks
                     menu.ShowAt(more);
                     await WaitForLayout();
                     var content = (Control)menu.Content!;
+                    var editFromTools = content.GetVisualDescendants().OfType<Button>()
+                        .Single(b => AutomationProperties.GetAutomationId(b) == "ToolsEditHomework");
+                    await Invoke(editFromTools);
+                    await WaitForNotice(() => model.PickingExisting && !window.IsQuickEntryAnimating);
+                    await Snapshot(window, output, "edit-420-left.png");
+                    Require(!menu.IsOpen && model.EditOptions.Count == 2 && model.Back(),
+                        "420: More opens authorized edits and Back closes the picker", checks);
+                    await WaitForNotice(() => !window.IsQuickEntryAnimating && more.IsFocused);
+                    menu.ShowAt(more);
+                    await WaitForLayout();
                     var list = content.GetVisualDescendants().OfType<Button>()
                         .Single(b => AutomationProperties.GetAutomationId(b) == "ToolsPreparations");
                     await Invoke(list);
@@ -477,11 +501,39 @@ internal static partial class DesktopChecks
                 await Invoke(entry);
                 await Invoke(SubjectButton(window, "数学"));
                 Require(model.EditorText == fresh, "New homework remains separate after editing an existing publication", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                await Press(Named<Button>(window, "OpenBoardEdits"));
+                await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                await Snapshot(window, output, "edit-left.png");
+                await Invoke(window.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.CommandParameter is BoardViewModel.EditOption row && row.Card == second));
+                await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
+                await WaitForLayout();
+                Require(model.EditorText == second.Body && !model.PickingExisting &&
+                        Named<Control>(window, "LiveEntrySurface").IsKeyboardFocusWithin,
+                    "Direct edit opens the selected existing publication, even with a stored draft", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                await Invoke(entry);
+                await Invoke(SubjectButton(window, "数学"));
+                Require(model.EditorText == fresh, "Editing from the board preserves the new draft", checks);
                 Named<TextBox>(window, "LiveAssignmentEditor").Text = "";
                 await Invoke(Named<Button>(window, "LiveCloseEditor"));
                 await WaitForNotice(() => !window.IsQuickEntryAnimating);
                 await Recall(false);
 
+                await Invoke(Named<Button>(window, "OpenBoardEdits"));
+                var staleOption = model.EditOptions[0];
+                clock.Now = clock.Now.AddMinutes(2);
+                model.RefreshSchoolDate();
+                await WaitForNotice(() => feed.LastFeedDate == "2030-12-01" && model.AllCards.Count == 3 && !window.IsQuickEntryAnimating);
+                Require(!model.EntryOpen && !model.PickingExisting && model.ShowBoardEditAction &&
+                        !model.EditExistingCommand.CanExecute(staleOption),
+                    "A direct picker closes at midnight and releases yesterday's workspace", checks);
+                clock.Now = clock.Now.AddMinutes(-2);
+                model.RefreshSchoolDate();
+                await WaitForNotice(() => feed.LastFeedDate == "2030-11-30" && model.AllCards.Count == 3);
                 truncated = true;
                 model.RefreshNoticesCommand.Execute(null);
                 await WaitForNotice(() => model.ShowBoardSyncRetry);

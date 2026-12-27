@@ -77,7 +77,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
 
 internal sealed partial class BoardViewModel : ViewState
 {
-    private enum Section { Board, Editing }
+    private enum Section { Board, BoardPicker, Editing }
 
     private readonly SchoolEntryPreview.LegacyDemo _legacyDemo = new([], []);
     private readonly bool _legacyDemoUnreadable;
@@ -112,13 +112,14 @@ internal sealed partial class BoardViewModel : ViewState
 
     public bool EntryOpen => _section != Section.Board;
     public bool Editing => _section == Section.Editing;
-    public bool ShowLiveComposer => Editing;
+    public bool ShowLiveComposer => EntryOpen;
     public bool HasDetail => Detail is not null;
     public bool StudyDateInTitle => IsStudyEdit && _height < 360 && !StartupLoginOpen;
     public bool IsStudyEdit { get; private set; }
     internal void EnterStudyEdit()
     {
         IsStudyEdit = true;
+        Changed(nameof(ShowBoardEditAction));
         Changed(nameof(IsStudyEdit));
         Changed(nameof(StudyDateInTitle));
         Changed(nameof(LiveComposerMaxHeight));
@@ -135,6 +136,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         double normal = GetLiveComposerWidth(width);
         if (IsDesignBoard || IsStudyEdit) return Math.Max(normal, Math.Min(700, width - 8));
+        if (_section == Section.BoardPicker) return Math.Min(600, Math.Max(normal, Math.Min(440, width - 16)));
         return ShowLiveComposer && (!ShowLiveWriting || PickingExisting) ? Math.Min(600, normal) : normal;
     }
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
@@ -272,6 +274,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(StackLiveFooter));
         Changed(nameof(NarrowKeyboardFooter));
         Changed(nameof(ShowExistingAction));
+        Changed(nameof(ShowBoardEditAction));
         Changed(nameof(LiveFooterDestination));
         Changed(nameof(ShowLiveKeyboardClose));
         Changed(nameof(CanPublishLive));
@@ -309,7 +312,7 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void DismissLiveComposer()
     {
-        if (PickingExisting) SetPickingExisting(false);
+        if (PickingExisting) LeaveExistingPicker(byUser: true);
         else if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
         else CloseEntry();
     }
@@ -374,6 +377,8 @@ internal sealed partial class BoardViewModel : ViewState
         // A reopened editor may have exactly the same workspace, subject and target.
         _entrySession++;
         _section = section;
+        SetPickingExisting(section == Section.BoardPicker);
+        Changed(nameof(PickerReturnLabel));
         RefreshEditOptions();
         Changed(nameof(EntryOpen));
         Changed(nameof(Editing));
@@ -393,7 +398,7 @@ internal sealed partial class BoardViewModel : ViewState
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
         if (AllCards.SequenceEqual(cards))
         {
-            if (PickingExisting && _pickerScope != ReadingScope) SetPickingExisting(false);
+            if (PickingExisting && _pickerScope != ReadingScope) LeaveExistingPicker();
             GuardHomeworkHistoryScope();
             return;
         }
@@ -472,7 +477,8 @@ internal sealed partial class BoardViewModel : ViewState
     private void UpdateLayout()
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
-        if (PickingExisting && LiveComposerCompact) SetPickingExisting(false);
+        if (PickingExisting && LiveComposerCompact) LeaveExistingPicker();
+        Changed(nameof(ShowBoardEditAction));
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
             nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(NarrowKeyboardFooter), nameof(ShowExistingAction), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose), nameof(CanPublishLive),

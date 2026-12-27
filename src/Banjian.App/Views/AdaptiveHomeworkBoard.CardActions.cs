@@ -20,6 +20,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         public required CardSpec Spec { get; init; }
         public bool IsExcerpt { get; } = preview;
         public bool StackedDeadline { get; init; }
+        public double ActionTop { get; init; }
         public CardActions Actions { get; } = actions;
         public Grid? ActionSurface { get; set; }
     }
@@ -45,7 +46,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, topInset, actions.Inset, 0)
+            Margin = new Thickness(0, topInset + cardButton.ActionTop, actions.Inset, 0)
         };
         if (actions.CanEdit) tools.Children.Add(MakeCardAction(card, edit: true));
         if (actions.HasHistory) tools.Children.Add(MakeCardAction(card, edit: false));

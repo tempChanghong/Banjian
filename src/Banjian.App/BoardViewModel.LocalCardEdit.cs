@@ -28,10 +28,16 @@ internal sealed partial class BoardViewModel
     public IReadOnlyList<EditOption> EditOptions { get; private set; } = [];
     public bool PickingExisting { get; private set; }
     private BoardReadingScope _pickerScope;
-    private bool MayPickExisting => Editing && !IsEditingBoardCard && !IsStudyCompanion && !IsStudyEdit &&
+    private bool CanSelectExisting => !IsEditingBoardCard && !IsStudyCompanion && !IsStudyEdit &&
         !PreviewReadOnly && !HasLiveJob && !ShowLiveRecovery && !LiveDestinationNeedsConfirmation &&
         _liveWorkspace?.Scope.Date == _boardDate;
-    public bool ShowExistingAction => MayPickExisting && !LiveComposerCompact &&
+    private bool MayPickExisting => EntryOpen && CanSelectExisting &&
+        (Editing || (ShowNewEntryAction && !HasLiveDraftStorageError));
+    public bool ShowBoardEditAction => !LiveComposerCompact && ShowNewEntryAction && CanSelectExisting && !HasLiveDraftStorageError &&
+        AllCards.Any(CanEditBoardCard);
+    public string PickerReturnLabel => _section == Section.BoardPicker ? "返回作业板" : "返回录入";
+    public ICommand OpenBoardEditsCommand { get; private set; } = null!;
+    public bool ShowExistingAction => Editing && MayPickExisting && !LiveComposerCompact &&
         !HasLiveDraftStorageError && EditOptions.Count > 0;
     public ICommand PickExistingCommand { get; private set; } = null!;
     public ICommand EditExistingCommand { get; private set; } = null!;
@@ -39,25 +45,43 @@ internal sealed partial class BoardViewModel
 
     private void InitializeExistingEdits()
     {
+        OpenBoardEditsCommand = Command(_ =>
+        {
+            if (!FlushDrafts() || !ShowBoardEditAction) return;
+            SchoolEditFocusPublicationId = null;
+            SetLiveSaveNotice("");
+            _pickerScope = ReadingScope;
+            ChangeSection(Section.BoardPicker);
+        }, _ => !EntryOpen && !NoticeCenterOpen && !HistoryOpen && !HasDetail && ShowBoardEditAction);
         PickExistingCommand = Command(_ =>
         {
             if (!FlushDrafts()) return;
             _pickerScope = ReadingScope;
             SetPickingExisting(true);
         }, _ => !PickingExisting && ShowExistingAction);
-        ReturnToEntryCommand = Command(_ => SetPickingExisting(false), _ => PickingExisting);
+        ReturnToEntryCommand = Command(_ => LeaveExistingPicker(byUser: true), _ => PickingExisting);
         EditExistingCommand = Command(value =>
         {
             var option = (EditOption)value!;
-            if (!FlushDrafts()) { SetPickingExisting(false); return; }
+            if (!FlushDrafts()) { LeaveExistingPicker(); return; }
             // Keep the new-entry draft in its own workspace. Never copy it to the selected publication.
-            _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
+            if (Editing) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
             _choosingDestination = false;
             _confirmRetry = null;
-            SetPickingExisting(false);
             OpenBoardCard(option.Card, fromPicker: true);
         }, value => PickingExisting && MayPickExisting && _pickerScope == ReadingScope && value is EditOption row &&
             EditOptions.Any(current => ReferenceEquals(current, row)) && CanEditBoardCard(row.Card));
+    }
+
+    private void LeaveExistingPicker(bool byUser = false)
+    {
+        if (!PickingExisting) return;
+        if (_section == Section.BoardPicker)
+        {
+            if (byUser) LiveEntryClosingByUser?.Invoke();
+            ChangeSection(Section.Board);
+        }
+        else SetPickingExisting(false);
     }
 
     private void SetPickingExisting(bool value)
@@ -74,7 +98,7 @@ internal sealed partial class BoardViewModel
     {
         Changed(nameof(ShowDetailEdit));
         var rows = new List<EditOption>();
-        if (Editing && !IsEditingBoardCard && !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit)
+        if (EntryOpen && !IsEditingBoardCard && !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit)
         {
             foreach (var card in AllCards)
             {
@@ -90,7 +114,8 @@ internal sealed partial class BoardViewModel
         EditOptions = rows;
         Changed(nameof(EditOptions));
         Changed(nameof(ShowExistingAction));
-        if (rows.Count == 0 || _pickerScope != ReadingScope) SetPickingExisting(false);
+        Changed(nameof(ShowBoardEditAction));
+        if (rows.Count == 0 || _pickerScope != ReadingScope) LeaveExistingPicker();
     }
 
     private void LoadLocalCardEdits()

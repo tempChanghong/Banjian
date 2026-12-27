@@ -388,6 +388,15 @@
                                FontSize="14" Foreground="#C5C9BF" Margin="10,0,10,4" TextWrapping="Wrap"/>
                     <Border Height="1" Background="{DynamicResource BoardRule}"/>
                     <StackPanel Spacing="6">
+                      <Button Classes="classroom-action menu-row" Content="修改作业"
+                              AutomationProperties.AutomationId="ToolsEditHomework" Click="OpenEditsFromTools">
+                        <Button.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="ShowBoardEditAction"/>
+                            <Binding Path="!#EntryIcon.IsVisible"/>
+                          </MultiBinding>
+                        </Button.IsVisible>
+                      </Button>
                       <Button Classes="classroom-action menu-row" Content="{Binding PreparationLabel}" IsVisible="{Binding ShowPreparations}"
                               AutomationProperties.AutomationId="ToolsPreparations" Click="OpenPreparationsFromTools"/>
                       <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
@@ -574,11 +583,25 @@
           </FlyoutBase.AttachedFlyout>
         </Button>
 
+        <Button x:Name="EditDockButton" Classes="classroom-action dock-action choice"
+                AutomationProperties.AutomationId="OpenBoardEdits" AutomationProperties.Name="修改作业"
+                Command="{Binding OpenBoardEditsCommand}">
+          <Button.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="ShowBoardEditAction"/>
+              <Binding Path="#EntryIcon.IsVisible"/>
+            </MultiBinding>
+          </Button.IsVisible>
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="修改作业" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
         <Button x:Name="EntryDockButton" Classes="classroom-action dock-action primary"
                 AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowNewEntryAction}"
                 Command="{Binding OpenEntryCommand}">
           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <views:ClassroomIcon x:Name="EntryIcon" Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <views:ClassroomIcon x:Name="EntryIcon" Data="{x:Static views:ClassroomIcon.Add}" Foreground="{Binding $parent[Button].Foreground}"/>
             <TextBlock Text="{Binding EntryActionLabel}" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>

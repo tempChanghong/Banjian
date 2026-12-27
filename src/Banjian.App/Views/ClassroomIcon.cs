@@ -18,6 +18,7 @@ internal sealed class ClassroomIcon : Control
         "M18 10 A6 6 0 0 0 6 10 C6 14.5 4.2 16.5 3.5 17.5 H20.5 C19.8 16.5 18 14.5 18 10 Z " +
         "M9.8 20.3 A2.4 2.4 0 0 0 14.2 20.3");
     public static Geometry More { get; } = Geometry.Parse("M5 12 h.3 M12 12 h.3 M19 12 h.3");
+    public static Geometry Add { get; } = Geometry.Parse("M4 12 H20 M12 4 V20");
     public static Geometry Sliders { get; } = Geometry.Parse(
         "M3 7 H7 M12 7 H21 M3 17 H12 M17 17 H21 M7 7 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 " +
         "M12 17 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0");

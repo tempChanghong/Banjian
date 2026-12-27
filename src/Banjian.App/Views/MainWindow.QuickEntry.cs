@@ -22,7 +22,8 @@ internal sealed partial class MainWindow
     {
         if (args.PropertyName == nameof(BoardViewModel.PickingExisting))
         {
-            LiveComposer.SwitchExistingPicker(Model.PickingExisting);
+            // A dock picker opens and closes together with the entire panel.
+            if (Model.Editing) LiveComposer.SwitchExistingPicker(Model.PickingExisting);
             return;
         }
         if (args.PropertyName == nameof(BoardViewModel.SchoolEditDiscardConfirmationOpen))
@@ -71,6 +72,8 @@ internal sealed partial class MainWindow
                 if (opener is { } card && buttons.FirstOrDefault(button => button.Command == card.Command &&
                     AutomationProperties.GetAutomationId(button) == AutomationProperties.GetAutomationId(card.Button) &&
                     SameBoardItem(button.CommandParameter, card.Item))?.Focus() == true) return;
+                if (opener?.Command == Model.OpenBoardEditsCommand &&
+                    buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockTools")?.Focus() == true) return;
                 buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
             }, DispatcherPriority.ContextIdle);
         }

@@ -138,6 +138,11 @@ internal sealed partial class LiveHomeworkComposer : UserControl
 
     internal void Open(bool focusRecovery = false)
     {
+        if (DataContext is BoardViewModel { PickingExisting: true })
+        {
+            SwitchExistingPicker(true);
+            return;
+        }
         PlaceQuickKeys();
         CancelBodyReveal();
         ClearQuickInputHint();

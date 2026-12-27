@@ -92,7 +92,7 @@ internal static partial class DesktopChecks
             {
                 (840, 600, 5, 18), (900, 600, 5, 20), (960, 600, 5, 20), (1024, 600, 4, 20),
                 (1080, 610, 6, 18), (1152, 648, 6, 20), (1366, 768, 6, 22), (1440, 900, 6, 26),
-                (1280, 720, 6, 22)
+                (1706, 1018, 6, 30), (1280, 720, 6, 22)
             })
             {
                 await ResizeTestViewport(window, width, height, CloakWindows);
@@ -103,6 +103,21 @@ internal static partial class DesktopChecks
                     layout.BodySizes.Min() >= minimumSize,
                     $"{width}×{height}: one page, {full} complete assignments, {layout.BodySizes.Min()} DIP", checks);
                 CheckActionClearance(window, checks, expected: 12);
+                if (width >= 1440)
+                {
+                    foreach (var card in CardButtons(window))
+                    {
+                        var item = (BoardCard)card.CommandParameter!;
+                        var title = VisibleText(card).First(t => Text(t) == item.Subject);
+                        double center = BoundsIn(title, window).Center.Y;
+                        var actions = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible &&
+                            b.Classes.Contains("homework-card-action") && Equals(b.CommandParameter, item)).ToArray();
+                        var deadline = card.GetVisualDescendants().OfType<StackPanel>().SingleOrDefault(p => p.Classes.Contains("board-deadline"));
+                        Require(actions.Length == 2 && actions.All(a => Math.Abs(BoundsIn(a, window).Center.Y - center) <= 1) &&
+                            (!item.HasDeadline || deadline != null && Math.Abs(BoundsIn(deadline, window).Center.Y - center) <= 1),
+                            $"{width}: {item.Subject} actions align with the title and inline deadline", checks);
+                    }
+                }
                 if (width == 840)
                 {
                     var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();

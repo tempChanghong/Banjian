@@ -77,7 +77,8 @@ internal sealed partial class BoardSpread : UserControl
         double width = Bounds.Width;
         double available = width - (RecoveryDockButton.IsVisible ? 110 : 0) - (StudyDockReturn.IsVisible ? 92 : 0);
         bool small = available < 800, compact = available < 1080;
-        bool moveFocus = small && (ReadingModes.IsKeyboardFocusWithin || NoticesDockButton.IsKeyboardFocusWithin || DateGroup.IsKeyboardFocusWithin);
+        bool moveFocus = compact && EditDockButton.IsKeyboardFocusWithin ||
+            small && (ReadingModes.IsKeyboardFocusWithin || NoticesDockButton.IsKeyboardFocusWithin || DateGroup.IsKeyboardFocusWithin);
         ReadingModes.IsVisible = NoticesDockButton.IsVisible = DateGroup.IsVisible = !small;
         PreparationBadge.MinWidth = compact ? 22 : 44;
         PreparationUnit.Text = compact ? "" : " 条";
@@ -173,6 +174,15 @@ internal sealed partial class BoardSpread : UserControl
         if (DataContext is not BoardViewModel board) return;
         string time = board.ClockText;
         if (BoardClock.Text != time) BoardClock.Text = time;
+    }
+
+    private void OpenEditsFromTools(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not BoardViewModel model || TopLevel.GetTopLevel(this) is not MainWindow window ||
+            !model.OpenBoardEditsCommand.CanExecute(null)) return;
+        window.RememberQuickEntryOpener(ToolsDockButton);
+        ToolsDockButton.Flyout?.Hide();
+        model.OpenBoardEditsCommand.Execute(null);
     }
 
     private void OpenNoticesFromTools(object? sender, RoutedEventArgs args)

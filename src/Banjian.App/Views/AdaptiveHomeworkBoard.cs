@@ -712,9 +712,19 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             else details.Children.Add(Label("全文 ›", 14, Gold, FontWeight.Medium));
         }
         bool opensEditor = !_model!.ShowSchoolNoticeBoard && !excerpt && _model!.CanEditBoardCard(card);
+        // Align the independent touch targets with the first title line. Compact headers
+        // must still clear the following row (including a wrapped deadline).
+        double actionTop = 0;
+        if (inlineActionsWidth > 0 && !numberedFollow)
+        {
+            double center = density.Vertical + heading.LineHeight / 2;
+            double nextRow = density.Vertical + heading.LineHeight + (stackedDeadline ? 4 : density.Gap);
+            actionTop = Math.Max(0, Math.Min(center - CardActionSize / 2, nextRow - CardActionSize));
+        }
         var button = new HomeworkCardButton(tools, excerpt)
         {
             Spec = new(card, density, preview, linkOnly, readingWidth, previewLines, availableWidth, fittedPreview),
+            ActionTop = actionTop,
             StackedDeadline = stackedDeadline,
             Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,

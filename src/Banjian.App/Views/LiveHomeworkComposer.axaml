@@ -842,7 +842,7 @@
                                 x:Name="NextEdits" AutomationProperties.AutomationId="LaterEdits" Click="LaterEdits"/>
                     </StackPanel>
                     <Button x:Name="ReturnToEntry" Grid.Column="1" Classes="classroom-action choice" MinHeight="48"
-                            Content="返回录入" Command="{Binding ReturnToEntryCommand}" AutomationProperties.AutomationId="ReturnToEntry"/>
+                            Content="{Binding PickerReturnLabel}" Command="{Binding ReturnToEntryCommand}" AutomationProperties.AutomationId="ReturnToEntry"/>
                 </Grid>
             </Border>
         </Grid>

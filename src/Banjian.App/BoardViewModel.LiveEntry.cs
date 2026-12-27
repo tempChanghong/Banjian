@@ -578,7 +578,8 @@ internal sealed partial class BoardViewModel
         else
         {
             var origin = new Uri(_liveScreen.Origin);
-            DateOnly date = ShowLiveComposer && _liveWorkspace is { } editing &&
+            // Only a draft editor pins a workspace. The board picker follows the board day.
+            DateOnly date = Editing && _liveWorkspace is { } editing &&
                 _liveContext.Scope(origin, editing.Scope.Date) == editing.Scope ? editing.Scope.Date : _boardDate;
             var scope = _liveContext.Scope(origin, date);
             if (_liveWorkspace?.Scope != scope)
@@ -683,7 +684,8 @@ internal sealed partial class BoardViewModel
     {
         if (_liveDraftStorageError == message) return;
         _liveDraftStorageError = message;
-        if (HasLiveDraftStorageError) SetPickingExisting(false);
+        if (HasLiveDraftStorageError) LeaveExistingPicker();
+        Changed(nameof(ShowBoardEditAction));
         Changed(nameof(LiveDraftStorageError));
         Changed(nameof(LiveFooterDestination));
         Changed(nameof(HasLiveDraftStorageError));
@@ -877,7 +879,8 @@ internal sealed partial class BoardViewModel
             nameof(SchoolEditDiscoveryStatus),
             nameof(LiveValidationText), nameof(HasLiveValidationText) })
             Changed(property);
-        if (PickingExisting && !MayPickExisting) SetPickingExisting(false);
+        if (PickingExisting && !MayPickExisting) LeaveExistingPicker();
+        Changed(nameof(ShowBoardEditAction));
         Changed(nameof(ShowExistingAction));
         UpdateBoardRecovery();
         RaiseCommandStates();
