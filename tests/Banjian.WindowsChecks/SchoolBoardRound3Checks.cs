@@ -11,6 +11,34 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    private static Rect[] CheckDockAlignment(Window window, List<string> checks)
+    {
+        var dock = Named<Control>(window, "BoardDock");
+        string[] ids = ["RecallDock", "BoardModeOnePage", "BoardModeDistance", "OpenPreparations", "BoardToday", "OpenEntry"];
+        var buttons = ids.Select(id => Named<Button>(window, id)).ToArray();
+        var baselines = buttons.Select(button =>
+        {
+            var label = VisibleText(button).Single();
+            return BoundsIn(label, dock).Y + label.TextLayout.TextLines.Single().Baseline;
+        }).ToArray();
+        var icons = dock.GetVisualDescendants().OfType<ClassroomIcon>().Where(i => i.IsEffectivelyVisible);
+        double pixel = 1 / window.RenderScaling;
+        Require(baselines.Max() - baselines.Min() <= pixel + .01 &&
+                icons.All(icon => Math.Abs(BoundsIn(icon, dock).Center.Y - dock.Bounds.Height / 2) <= pixel + .01) &&
+                buttons.All(button => button.Bounds is { Width: >= 48, Height: >= 48 }),
+            $"{window.ClientSize.Width}: dock text baselines within one pixel ({string.Join(", ", baselines.Select(y => y.ToString("F1")))}) and icons centered", checks);
+        foreach (var tab in buttons.Where(b => b.Classes.Contains("board-mode-button")))
+        {
+            var label = VisibleText(tab).Single();
+            var line = tab.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("mode-indicator"));
+            Require(AutomationProperties.GetName(tab) == Text(label) &&
+                    BoundsIn(line, tab).Top > BoundsIn(label, tab).Bottom &&
+                    (line.Background is ISolidColorBrush { Color.A: > 0 }) == tab.Classes.Contains("active"),
+                $"{Text(label)} has a matching name and a separate selection underline", checks);
+        }
+        return buttons.Select(button => BoundsIn(button, dock)).ToArray();
+    }
+
     private static async Task CheckNarrowMasthead(Window window, string output, List<string> checks)
     {
         var spread = (BoardSpread)Named<ContentControl>(window, "BoardSurface").Content!;
@@ -123,6 +151,7 @@ internal static partial class DesktopChecks
                     BoundsIn(entry, window).Right <= window.ClientSize.Width + 1 && CardButtons(window).Count() == 3,
                     $"{width}: visible school board uses UTC+8 and keeps its entry action on screen", checks);
                 CheckActionClearance(window, checks);
+                var initialDock = CheckDockAlignment(window, checks);
                 await Snapshot(window, output, $"board-{width}.png");
                 var materials = Named<Button>(window, "OpenPreparations");
                 await Invoke(materials);
@@ -136,6 +165,7 @@ internal static partial class DesktopChecks
                 if (width >= 1080)
                 {
                     await Recall(true);
+                    CheckDockAlignment(window, checks);
                     await Snapshot(window, output, $"board-{width}-left.png");
                     await Recall(false);
                 }
@@ -156,6 +186,8 @@ internal static partial class DesktopChecks
                 if (width == 840)
                 {
                     await Invoke(Named<Button>(window, "BoardModeDistance"));
+                    Require(CheckDockAlignment(window, checks).SequenceEqual(initialDock),
+                        "Switching modes leaves dock targets in place", checks);
                     Require(model.BoardDistanceActive && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
                         "distance mode keeps the action row within the compact window", checks);
                     await Invoke(Named<Button>(window, "BoardModeOnePage"));

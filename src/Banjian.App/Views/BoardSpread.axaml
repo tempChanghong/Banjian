@@ -37,21 +37,29 @@
       <Setter Property="MinWidth" Value="48"/>
       <Setter Property="Padding" Value="9,0"/>
       <Setter Property="FontSize" Value="16"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Emphasis}"/>
+    </Style>
+    <Style Selector="Button.classroom-action.dock-action TextBlock">
+      <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Emphasis}"/>
+      <Setter Property="LineHeight" Value="24"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button">
-      <Setter Property="Height" Value="48"/>
-      <Setter Property="MinWidth" Value="48"/>
-      <Setter Property="Padding" Value="9,0"/>
-      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="Padding" Value="7,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
       <Setter Property="Foreground" Value="{DynamicResource ClassroomControlMuted}"/>
+    </Style>
+    <!-- Overlay the underline so neither selection nor its clearance shifts the label. -->
+    <Style Selector="Button.classroom-action.board-mode-button Border.mode-indicator">
+      <Setter Property="Height" Value="2"/>
+      <Setter Property="VerticalAlignment" Value="Bottom"/>
+      <Setter Property="Margin" Value="0,0,0,7"/>
+      <Setter Property="CornerRadius" Value="1"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button:pointerover">
       <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button.active">
       <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="AutomationProperties.ItemStatus" Value="当前模式"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button.active Border.mode-indicator">
@@ -302,34 +310,38 @@
   <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BoardRule}" Padding="0,5,0,0">
     <Grid x:Name="BoardDock" AutomationProperties.AutomationId="BoardDock" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
       <StackPanel x:Name="ReadingWing" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Button x:Name="RecallDockButton" Classes="classroom-action dock-action"
+        <Button x:Name="RecallDockButton" Classes="classroom-action dock-action quiet"
                 AutomationProperties.AutomationId="RecallDock" AutomationProperties.Name="将操作区移到这边"
-                Foreground="{DynamicResource ClassroomControlMuted}" ToolTip.Tip="将录入、日期和翻页移到这边"
-                Content="移到这边" Click="RecallDock"/>
+                ToolTip.Tip="将录入、日期和翻页移到这边" Click="RecallDock">
+          <TextBlock Text="移到这边"/>
+        </Button>
         <StackPanel x:Name="ReadingActions" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal" Spacing="4">
-            <Button AutomationProperties.AutomationId="BoardModeOnePage" Classes="classroom-action board-mode-button"
+            <Button AutomationProperties.AutomationId="BoardModeOnePage" AutomationProperties.Name="{Binding BoardPrimaryTabText}"
+                    Classes="classroom-action dock-action board-mode-button"
                     Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
-              <Grid Height="42" RowDefinitions="*,2,5">
+              <Panel>
                 <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
-                <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
-              </Grid>
+                <Border Classes="mode-indicator"/>
+              </Panel>
             </Button>
-            <Button AutomationProperties.AutomationId="BoardModeDistance" Classes="classroom-action board-mode-button"
+            <Button AutomationProperties.AutomationId="BoardModeDistance" AutomationProperties.Name="{Binding BoardSecondaryTabText}"
+                    Classes="classroom-action dock-action board-mode-button"
                     Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}">
-              <Grid Height="42" RowDefinitions="*,2,5">
+              <Panel>
                 <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
-                <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
-              </Grid>
+                <Border Classes="mode-indicator"/>
+              </Panel>
             </Button>
           </StackPanel>
           <Button Classes="classroom-action dock-action" IsVisible="{Binding ShowPreparations}" Foreground="#B4D8C5"
+                  Padding="3,0" VerticalContentAlignment="Stretch"
                   Command="{Binding OpenPreparationsCommand}"
                   AutomationProperties.AutomationId="OpenPreparations" AutomationProperties.Name="{Binding PreparationLabel}"
                   ToolTip.Tip="{Binding PreparationLabel}">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Backpack}" Foreground="{Binding $parent[Button].Foreground}"/>
-              <TextBlock Text="{Binding PreparationCount}" VerticalAlignment="Center"/>
+              <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.Backpack}" Foreground="{Binding $parent[Button].Foreground}"/>
+              <TextBlock Text="{Binding PreparationCount}" MinWidth="22" TextAlignment="Center" VerticalAlignment="Center"/>
             </StackPanel>
           </Button>
           <Button x:Name="NoticesDockButton" Width="48" Height="48" Padding="0" Classes="classroom-action dock-action"
@@ -338,11 +350,11 @@
             <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.Bell}" Foreground="{Binding $parent[Button].Foreground}"/>
           </Button>
 
-          <Button Classes="classroom-action board-connect-button" Height="48" Padding="14,0"
+          <Button Classes="classroom-action dock-action board-connect-button" Padding="14,0"
                   IsVisible="{Binding ShowBoardConnect}" IsEnabled="{Binding CanOpenBoardSchoolConnection}"
                   AutomationProperties.Name="连接学校" AutomationProperties.AutomationId="BoardConnectSchool"
                   ToolTip.Tip="连接学校，同步通知与作业" Click="OpenSchoolConnectionFromBoard">
-            <TextBlock Text="连接学校" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock Text="连接学校" VerticalAlignment="Center"/>
           </Button>
         </StackPanel>
       </StackPanel>
@@ -484,9 +496,7 @@
 
             <Button Classes="classroom-action dock-action" MinWidth="84" AutomationProperties.Name="{Binding BoardDockTodayLabel}"
                     AutomationProperties.AutomationId="BoardToday" Command="{Binding TodayBoardDateCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock Text="{Binding BoardDockTodayLabel}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-              </StackPanel>
+              <TextBlock Text="{Binding BoardDockTodayLabel}"/>
             </Button>
 
             <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
@@ -554,7 +564,7 @@
           </FlyoutBase.AttachedFlyout>
         </Button>
 
-        <Button x:Name="EntryDockButton" Classes="classroom-action primary" Height="48" Padding="9,0"
+        <Button x:Name="EntryDockButton" Classes="classroom-action dock-action primary"
                 AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowNewEntryAction}"
                 Command="{Binding OpenEntryCommand}">
           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
