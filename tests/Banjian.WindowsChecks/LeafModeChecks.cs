@@ -7,8 +7,89 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    private static async Task CheckDistanceProgression(string profile, string output, List<string> checks)
+    {
+        foreach (var (sample, width, height, maxPages) in new[]
+        {
+            ("daily-one", 1280, 720, 1), ("daily-two", 1706, 1018, 1), ("daily-5-mixed", 1706, 1018, 1),
+            ("daily-three", 840, 600, 2), ("daily-6-short", 840, 600, 3)
+        })
+        {
+            var cards = LayoutSamples().Single(s => s.Name == sample).Cards;
+            var (window, model) = await Open(Path.Combine(profile, "distance-" + sample), width, height,
+                BoardPresentation.Spread, trialCards: cards, startReplay: true);
+            try
+            {
+                var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                if (sample == "daily-5-mixed")
+                {
+                    // Simulate fresh content arriving in distance mode before the
+                    // overview has been measured. The cached plan may be smaller.
+                    model.BoardDistanceCommand.Execute(null);
+                    board.StartLayoutReplay(true);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                    model.BoardOnePageCommand.Execute(null);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                }
+                var initial = ReadTypography(window);
+                var overview = await ReadPages("overview");
+                model.BoardDistanceCommand.Execute(null);
+                var standard = await ReadPages("standard");
+                model.UseLargeBoardDistanceTextCommand.Execute(null);
+                var large = await ReadPages("large");
+                Require(overview.All(p => standard[p.Key] >= p.Value && large[p.Key] >= standard[p.Key]) &&
+                        (sample != "daily-one" || large.Values.Single() > standard.Values.Single()),
+                    $"{sample}: every publication keeps or increases its body size, including across page breaks", checks);
+                model.UseStandardBoardDistanceTextCommand.Execute(null);
+                var again = await ReadPages("standard-again");
+                Require(standard.All(p => again[p.Key] == p.Value),
+                    $"{sample}: returning to standard restores its type sizes", checks);
+                model.BoardOnePageCommand.Execute(null);
+                await WaitForLayout();
+                await WaitForNotice(() => !board.IsBoardAnimating);
+                var returned = ReadTypography(window);
+                Require(initial.Slots.SequenceEqual(returned.Slots) && initial.BodySizes.SequenceEqual(returned.BodySizes),
+                    $"{sample}: changing presets preserves the original overview", checks);
+
+                async Task<Dictionary<string, double>> ReadPages(string mode)
+                {
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                    var plan = board.CaptureLayoutReplay();
+                    var sizes = new Dictionary<string, double>();
+                    for (int i = 0; i < plan.Pages.Length; i++)
+                    {
+                        int page = (plan.CurrentPage + i) % plan.Pages.Length;
+                        while (board.CaptureLayoutReplay().CurrentPage != page)
+                        {
+                            int before = board.CaptureLayoutReplay().CurrentPage;
+                            bool next = before < page;
+                            await Invoke(Named<Button>(window, next ? "NextBoardPage" : "PreviousBoardPage"));
+                            await WaitForNotice(() => !board.IsBoardAnimating && board.CaptureLayoutReplay().CurrentPage != before);
+                        }
+                        Require(ReadTypography(window).InkFits && CoversCanvas(window),
+                            $"{sample} {mode} page {page + 1} fits the board", checks);
+                        foreach (var button in CardButtons(window))
+                            sizes.Add(((BoardCard)button.CommandParameter!).RecordId, VisibleText(button)
+                                .Where(t => t.Classes.Contains("homework-paragraph")).Min(t => t.FontSize));
+                        if (sample == "daily-one" && mode != "standard-again")
+                            await Snapshot(window, output, $"distance-single-{mode}.png");
+                    }
+                    Require(plan.Pages.Length <= maxPages && plan.Pages.SelectMany(p => p.Slots).All(s => !s.Preview) &&
+                            sizes.Keys.ToHashSet().SetEquals(cards.Select(c => c.RecordId)),
+                        $"{sample} {mode}: full text in {plan.Pages.Length} page(s), minimum {sizes.Values.Min()} DIP", checks);
+                    return sizes;
+                }
+            }
+            finally { window.Close(); }
+        }
+    }
+
     private static async Task CheckOnePageBoundary(string profile, string output, List<string> checks)
     {
+        await CheckDistanceProgression(profile, output, checks);
         OnePageMeasure[][] measured = [[new(65, 20), new(62, 21)], [new(55, 15)]];
         Require(OnePagePacking.Choose(measured, 85) is [false, false, true] &&
                 OnePagePacking.Choose(measured, 34) is null,

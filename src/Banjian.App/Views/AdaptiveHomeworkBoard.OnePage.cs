@@ -41,29 +41,10 @@ internal sealed partial class AdaptiveHomeworkBoard
         bool canMeasureReference = cards.Count == 6 && width >= 940 && cards.Any(c => c.IsFeatured) &&
             cards.All(c => c.Body.Length <= 4096);
 
-        if (!distance && cards.Count <= 2 && width >= 680 && !cards.Any(IsOverMeasureBudget))
+        if (!distance && FitSparseBoard(cards, templates[0], width, height, reserve, sharesWithNotice) is { } sparseBoard)
         {
-            bool single = cards.Count == 1;
-            var sparseDensity = single
-                ? new Density(28, 26, 14, 8, 14, FillReadingColumn: true)
-                : new Density(25, 22, 12, 7, 13);
-            double textHeight = sharesWithNotice ? double.PositiveInfinity : Math.Min(height * .52, single ? 230 : 210);
-            double large = Math.Min(single ? 58 : 48, 2 * Math.Floor(Math.Min(width / (single ? 29 : 35), height / 10) / 2));
-            var sizes = GrowType([sparseDensity], width, height, cards.Count);
-            if (large > sparseDensity.Body)
-                sizes = sizes.Prepend(sparseDensity with { Body = large, Gap = Math.Ceiling(large * .32) });
-            foreach (var size in sizes)
-            {
-                var sparse = TryOnePageRows(cards, templates[0], size, width, height, reserve,
-                    OnePageDetail.Full, 690, textHeight);
-                if (sparse is null) continue;
-                _onePageOutcome = "full";
-                // Move the writing and its actions together, keeping the full cell as a reading target.
-                double free = sparse.Layout.Cards.Min(slot => slot.Bounds.Height - reserve -
-                    Math.Ceiling(((Control)slot.Button.Content!).DesiredSize.Height + 2 * size.Vertical + 4));
-                double top = Math.Floor(Math.Max(0, free) / 3);
-                return sparse.Layout with { Cards = sparse.Layout.Cards.Select(s => s with { TopInset = top }).ToArray() };
-            }
+            _onePageOutcome = "full";
+            return sparseBoard;
         }
 
         var widerRow = PickWiderRow(cards, templates.Max(t => t.RowSizes.Max()), width, densities[0]);
@@ -219,6 +200,37 @@ internal sealed partial class AdaptiveHomeworkBoard
             var slots = new List<Placement> { Put(lead.Value, 0, 0, left, height) };
             slots.AddRange(right.Layout.Cards.Select(s => s with { Bounds = s.Bounds.Translate(new Avalonia.Vector(left, 0)) }));
             return new(slots, template.Id);
+        }
+        return null;
+    }
+
+    private Layout? FitSparseBoard(IReadOnlyList<BoardCard> cards, LeafTemplate template, double width, double height,
+        double reserve, bool sharesWithNotice, double minimum = 0)
+    {
+        if (cards.Count > 2 || width < 680 || cards.Any(IsOverMeasureBudget)) return null;
+        bool single = cards.Count == 1;
+        var regular = single ? new Density(28, 26, 14, 8, 14, FillReadingColumn: true) : new Density(25, 22, 12, 7, 13);
+        double textHeight = sharesWithNotice ? double.PositiveInfinity :
+            minimum > 0 ? height * .70 : Math.Min(height * .52, single ? 230 : 210);
+        double large = Math.Min(single ? 58 : 48, 2 * Math.Floor(Math.Min(width / (single ? 29 : 35), height / 10) / 2));
+        var sizes = GrowType([regular], width, height, cards.Count);
+        if (large > regular.Body)
+            sizes = sizes.Prepend(regular with { Body = large, Gap = Math.Ceiling(large * .32) });
+        if (minimum > 0)
+        {
+            double target = Math.Max(DistanceDensities[0].Body, large + (_model!.BoardDistanceLargeActive ? 6 : 3));
+            sizes = sizes.Prepend(regular with { Body = target, Gap = Math.Ceiling(target * .32) });
+        }
+        foreach (var size in sizes)
+        {
+            if (size.Body < minimum) break;
+            var sparse = TryOnePageRows(cards, template, size, width, height, reserve, OnePageDetail.Full, 690, textHeight);
+            if (sparse is null) continue;
+            // Move the writing and its actions together, keeping the full cell as a reading target.
+            double free = sparse.Layout.Cards.Min(slot => slot.Bounds.Height - reserve -
+                Math.Ceiling(((Control)slot.Button.Content!).DesiredSize.Height + 2 * size.Vertical + 4));
+            double top = Math.Floor(Math.Max(0, free) / 3);
+            return sparse.Layout with { Cards = sparse.Layout.Cards.Select(s => s with { TopInset = top }).ToArray() };
         }
         return null;
     }

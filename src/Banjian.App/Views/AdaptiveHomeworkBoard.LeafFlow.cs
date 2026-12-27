@@ -70,10 +70,18 @@ internal sealed partial class AdaptiveHomeworkBoard
         long start = Stopwatch.GetTimestamp();
         var previous = UseLeafFlow ? RememberMode(key) : null;
         _onePageOutcome = null;
+        bool changingPreset = previous is not null && previous.Key.Distance && key.Distance &&
+            previous.Key.LargeDistanceText != key.LargeDistanceText;
+        // Keep the overview cached through a distance preset change. A larger
+        // preset also inherits the actual size of each publication, even across pages.
+        ModePlan? baseline = null;
+        if (key.Distance && !key.OnePage && _model.OnePageLayoutReplay is null)
+            baseline = changingPreset && !key.LargeDistanceText ? _otherMode : previous;
         var pages = UseLeafFlow
-            ? (previous is null ? null : RestoreMode(key, notice)) ?? PlanLeafPages(cards, width, height, scale, notice)
+            ? (previous is null || changingPreset ? null : RestoreMode(key, notice, baseline)) ??
+                PlanLeafPages(cards, width, height, scale, notice, baseline)
             : StandardPages(cards, width, height);
-        _otherMode = previous;
+        if (!changingPreset) _otherMode = previous;
         _lastInlineCandidate = notice;
         _lastPlanMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _replayPlans++;
@@ -114,7 +122,8 @@ internal sealed partial class AdaptiveHomeworkBoard
         return (Math.Clamp(_page, 0, pages.Count - 1), null);
     }
 
-    private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale, SchoolNotice? notice)
+    private List<Layout> PlanLeafPages(IReadOnlyList<BoardCard> cards, double width, double height, double scale,
+        SchoolNotice? notice, ModePlan? baseline = null)
     {
         if (cards.Count == 0)
         {
@@ -153,11 +162,19 @@ internal sealed partial class AdaptiveHomeworkBoard
                 }
             }
             var densities = _model!.BoardDistanceActive ? DistanceDensities : LeafDensities;
-            var pages = PlanHomeworkPages(cards, width, height, reserve, densities);
+            var floors = baseline?.BodySizes();
+            var pages = PlanHomeworkPages(cards, width, height, reserve, densities, floors);
+            // The overview may have found a complete arrangement (e.g. a spanning
+            // subject) that the distance templates cannot reproduce at the same size.
+            if (baseline is { Pages: [var single] } && (pages.Count > 1 || pages[0].Cards.Any(IsShortened)) &&
+                single.Slots.All(s => !s.Spec.Preview && !s.Spec.Density.ShortOptional && s.Spec.Density.Remaining == 0 &&
+                    s.Spec.Density.Body >= densities[^1].Body) &&
+                Equals(baseline.Candidate, notice) && RebuildMode(baseline, notice) is { } intact)
+                return intact;
             if (_model.BoardDistanceActive && !PreferOnePage && notice is not null)
             {
                 double firstPageHeight = pages.Count > 1 ? height - PageBarHeight : height;
-                pages[0] = TryFitDistanceNotice(pages[0], notice, width, firstPageHeight, reserve, densities) ?? pages[0];
+                pages[0] = TryFitDistanceNotice(pages[0], notice, width, firstPageHeight, reserve, densities, floors) ?? pages[0];
             }
             return pages;
         }
@@ -170,7 +187,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private List<Layout>? PlanOnePageOverflow(IReadOnlyList<BoardCard> cards, double width, double height, double reserve)
     {
-        double pageHeight = height - PageBarHeight;
+        double pageHeight = Math.Max(0, height - PageBarHeight);
         var pages = new List<Layout>();
         for (int start = 0; start < cards.Count;)
         {
@@ -191,29 +208,47 @@ internal sealed partial class AdaptiveHomeworkBoard
         return pages;
     }
 
-    private List<Layout> PlanHomeworkPages(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
-        Density[] densities)
+    private static Density[] RespectBodySizes(IReadOnlyList<BoardCard> cards, Density[] densities,
+        Dictionary<BoardCard, double>? floors)
     {
-        if (_model!.BoardDistanceActive && ComposeSubjects(cards, width, height, reserve, distance: true) is { } grouped)
+        if (floors is not { Count: > 0 }) return densities;
+        double minimum = cards.Max(card => floors.GetValueOrDefault(card));
+        if (minimum <= densities[^1].Body) return densities;
+        // Only the records actually sharing this page constrain it. Try the
+        // inherited size with compact spacing before splitting the page.
+        return [.. densities.Where(d => d.Body >= minimum), densities[^1] with { Body = minimum }];
+    }
+
+    private List<Layout> PlanHomeworkPages(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
+        Density[] densities, Dictionary<BoardCard, double>? floors = null)
+    {
+        var whole = RespectBodySizes(cards, densities, floors);
+        if (_model!.BoardDistanceActive && ComposeSubjects(cards, width, height, reserve, distance: true,
+                minimumBody: whole[^1].Body) is { } grouped)
             return [grouped];
-        var full = FindLeafLayout(cards, width, height, reserve, densities, [], adapt: _model.BoardDistanceActive);
+        if (_model.BoardDistanceActive && cards.Count <= 2 && FitSparseBoard(cards,
+                LeafTemplates.Get(cards.Count, width, LongestIndex(cards)).First(), width, height, reserve,
+                sharesWithNotice: false, minimum: whole[0].Body) is { } sparse)
+            return [sparse];
+        var full = FindLeafLayout(cards, width, height, reserve, whole, [], adapt: _model.BoardDistanceActive);
         if (full is not null) return [full];
 
         double pageHeight = Math.Max(0, height - PageBarHeight);
         // A record that cannot fit even on a page of its own needs a reader.
         // Give neighboring records the remaining space instead of making an isolated preview page.
-        var requiredPreviews = cards.Where(card => FindLeafLayout([card], width, pageHeight, reserve, densities, []) is null)
+        var requiredPreviews = cards.Where(card => FindLeafLayout([card], width, pageHeight, reserve,
+                RespectBodySizes([card], densities, floors), []) is null)
             .ToHashSet();
         if (requiredPreviews.Count > 0)
         {
-            var mixed = FindLeafLayout(cards, width, height, reserve, densities, requiredPreviews);
+            var mixed = FindLeafLayout(cards, width, height, reserve, whole, requiredPreviews);
             if (mixed is not null) return [mixed];
         }
 
         if (!_model!.OnePageLayoutReplay.HasValue && cards.Count(c => c.Body.Length >= 180) < 2 && requiredPreviews.Count == 0 && cards.Count is > 1 and <= MaximumPagedCards &&
             FindSingleOutlier(cards, width, densities[0]) is { } outlier)
         {
-            var mostlyFull = FindLeafLayout(cards, width, height, reserve, densities, [outlier]);
+            var mostlyFull = FindLeafLayout(cards, width, height, reserve, whole, [outlier]);
             if (mostlyFull is not null) return [mostlyFull];
         }
 
@@ -224,16 +259,19 @@ internal sealed partial class AdaptiveHomeworkBoard
             int count = Math.Min(cards.Count - start, MaximumPagedCards);
             for (; count > 0; count--)
             {
-                next = FindLeafLayout(cards.Skip(start).Take(count).ToArray(), width, pageHeight, reserve, densities, requiredPreviews);
+                var batch = cards.Skip(start).Take(count).ToArray();
+                next = FindLeafLayout(batch, width, pageHeight, reserve, RespectBodySizes(batch, densities, floors),
+                    requiredPreviews, fitLastSize: _model.BoardDistanceActive && count > 1);
                 if (next is not null) break;
             }
             if (next is null)
             {
                 var card = cards[start];
-                next = FindLeafLayout([card], width, pageHeight, reserve, densities, [card]);
+                var single = RespectBodySizes([card], densities, floors);
+                next = FindLeafLayout([card], width, pageHeight, reserve, single, [card]);
                 if (next is null)
                 {
-                    var button = MakeCard(card, densities[^1], preview: true, linkOnly: true);
+                    var button = MakeCard(card, single[^1], preview: true, linkOnly: true);
                     next = new([new(button, new(0, 0, width, pageHeight))], "full-text-link");
                 }
                 count = 1;
@@ -245,13 +283,14 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private Layout? TryFitDistanceNotice(Layout baseline, SchoolNotice notice, double width, double height, double reserve,
-        Density[] densities)
+        Density[] densities, Dictionary<BoardCard, double>? floors)
     {
         var cards = baseline.Cards.Select(slot => (BoardCard)slot.Button.CommandParameter!).ToArray();
         var previews = baseline.Cards.Where(IsShortened)
             .Select(slot => (BoardCard)slot.Button.CommandParameter!).ToHashSet();
         // Spend at most one regular size step on an important notice. Keep the preset's readable floor and homework contents.
         double bodyFloor = Math.Min(densities[1].Body, SmallestHomeworkBody(baseline));
+        densities = RespectBodySizes(cards, densities, floors);
         foreach (var bounds in ActionNoticeRegions(width, height))
         {
             var placement = MakeActionNoticePlacement(notice, bounds);
@@ -264,7 +303,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private Layout? FindLeafLayout(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
-        Density[] densities, HashSet<BoardCard> previews, bool adapt = false)
+        Density[] densities, HashSet<BoardCard> previews, bool adapt = false, bool fitLastSize = false)
     {
         if (height < 64 || width < 120 || cards.Count > MaximumPagedCards ||
             cards.Any(card => IsOverMeasureBudget(card) && !previews.Contains(card))) return null;
@@ -303,6 +342,17 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (adaptive is not null && density.Body <= densities[0].Body &&
                 FitColumns(cards, adaptive, density, width, height, reserve) is { } variable)
                 return variable;
+            // Only try additional cuts at the smallest allowed size. Prefixes
+            // during pagination must not repeat the full-board size search.
+            if ((fitLastSize || adapt) && density == densities[^1] && !cards.Any(previews.Contains))
+            {
+                if (fitLastSize && ColumnPlan.Create(cards, templates[0]) is { } columns &&
+                    FitColumns(cards, columns, density, width, height, reserve) is { } divided)
+                    return divided;
+                var wide = PickWiderRow(cards, templates.Max(t => t.RowSizes.Max()), width, density);
+                if (wide is not null)
+                    return PlaceLeafRows(cards, wide, density, previews, width, height, reserve);
+            }
             return null;
         }
     }

@@ -56,7 +56,8 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     // A subject is just a layout constraint. Each publication keeps its own button,
     // tool targets, reading anchor, deadline and full unmodified command parameter.
-    private Layout? ComposeSubjects(IReadOnlyList<BoardCard> cards, double width, double height, double reserve, bool distance)
+    private Layout? ComposeSubjects(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
+        bool distance, double minimumBody = 0)
     {
         if (cards.Count is 0 or > MaximumPagedCards || width < 570 || height < 205) return null;
         var lists = cards.Where(c => c.Body.Contains('\n')).Select(c => (Card: c, Count: CountQuestions(c.Body)))
@@ -73,8 +74,8 @@ internal sealed partial class AdaptiveHomeworkBoard
             c.Bring.Length + c.Submission.Length + c.Correction.Length > 600 ||
             c.Body.Length > MeasurementLimit && !(useList && c == lists[0].Card))) return null;
 
-        int floor = distance ? (int)DistanceDensities[^1].Body : 18;
-        int cap = (int)Math.Clamp(Math.Min(width / 36, height / 14), floor, 46);
+        int floor = distance ? (int)Math.Max(minimumBody, DistanceDensities[^1].Body) : 18;
+        int cap = Math.Max(floor, (int)Math.Min(Math.Min(width / 36, height / 14), 46));
         if (distance) cap = Math.Max(cap, (int)DistanceDensities[0].Body);
         for (int size = cap; size >= floor; size -= size == floor + 1 ? 1 : 2)
         {

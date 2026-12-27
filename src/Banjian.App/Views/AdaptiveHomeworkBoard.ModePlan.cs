@@ -14,12 +14,21 @@ internal sealed partial class AdaptiveHomeworkBoard
     private readonly record struct PlannedSlot(CardSpec Spec, Rect Bounds, bool JoinBelow, bool JoinRight, double TopInset);
     private sealed record PlannedNotice(Rect Bounds, bool IsSide, bool ActionOnly, bool Compact);
     private sealed record PlannedPage(string Template, PlannedSlot[] Slots, PlannedNotice? Notice, SpanPlan? Span);
-    private sealed record ModePlan(ReplayKey Key, SchoolNotice? Candidate, string? Outcome, PlannedPage[] Pages);
+    private sealed record ModePlan(ReplayKey Key, SchoolNotice? Candidate, string? Outcome, PlannedPage[] Pages)
+    {
+        public Dictionary<BoardCard, double> BodySizes()
+        {
+            var sizes = new Dictionary<BoardCard, double>(ReferenceEqualityComparer.Instance);
+            foreach (var slot in Pages.SelectMany(p => p.Slots))
+                if (!slot.Spec.LinkOnly) sizes[slot.Spec.Card] = slot.Spec.Density.Body;
+            return sizes;
+        }
+    }
 
     private ModePlan? RememberMode(ReplayKey next)
     {
         if (_lastReplayKey is not { } key || _lastReplayPages is not { Count: > 0 } pages ||
-            key.Distance == next.Distance && key.OnePage == next.OnePage ||
+            key.Distance == next.Distance && key.OnePage == next.OnePage && key.LargeDistanceText == next.LargeDistanceText ||
             key with { Distance = next.Distance, OnePage = next.OnePage, LargeDistanceText = next.LargeDistanceText,
                 NoticeId = next.NoticeId } != next)
             return null;
@@ -30,9 +39,26 @@ internal sealed partial class AdaptiveHomeworkBoard
             page.Notice is { } n ? new PlannedNotice(n.Bounds, n.IsSide, n.ActionOnly, n.Compact) : null, page.Span)).ToArray());
     }
 
-    private List<Layout>? RestoreMode(ReplayKey key, SchoolNotice? notice)
+    private List<Layout>? RestoreMode(ReplayKey key, SchoolNotice? notice, ModePlan? baseline)
     {
         if (_otherMode is not { } saved || saved.Key != key || !Equals(saved.Candidate, notice)) return null;
+        // A board refreshed while already in distance mode may have been planned
+        // before we ever saw the overview for these records.
+        if (baseline is not null)
+        {
+            var sizes = baseline.BodySizes();
+            if (saved.Pages.SelectMany(p => p.Slots).Any(s => s.Spec.Density.Body < sizes.GetValueOrDefault(s.Spec.Card)))
+                return null;
+        }
+        var pages = RebuildMode(saved, notice);
+        if (pages is null) return null;
+        _onePageOutcome = saved.Outcome;
+        RestoredPlans++;
+        return pages;
+    }
+
+    private List<Layout>? RebuildMode(ModePlan saved, SchoolNotice? notice)
+    {
         var pages = new List<Layout>(saved.Pages.Length);
         foreach (var page in saved.Pages)
         {
@@ -54,8 +80,6 @@ internal sealed partial class AdaptiveHomeworkBoard
             }
             pages.Add(new(cards, page.Template, inline, page.Span));
         }
-        _onePageOutcome = saved.Outcome;
-        RestoredPlans++;
         return pages;
     }
 }
