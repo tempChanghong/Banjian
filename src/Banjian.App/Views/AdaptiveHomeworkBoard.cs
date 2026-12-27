@@ -461,12 +461,23 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             density.Inset);
         bool separateActions = tools.Width > 0 && effectiveWidth < tools.Width + 78;
         double inlineActionsWidth = separateActions ? 0 : tools.Width;
-        // The quiet glyph occupies the middle of its touch target. Reserve its visible ink
-        // above the first body line, or the whole target when the controls need their own row.
-        double inlineActionsHeight = Math.Max(0, (density.Numbered || density.Across ? CardActionSize : 34) - density.Vertical - density.Gap);
+        // A short preview can keep both its heading and reading link beside the actions.
+        if (inlineActionsWidth > 0 && (linkOnly || fittedPreview is { ShowTitle: false, Body.Length: 0 }))
+        {
+            content.Margin = new Thickness(0, 0, inlineActionsWidth, 0);
+            content.MinWidth = Math.Max(0, content.MinWidth - inlineActionsWidth);
+            content.MinHeight = Math.Max(0, CardActionSize - density.Vertical);
+            effectiveWidth -= inlineActionsWidth;
+            inlineActionsWidth = 0;
+        }
+        // The next row must clear the entire touch target, including its transparent edges.
+        double HeaderMinimum(double spacing) => Math.Max(0, CardActionSize - density.Vertical - spacing);
+        double inlineActionsHeight = HeaderMinimum(density.Gap);
+        // Recover space only in the dense presets that would otherwise drop complete assignments.
+        bool compactActions = inlineActionsWidth > 0 && density.Body <= 20 && density.Gap <= 3;
         bool narrowHeader = effectiveWidth < 260 || effectiveWidth - inlineActionsWidth < 174;
 
-        if (separateActions) content.Children.Add(new Border { Height = CardActionSize - density.Vertical });
+        if (separateActions) content.Children.Add(new Border { Height = inlineActionsHeight });
 
         bool continued = density.Entry > 1;
         bool numberedFollow = continued && density.Numbered;
@@ -493,16 +504,27 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             head.Children.Add(icon);
         }
 
-        bool inlineGroup = density.InlineGroup && card.Group.Length is > 0 and <= 10 &&
-            effectiveWidth - inlineActionsWidth >= (card.Subject.Length + card.Group.Length + (card.HasDeadline ? 12 : 4)) * density.Body;
-        if (inlineGroup)
+        // In a tight row, use spare heading width for the group before sacrificing body lines.
+        bool inlineGroup = false;
+        bool compactGroup = compactActions && !continued && !density.Across;
+        if ((density.InlineGroup || compactGroup) && card.Group.Length is > 0 and <= 10)
         {
-            head.ColumnDefinitions[1].Width = GridLength.Auto;
-            head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var target = Label(card.Group, density.Body * .76, Brush.Parse("#B2DBED"), FontWeight.SemiBold);
-            target.VerticalAlignment = VerticalAlignment.Center;
-            SetColumn(target, 2);
-            head.Children.Add(target);
+            head.Measure(Size.Infinity);
+            target.Measure(Size.Infinity);
+            if (head.DesiredSize.Width + head.ColumnSpacing + target.DesiredSize.Width <= effectiveWidth - inlineActionsWidth)
+            {
+                inlineGroup = true;
+                int column = GetColumn(heading) + 1;
+                if (column == 2)
+                {
+                    head.ColumnDefinitions[1].Width = GridLength.Auto;
+                    head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                }
+                target.VerticalAlignment = VerticalAlignment.Center;
+                SetColumn(target, column);
+                head.Children.Add(target);
+            }
         }
 
         // Shared dates go in the upper right: the right-hand header across, the first header in a stack.
@@ -545,7 +567,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             if (narrowHeader)
             {
                 var stackedHeader = new StackPanel { Spacing = 4 };
-                stackedHeader.Children.Add(ReserveCardActions(head, inlineActionsWidth, inlineActionsHeight));
+                stackedHeader.Children.Add(ReserveCardActions(head, inlineActionsWidth, HeaderMinimum(stackedHeader.Spacing)));
                 stackedHeader.Children.Add(deadline);
                 content.Children.Add(stackedHeader);
             }
@@ -617,6 +639,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 foreach (string paragraph in paragraphs)
                 {
                     var text = Label(paragraph, bodySize, Ink, FontWeight.Normal, preview && fittedPreview is null ? previewLines : 0);
+                    if (compactActions && !preview)
+                        text.LineHeight = Math.Ceiling(bodySize * 1.25);
                     text.Classes.Add("homework-paragraph");
                     if (density.Across && paragraph.Length <= 60 && !paragraph.Contains('\n'))
                         BalanceShortLines(text, effectiveWidth);

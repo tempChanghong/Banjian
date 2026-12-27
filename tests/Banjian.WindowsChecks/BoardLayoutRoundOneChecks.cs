@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -33,6 +34,7 @@ internal static partial class DesktopChecks
                 window.Show();
                 await WaitForLayout();
                 Require(model.SyncLabel == "录入预览", "Opened the production recording preview with disposable samples", checks);
+                await CheckCardActions(window, model);
                 var compact = await Capture(window, "preview-1280x720");
                 await CheckReference(model, compact, 1280, 720);
 
@@ -82,6 +84,35 @@ internal static partial class DesktopChecks
         });
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
+
+        async Task CheckCardActions(MainWindow window, BoardViewModel model)
+        {
+            // Keep the six-subject fixture's full texts and type sizes when reserving the touch targets.
+            foreach (var (width, height, minimumFull, minimumSize) in new[]
+            {
+                (840, 600, 5, 18), (900, 600, 5, 20), (960, 600, 5, 20), (1024, 600, 4, 20),
+                (1080, 610, 6, 18), (1152, 648, 6, 20), (1366, 768, 6, 22), (1440, 900, 6, 26),
+                (1280, 720, 6, 22)
+            })
+            {
+                await ResizeTestViewport(window, width, height, CloakWindows);
+                await WaitForLayout();
+                var layout = ReadTypography(window);
+                int full = layout.Slots.Count(slot => !slot.Preview);
+                Require(layout.InkFits && layout.Pages == 1 && layout.Slots.Length == 6 && full >= minimumFull &&
+                    layout.BodySizes.Min() >= minimumSize,
+                    $"{width}×{height}: one page, {full} complete assignments, {layout.BodySizes.Min()} DIP", checks);
+                CheckActionClearance(window, checks, expected: 12);
+                if (width == 840)
+                {
+                    model.SetDockLeft(true);
+                    await WaitForLayout();
+                    CheckActionClearance(window, checks, expected: 12);
+                    model.SetDockLeft(false);
+                    await WaitForLayout();
+                }
+            }
+        }
 
         async Task CheckRoomyViewports(MainWindow window, BoardViewModel model)
         {
@@ -219,6 +250,36 @@ internal static partial class DesktopChecks
                 $"The Banjian name has seven complete glyphs and clears the class name ({brand.FontFamily.Name}; " +
                 $"ink {trailingInk:g4} of {separator:g4} DIP, line length {line.Length}, collapsed {line.HasCollapsed}, overflowed {line.HasOverflowed})", checks);
         }
+    }
+
+    private static void CheckActionClearance(Window window, List<string> checks, int? expected = null)
+    {
+        var actions = window.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("homework-card-action")).ToArray();
+        bool Hits(Button button, Point point) => window.InputHitTest(point) is Visual hit &&
+            (hit == button || hit.GetVisualAncestors().Contains(button));
+
+        var cards = CardButtons(window).ToArray();
+        var lines = cards.SelectMany(VisibleText).SelectMany(t => Ink(t, window)).ToArray();
+        foreach (var action in actions)
+        {
+            var target = BoundsIn(action, window);
+            if (target.Width < 44 || target.Height < 44 || !Hits(action, target.Center) ||
+                !Hits(action, new Point(target.Center.X, target.Bottom - 2)))
+                throw new InvalidOperationException($"{window.ClientSize}: unreachable or undersized card action at {target}");
+            foreach (var line in lines)
+                if (line.Intersect(target) is { Width: > .1, Height: > .1 })
+                    throw new InvalidOperationException($"{window.ClientSize}: card action {target} overlaps text line {line}");
+        }
+        foreach (var card in cards)
+        {
+            var body = VisibleText(card).FirstOrDefault(t => t.Classes.Contains("homework-paragraph"));
+            if (body is null || Ink(body, window).FirstOrDefault() is not { Width: > 0 } first) continue;
+            if (!Hits(card, new Point(first.Right - 2, first.Top + 2)))
+                throw new InvalidOperationException($"{window.ClientSize}: first line does not open its assignment at {first}");
+        }
+        Require(actions.Length > 0 && (expected is null || actions.Length == expected),
+            $"{window.ClientSize}: {actions.Length} edit/history targets clear all assignment text", checks);
     }
 
     private static TextBlock VisibleNamedText(Window window, string name) => window.GetVisualDescendants().OfType<TextBlock>()

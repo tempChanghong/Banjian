@@ -122,6 +122,7 @@ internal static partial class DesktopChecks
                 Require(model.ClockText == "23:59" && model.BoardDockDate == "11/30" &&
                     BoundsIn(entry, window).Right <= window.ClientSize.Width + 1 && CardButtons(window).Count() == 3,
                     $"{width}: visible school board uses UTC+8 and keeps its entry action on screen", checks);
+                CheckActionClearance(window, checks);
                 await Snapshot(window, output, $"board-{width}.png");
                 var materials = Named<Button>(window, "OpenPreparations");
                 await Invoke(materials);
@@ -161,8 +162,13 @@ internal static partial class DesktopChecks
                     window.MinWidth = 420;
                     window.MinHeight = 280;
                     await ResizeTestViewport(window, 420, 360, CloakWindows);
+                    await WaitForLayout();
+                    CheckActionClearance(window, checks);
                     await CheckNarrowMasthead(window, output, checks);
                     await Snapshot(window, output, "board-420.png");
+                    Require(CardButtons(window).Count() == 3 &&
+                        VisibleText(window).Count(t => Text(t).Contains("另有选做、需带")) == 2,
+                        "Both compact reading links retain their reminders beside the actions on one page", checks);
                     var math = CardButtons(window).Where(button => button.CommandParameter is BoardCard { Subject: "数学" }).ToArray();
                     Require(math.Length == 2 && math.Select((button, index) =>
                     {
