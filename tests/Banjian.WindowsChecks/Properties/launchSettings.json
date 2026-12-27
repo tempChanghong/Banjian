@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "Banjian.WindowsChecks": {
+      "commandName": "Project"
+    },
+    "自习只读检查": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": ".artifacts\\visual-studio-debug\\checks\\study-companion-reading --study-companion-reading",
+      "environmentVariables": {
+        "BANJIAN_WINDOWS_CHECKS_CLOAK": "1"
+      }
+    },
+    "自习编辑检查": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": ".artifacts\\visual-studio-debug\\checks\\study-edit-window --study-edit-window",
+      "environmentVariables": {
+        "BANJIAN_WINDOWS_CHECKS_CLOAK": "1"
+      }
+    }
+  }
+}

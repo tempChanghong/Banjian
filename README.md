@@ -30,9 +30,18 @@ dotnet run --project src/Banjian.App -c Release --no-launch-profile -- --board-l
 
 ## Visual Studio 2026 调试
 
-安装 Visual Studio 的「.NET 桌面开发」工作负载和仓库所需的 .NET 10 SDK。以普通用户打开 `Banjian.sln`，在 Debug 配置下，从工具栏启动下拉菜单选择「班笺 · 本机调试」，按 F5 启动班笺。标题栏显示「录入预览」。点底栏「录入作业」即可打开学校录入使用的新版表单。数学只有一个行政班去向，物理要手动选走班 A 组或 B 组。调试入口可在 `src/Banjian.App/Program.cs` 的 `Main` 设断点。如果下拉菜单没有共享配置，在 Visual Studio 的选项里启用多项目启动配置。
+用普通用户打开 [Banjian.sln](Banjian.sln)，选择 **Debug / Any CPU**，在启动下拉菜单选场景后按 **F5**。需要 .NET 桌面开发工作负载和 .NET 10 SDK。若只看到项目名，请检查是否启用了多项目启动配置。
 
-预览完全离线，发布按钮禁用。点已有样例作业可进入同窗修改，「保存修改」更新本机板面。草稿目录固定为构建输出下的 `vs-profile/entry-preview`，以便与学校联调资料分开。要测试学校连接和发布，选「班笺 · 学校联调」，继续使用 `vs-profile/spread`。未绑定时也可以用新版表单试录。要看此前的行列版式，选「班笺 · Ledger 调试」，使用 `vs-profile/ledger`。F5 和 Ctrl+F5 使用所选配置的同一份资料，Debug 和 Release 的输出目录各自保存资料。
+| 共享配置 | 适合调试的流程 | 数据范围 |
+| --- | --- | --- |
+| 本机调试（默认） | 离线录入、数学行政班、物理走班与同窗修改，禁用学校发布 | 构建输出下的 `vs-profile/entry-preview` |
+| 04.1 离线样片 | 切换教师和只读视角，查看分栏、字号与动效 | `%LOCALAPPDATA%\Banjian-Preview-04` |
+| 学校首登 | 从连接学校页开始，保存连接后按正常启动流程恢复 | 仓库下的 `.artifacts/visual-studio-debug/school`，跨构建保留 |
+| 学校联调 | 沿用原有联调资料，直接进板面，可连接测试学校和发布作业 | 构建输出下的 `vs-profile/spread` |
+| Ledger 调试 | 本机行列布局对照 | 构建输出下的 `vs-profile/ledger` |
+| 自习只读检查、自习编辑检查 | 运行模拟宿主的窗口检查，可在阅读、录入和撤权时下断点 | 仓库下的 `.artifacts/visual-studio-debug/checks`，按场景保存截图 |
+
+学校首登与学校联调会实际访问所连接的服务，请使用测试学校。两项自习检查由 `Banjian.WindowsChecks` 启动，窗口默认隐藏，结束后查看控制台及输出目录。真实自习入口需要宿主通过标准输入传入会话，直接给 App 追加自习参数无法模拟该流程。
 
 命令行的 `dotnet run` 默认也会选第一个启动配置。运行上面的正式资料或自选资料命令时保留 `--no-launch-profile`。
 

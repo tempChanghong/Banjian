@@ -3,14 +3,27 @@
   "profiles": {
     "本机调试": {
       "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
       "commandLineArgs": "--vs-entry-preview"
+    },
+    "04.1 离线样片": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": "--preview-04"
+    },
+    "学校首登": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": "--profile .artifacts\\visual-studio-debug\\school"
     },
     "学校联调": {
       "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
       "commandLineArgs": "--vs-local-profile"
     },
     "Ledger 调试": {
       "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
       "commandLineArgs": "--vs-local-profile --board-layout ledger"
     }
   }
