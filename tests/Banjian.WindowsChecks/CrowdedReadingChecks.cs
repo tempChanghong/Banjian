@@ -131,7 +131,7 @@ internal static partial class DesktopChecks
                     $"{size} overflow continues One Page packing instead of spreading twelve subjects over many full-text pages", checks);
                 if (onePageDense.Pages.Length > 1)
                     Require(VisibleText(Named<Border>(window, "HomeworkPager")).Any(label =>
-                            Text(label).Contains("一页放不下 · 手动续页", StringComparison.Ordinal)),
+                            Text(label) == (board.Bounds.Width < 900 ? "手动续页" : "一页放不下 · 手动续页")),
                         $"{size} the overflowing One Page mode explains how to continue without changing modes", checks);
 
                 await Switch("BoardModeDistance");
@@ -159,11 +159,24 @@ internal static partial class DesktopChecks
                 await Switch("BoardModeOnePage");
                 await GoTo(PageOf(onePageDense, target.Subject));
                 var selected = CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == target.Subject);
+                window.AnimationPreference = () => true;
+                var mark = Named<Border>(window, "BoardReadingMark");
+                bool shown = false;
+                mark.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == Visual.OpacityProperty && mark.Opacity > 0) shown = true;
+                };
                 Require(selected.Focus(NavigationMethod.Tab), $"{size} a non-first subject accepts keyboard focus", checks);
                 await Switch("BoardModeDistance");
                 Require(Plan().CurrentPage == PageOf(largeDistance, target.Subject) &&
                         CardButtons(window).Any(button => ((BoardCard)button.CommandParameter!).SubjectId == target.Subject),
                     $"{size} moving focus to the mode button still follows the exact selected subject onto its distance page", checks);
+                await WaitForNotice(() => !board.IsBoardAnimating);
+                var destination = Plan().Pages[Plan().CurrentPage].Slots.Single(slot => slot.Subject == target.Subject);
+                Require(shown && mark.Opacity == 0 && !mark.IsHitTestVisible &&
+                        mark.RenderTransform is Avalonia.Media.TranslateTransform offset &&
+                        destination.Bounds.Contains(new Point(offset.X, offset.Y)),
+                    $"{size} only the moved reading target gets a temporary, non-interactive margin mark", checks);
                 await Snapshot(window, output, $"{size}-distance-anchored.png");
                 await Switch("BoardModeOnePage");
                 Require(Plan().CurrentPage == PageOf(onePageDense, target.Subject) &&

@@ -377,14 +377,14 @@ internal sealed partial class AdaptiveHomeworkBoard
             return FitPreviewInSlot(cards[i], selected.Density, slot, reserve);
         }).ToArray() };
 
-    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, double reserve)
+    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, double reserve, bool compact = false)
     {
         double width = Math.Floor(slot.Bounds.Width);
         double height = slot.Bounds.Height - reserve;
         if (MeasureCompleteSlot(card, density, width, double.PositiveInfinity, height) is { } complete)
             return slot with { Button = complete.Button };
 
-        var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items);
+        var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items, compact);
         Measured Measure(FittedPreview preview) => MeasureCard(card, density, true, width, fittedPreview: preview);
         Measured minimum = Measure(copy);
         if (minimum.Height > height && copy.Carry == PreviewCarry.Items)
@@ -498,6 +498,6 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private enum OnePageDetail { Full = -1, SubjectAndDeadline = 0, OneLinePreview = 1, TwoLinePreview = 2 }
     private enum PreviewCarry { None, Items, InReader }
-    private sealed record FittedPreview(string Body, bool ShowTitle, PreviewCarry Carry);
+    private sealed record FittedPreview(string Body, bool ShowTitle, PreviewCarry Carry, bool CompactHeader);
     private sealed record OnePageCandidate(Layout Layout, Density Density, bool[] Shortened, int Cut);
 }

@@ -68,6 +68,18 @@ internal static partial class DesktopChecks
                     var viewport = Named<Control>(window, "HomeworkMotionViewport");
                     var pager = Named<Control>(window, "HomeworkPager");
                     var status = Named<TextBlock>(window, "BoardPageStatus");
+                    var mark = Named<Border>(window, "BoardReadingMark");
+                    var normalInk = status.Foreground;
+                    bool pageEmphasized = false, markShown = false;
+                    status.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property == TextBlock.ForegroundProperty && status.Foreground != normalInk)
+                            pageEmphasized = true;
+                    };
+                    mark.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property == Visual.OpacityProperty && mark.Opacity > 0) markShown = true;
+                    };
                     var next = Named<Button>(window, "NextBoardPage");
                     var previous = Named<Button>(window, "PreviousBoardPage");
                     var onePage = Named<Button>(window, "BoardModeOnePage");
@@ -104,6 +116,8 @@ internal static partial class DesktopChecks
                     CheckPublicationNumbers();
                     if (desktopCapture) await BeginCapture(window, size);
                     var forward = await Record("page-next", () => Tap(next));
+                    Require(pageEmphasized && status.Foreground == normalInk && !markShown,
+                        $"{size}: a page turn briefly emphasizes the new page number alone", checks);
                     Require(forward.Any(frame => frame.Animating && frame.X > .1) &&
                             forward.All(frame => frame.X >= -.1 && Math.Abs(frame.Y) < .1 && frame.PagerEnabled) &&
                             VisibleCard().SubjectId != first && model.BoardDateText == originalDate,
@@ -125,6 +139,8 @@ internal static partial class DesktopChecks
                     Require(!model.BoardDistanceActive && VisibleCard().SubjectId == first && ModeEntrance(toOnePage),
                         $"{size}: one-page mode restores page one with the same neutral entrance", checks);
 
+                    Require(!markShown && !mark.IsHitTestVisible,
+                        $"{size}: automatic page anchors never flash a reading mark or intercept a tap", checks);
                     var returned = board.CaptureLayoutReplay();
                     Require(board.RestoredPlans == restored + 1 && returned.CurrentPage == originalLayout.CurrentPage &&
                             returned.Pages.SelectMany(p => p.Slots).SequenceEqual(originalLayout.Pages.SelectMany(p => p.Slots)) &&
@@ -182,6 +198,7 @@ internal static partial class DesktopChecks
                     Require(Math.Abs(pagerBounds.Right - initialViewport.Right) <= 1 &&
                             pagerBounds.Top >= initialViewport.Bottom - 1 &&
                             pagerBounds.Bottom <= firstDock.Top + 1 &&
+                            BoundsInWindow(next).Bottom <= firstDock.Top - 7 &&
                             pagerBounds.Left > initialViewport.Left + initialViewport.Width / 2 &&
                             previous.Content is "上页" && next.Content is "下页" &&
                             next.Bounds.Width >= 44 && next.Bounds.Height >= 44 &&
@@ -252,6 +269,7 @@ internal static partial class DesktopChecks
                     window.AnimationPreference = () => false;
                     int afterRefresh = board.RestoredPlans;
                     string? reducedAnchor = null;
+                    pageEmphasized = false;
                     var reduced = await Record("reduced-motion", async () =>
                     {
                         await TriggerBoardButton(next);
@@ -265,7 +283,7 @@ internal static partial class DesktopChecks
                     Require(board.RestoredPlans == afterRefresh &&
                             board.CaptureLayoutReplay().Pages.SelectMany(p => p.Slots).All(s => s.Subject != first),
                         $"{size}: the previous distance plan is discarded after a feed change and resize", checks);
-                    Require(reduced.All(IsStatic) && model.BoardDistanceActive && ContainsReducedAnchor(),
+                    Require(!pageEmphasized && mark.Opacity == 0 && reduced.All(IsStatic) && model.BoardDistanceActive && ContainsReducedAnchor(),
                         $"{size}: reduced motion switches layouts directly and preserves the reading card", checks);
 
                     await TriggerBoardButton(onePage);

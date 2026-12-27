@@ -83,8 +83,8 @@
     </Style>
 
     <Style Selector="Border.board-pager-group">
-      <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+      <Setter Property="Background" Value="#19F2BD77"/>
+      <Setter Property="BorderBrush" Value="#65F2BD77"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CornerRadius" Value="10"/>
     </Style>

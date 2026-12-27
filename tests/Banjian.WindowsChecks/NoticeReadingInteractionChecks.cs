@@ -496,6 +496,20 @@ internal static partial class DesktopChecks
                         Text(label) == $"{card.BringLabel}  {card.Bring}" &&
                         label.TextLayout.TextLines is [{ HasCollapsed: false }])),
                 "All six carry items and dates remain readable with the urgent school notice", checks);
+            var compact = Named<Button>(window, "ReadInlineSchoolNotice");
+            Require(compact.CommandParameter is SchoolNotice active && active.Id == urgent.Id &&
+                    compact.Bounds.Height >= 44 && compact.Bounds.Height <= 53 &&
+                    VisibleText(compact).Any(label => Text(label).Contains("紧急通知") && Text(label).Contains(active.Source)) &&
+                    VisibleText(compact).Any(label => Text(label).Contains("阅读全文")) &&
+                    VisibleText(compact).Any(label => Text(label).Contains("请按本条原文执行。")),
+                "The compact row retains urgency, source, the original instruction and its reader", checks);
+            Require(CardButtons(window).Count() == 6 && CardButtons(window).All(button =>
+                    button.CommandParameter is BoardCard card && VisibleText(button).Any(label =>
+                        label.Classes.Contains("homework-paragraph") && label.TextLayout.TextLines.Count >= 2 &&
+                        label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed) &&
+                        Text(label).TrimEnd('…') is { Length: >= 20 } excerpt &&
+                        card.Body.StartsWith(excerpt, StringComparison.Ordinal))),
+                "Each subject now shows at least twenty original characters on two lines instead of eleven", checks);
             await Snapshot(window, output, "05-crowded-board-840x600.png");
             var preview = CardButtons(window).First(button => button.CommandParameter is BoardCard card &&
                 onePage.Pages[0].Slots.Any(slot => slot.Subject == card.SubjectId && slot.Preview));
@@ -507,6 +521,35 @@ internal static partial class DesktopChecks
                 "A crowded preview opens the full original long assignment and its carry date", checks);
             await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
             await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+
+            var revised = urgent with { Body = "请改交图书馆。" + urgent.Body, Revision = 2 };
+            feed.Rows = [revised, ..feed.Rows.Skip(1)];
+            await Poll(model, () => model.Notices.Any(n => n.Id == urgent.Id && n.Revision == 2));
+            await WaitForLayout();
+            var updated = Named<Button>(window, "ReadInlineSchoolNotice");
+            Require(updated.CommandParameter is SchoolNotice { Revision: 2 } &&
+                    VisibleText(updated).Any(label => Text(label).StartsWith("请改交图书馆。")),
+                "A same-ID revision updates the compact instruction and the reader together", checks);
+            await Invoke(updated);
+            await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+            Require(GetReader(window).Body.Text == revised.Body, "Compact notice opens the revised original", checks);
+            await Invoke(Named<Button>(window, "CloseNotices"));
+            await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+            feed.Rows = [urgent with { Body = new string('文', 6000), Revision = 3 }, ..feed.Rows.Skip(1)];
+            await Poll(model, () => model.Notices.Any(n => n.Id == urgent.Id && n.Revision == 3));
+            await WaitForLayout();
+            Require(!VisibleText(window).Any(label => Text(label).Contains("请改交图书馆")) &&
+                    CardButtons(window).Count() == 6 && BoardNotice(window, model, urgent.Id).IsEffectivelyVisible,
+                "An unbroken revision retires the stale sentence without losing any homework or the notice opener", checks);
+            feed.Rows = feed.Rows.Skip(1).ToArray();
+            await Poll(model, () => model.Notices.All(n => n.Id != urgent.Id));
+            await WaitForLayout();
+            Require(!window.GetVisualDescendants().OfType<Button>().Any(button =>
+                    button.IsEffectivelyVisible && button.CommandParameter is SchoolNotice n && n.Id == urgent.Id),
+                "Withdrawing the urgent notice leaves no live shortcut to it", checks);
+            feed.Rows = [urgent with { Revision = 4 }, ..feed.Rows];
+            await Poll(model, () => model.Notices.Any(n => n.Id == urgent.Id && n.Revision == 4));
+            await WaitForLayout();
 
             await ResizeTestViewport(window, 1280, 720, CloakWindows);
             Require(board.CaptureLayoutReplay().Pages is [{ Slots.Length: 6 }] && BoardNotice(window, model, urgent.Id).IsEffectivelyVisible,
@@ -522,7 +565,7 @@ internal static partial class DesktopChecks
             var paginated = board.CaptureLayoutReplay();
             var firstPage = CardButtons(window).Select(button => ((BoardCard)button.CommandParameter!).SubjectId).ToArray();
             Require(paginated.OnePageOutcome == "overflow-pages" && paginated.Pages.Length > 1 &&
-                    VisibleText(window).Any(text => text.Text == "一页放不下 · 手动续页") &&
+                    VisibleText(window).Any(text => text.Text == "手动续页") &&
                     paginated.Pages.SelectMany(page => page.Slots).Select(slot => slot.Subject)
                         .SequenceEqual(model.AllCards.Select(card => card.SubjectId)),
                 "Excess school assignments announce manual paging with no skipped or duplicate records", checks);

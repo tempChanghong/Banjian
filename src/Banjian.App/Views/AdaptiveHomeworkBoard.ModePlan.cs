@@ -12,7 +12,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private readonly record struct CardSpec(BoardCard Card, Density Density, bool Preview, bool LinkOnly,
         double ReadingWidth, int PreviewLines, double AvailableWidth, FittedPreview? Fitted);
     private readonly record struct PlannedSlot(CardSpec Spec, Rect Bounds, bool JoinBelow, bool JoinRight, double TopInset);
-    private sealed record PlannedNotice(Rect Bounds, bool IsSide, bool ActionOnly);
+    private sealed record PlannedNotice(Rect Bounds, bool IsSide, bool ActionOnly, bool Compact);
     private sealed record PlannedPage(string Template, PlannedSlot[] Slots, PlannedNotice? Notice);
     private sealed record ModePlan(ReplayKey Key, SchoolNotice? Candidate, string? Outcome, PlannedPage[] Pages);
 
@@ -27,7 +27,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         return new(key, _lastInlineCandidate, _onePageOutcome, pages.Select(page => new PlannedPage(page.Template,
             page.Cards.Select(slot => new PlannedSlot(((HomeworkCardButton)slot.Button).Spec, slot.Bounds,
                 slot.JoinBelow, slot.JoinRight, slot.TopInset)).ToArray(),
-            page.Notice is { } n ? new PlannedNotice(n.Bounds, n.IsSide, n.ActionOnly) : null)).ToArray());
+            page.Notice is { } n ? new PlannedNotice(n.Bounds, n.IsSide, n.ActionOnly, n.Compact) : null)).ToArray());
     }
 
     private List<Layout>? RestoreMode(ReplayKey key, SchoolNotice? notice)
@@ -40,7 +40,8 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (page.Notice is { } n)
             {
                 if (notice is null) return null;
-                inline = n.ActionOnly ? MakeActionNoticePlacement(notice, n.Bounds) : MakeNoticePlacement(notice, n.Bounds, n.IsSide);
+                inline = n.Compact ? MakeCompactNotice(notice, n.Bounds, out _)
+                    : n.ActionOnly ? MakeActionNoticePlacement(notice, n.Bounds) : MakeNoticePlacement(notice, n.Bounds, n.IsSide);
                 if (inline is null) return null;
             }
             var cards = new List<Placement>(page.Slots.Length);

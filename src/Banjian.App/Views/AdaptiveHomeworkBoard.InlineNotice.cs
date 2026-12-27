@@ -15,6 +15,7 @@ internal enum NoticePlacement { Changed, Waiting, Displayed, Distance, MultipleP
 
 internal sealed partial class AdaptiveHomeworkBoard
 {
+    private const double CompactNoticeHeight = 52;
     private const int NoticeMeasureLimit = 4096;
     private const double MultiSubjectSideNoticeWidth = 1460;
     private static readonly IBrush NoticeUrgent = Brush.Parse("#E6998C");
@@ -100,7 +101,8 @@ internal sealed partial class AdaptiveHomeworkBoard
         }
         if (notice is not null && _lastReplayPages is [{ Notice: { } inline }, ..] && !Equals(inline.Button.CommandParameter, notice))
         {
-            var content = inline.ActionOnly ? FitActionNoticeContent(notice, inline.Bounds)
+            var content = inline.Compact ? FitCompactNotice(notice, inline.Bounds, out _)
+                : inline.ActionOnly ? FitActionNoticeContent(notice, inline.Bounds)
                 : FitNoticeContent(notice, inline.Bounds, inline.IsSide, inline.Button.Padding, out _, out _) ?? NoticeReaderLink(notice);
             if (content is null)
             {
@@ -166,12 +168,24 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (best is { } previous && score.CompareTo(previous.Score) <= 0) continue;
 
             var page = WithInlineNotice(candidate, placement);
-            if (complete && body == baselineType) return page;
             best = (page, _onePageOutcome, score);
+            if (complete && body == baselineType) break;
         }
         if (best is { } fitted)
         {
             _onePageOutcome = fitted.Outcome;
+            // Reuse the winning rows and type size. Never shorten the notice to gain homework space.
+            if (notice.IsUrgent && fitted.Page.Notice is { IsSide: false, Bounds.Height: > CompactNoticeHeight } row &&
+                fitted.Page.Template == CompactSixTemplate.Id && fitted.Page.Cards.Any(IsShortened))
+            {
+                var bounds = new Rect(row.Bounds.X, row.Bounds.Y, row.Bounds.Width, CompactNoticeHeight);
+                if (MakeCompactNotice(notice, bounds, out int length) is { } compact && length >= fitted.Score.Length)
+                {
+                    var expanded = ExpandCompactRows(fitted.Page, compact, reserve);
+                    if (RetainsHomework(fitted.Page, expanded) && VisibleBodyLength(expanded) > VisibleBodyLength(fitted.Page))
+                        return expanded;
+                }
+            }
             return fitted.Page;
         }
 
@@ -290,14 +304,11 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         double width = bounds.Width - NoticeDistancePadding.Left - NoticeDistancePadding.Right - 2;
         double height = bounds.Height - NoticeDistancePadding.Top - NoticeDistancePadding.Bottom;
-        string original = notice.Content.Trim().ReplaceLineEndings("\n");
-        string source = FirstTextElements(original, NoticeMeasureLimit);
-        int end = LastNoticeSentenceEnd(source, source.Length, first: true);
-        if (end == 0 && source == original) end = original.Length;
-        if (end == 0 || width <= 0 || height <= 0) return null;
+        var sentence = FirstNoticeSentence(notice, out _, out bool complete);
+        if (sentence is null || width <= 0 || height <= 0) return null;
 
-        var more = Label(end < original.Length ? "节选 · 阅读全文 →" : "阅读全文 →", 15, Muted, FontWeight.Medium, 1);
-        var action = Label(source[..end].TrimEnd(), 21, Ink, FontWeight.Normal);
+        var more = Label(complete ? "阅读全文 →" : "节选 · 阅读全文 →", 15, Muted, FontWeight.Medium, 1);
+        var action = Label(sentence, 21, Ink, FontWeight.Normal);
         action.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
         // The notice strip immediately above already presents the title and priority.
         var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Children = { action, more } };
@@ -316,6 +327,50 @@ internal sealed partial class AdaptiveHomeworkBoard
         placement.Region.BorderBrush = notice.IsUrgent ? NoticeUrgent : Gold;
     }
 
+    private static string? FirstNoticeSentence(SchoolNotice notice, out int end, out bool complete)
+    {
+        string original = notice.Content.Trim().ReplaceLineEndings("\n");
+        string source = FirstTextElements(original, NoticeMeasureLimit);
+        end = LastNoticeSentenceEnd(source, source.Length, first: true);
+        if (end == 0 && source == original) end = original.Length;
+        complete = end == original.Length;
+        return end == 0 ? null : source[..end].TrimEnd();
+    }
+
+    private static TextBlock NoticeHeading(SchoolNotice notice, bool side)
+    {
+        string metadata = string.Join(" · ", new[] { $"{notice.PriorityLabel}通知", notice.Scope, notice.Source }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+        return Label(metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, side ? 2 : 1);
+    }
+
+    private InlineNoticePlacement? MakeCompactNotice(SchoolNotice notice, Rect bounds, out int length)
+    {
+        var content = FitCompactNotice(notice, bounds, out length);
+        return content is null ? null : BuildNoticePlacement(notice, bounds, content, NoticeRowPadding) with { Compact = true };
+    }
+
+    private static StackPanel? FitCompactNotice(SchoolNotice notice, Rect bounds, out int length)
+    {
+        double width = bounds.Width - NoticeRowPadding.Left - NoticeRowPadding.Right - 2;
+        double height = bounds.Height - NoticeRowPadding.Top - NoticeRowPadding.Bottom;
+        var sentence = FirstNoticeSentence(notice, out length, out bool complete);
+        if (sentence is null || !notice.IsUrgent) return null;
+        var heading = NoticeHeading(notice, false);
+        var action = Label(sentence, 18, Ink, FontWeight.Normal);
+        var more = Label(complete ? "阅读全文 →" : "节选 · 阅读全文 →", 13, Muted, FontWeight.Medium, 1);
+        heading.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12,
+            Children = { heading, action, more } };
+        SetColumn(action, 1);
+        SetColumn(more, 2);
+        var content = new StackPanel { Children = { row } };
+        content.Measure(new Size(width, double.PositiveInfinity));
+        return content.DesiredSize.Height <= height && content.DesiredSize.Width <= width &&
+            new[] { heading, action, more }.All(label => label.TextLayout.TextLines is
+                [{ HasCollapsed: false, HasOverflowed: false }]) ? content : null;
+    }
+
     private static StackPanel? FitNoticeContent(SchoolNotice notice, Rect bounds, bool side, Thickness padding,
         out int visibleLength, out bool complete)
     {
@@ -325,9 +380,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         double height = bounds.Height - padding.Top - padding.Bottom;
         if (width <= 0 || height <= 0) return null;
         var content = new StackPanel { Spacing = 4 };
-        string prefix = $"{notice.PriorityLabel}通知";
-        string metadata = string.Join(" · ", new[] { prefix, notice.Scope, notice.Source }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        var heading = Label(metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, side ? 2 : 1);
+        var heading = NoticeHeading(notice, side);
         var more = Label("节选 · 阅读全文 →", 13, Muted, FontWeight.Medium, 1);
         if (side)
         {
@@ -410,6 +463,27 @@ internal sealed partial class AdaptiveHomeworkBoard
         return end;
     }
 
+    private Layout ExpandCompactRows(Layout original, InlineNoticePlacement compact, double reserve)
+    {
+        double saved = original.Notice!.Bounds.Height - compact.Bounds.Height;
+        double first = Math.Floor(saved / 2);
+        return original with { Notice = compact, Cards = original.Cards.Select((slot, i) =>
+        {
+            var rect = slot.Bounds;
+            bool top = i < CompactSixTemplate.RowSizes[0];
+            var enlarged = slot with { Bounds = new Rect(rect.X, rect.Y - (top ? saved : saved - first),
+                rect.Width, rect.Height + (top ? first : saved - first)) };
+            if (!IsShortened(slot)) return enlarged;
+            var spec = ((HomeworkCardButton)slot.Button).Spec;
+            return FitPreviewInSlot(spec.Card, spec.Density, enlarged, reserve, compact: true);
+        }).ToArray() };
+    }
+
+    private static int VisibleBodyLength(Layout page) => page.Cards
+        .SelectMany(slot => HomeworkLabels(slot.Button))
+        .Where(label => label.IsBody && label.Complete)
+        .Sum(label => label.Text.TrimEnd('…').Length);
+
     private static bool RetainsHomework(Layout baseline, Layout candidate)
     {
         if (baseline.Cards.Count != candidate.Cards.Count) return false;
@@ -451,5 +525,5 @@ internal sealed partial class AdaptiveHomeworkBoard
             yield return childLabel;
     }
 
-    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool ActionOnly = false);
+    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool ActionOnly = false, bool Compact = false);
 }

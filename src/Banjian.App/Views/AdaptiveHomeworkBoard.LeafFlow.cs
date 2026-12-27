@@ -54,6 +54,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             _otherMode = null;
             _readingScope = scope;
             _readingCardId = null;
+            _explicitReading = false;
             _page = 0;
             _lastReplayKey = null;
             _lastReplayPages = null;

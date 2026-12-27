@@ -16,7 +16,7 @@ namespace Banjian.Views;
 
 internal sealed partial class AdaptiveHomeworkBoard : Grid
 {
-    private const double PageBarHeight = 50;
+    private const double PageBarHeight = 58;
     private const int MeasurementLimit = 1600;
     private static FontFamily Sans => BoardTypography.Body;
     private static FontFamily Numbers => BoardTypography.Numbers;
@@ -63,6 +63,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         _motionPlane.RenderTransform = _motionOffset;
         _motionPlane.Children.Add(_ink);
         _motionPlane.Children.Add(_surface);
+        AutomationProperties.SetAutomationId(_readingMark, "BoardReadingMark");
+        _motionPlane.Children.Add(_readingMark);
         var viewport = new Grid { ClipToBounds = true, Children = { _motionPlane } };
         AutomationProperties.SetAutomationId(_motionPlane, "HomeworkMotionPlane");
         AutomationProperties.SetAutomationId(viewport, "HomeworkMotionViewport");
@@ -80,7 +82,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         };
         _pagerRow = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center,
+            Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Top,
             Children = { _overflowHint, pagerGroup }
         };
         _pager = new Border
@@ -141,7 +143,11 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private void RememberReadingCard(object? sender, RoutedEventArgs args)
     {
-        if (args.Source is Button { CommandParameter: BoardCard card }) _readingCardId = card.SubjectId;
+        if (args.Source is Button { CommandParameter: BoardCard card })
+        {
+            _readingCardId = card.RecordId;
+            _explicitReading = true;
+        }
     }
 
     private void AlignPager()
@@ -220,9 +226,15 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         if (_model is null || width <= 0 || height <= 0) return;
         var cards = _model.AllCards;
         bool sameScope = _readingScope == _model.ReadingScope;
+        var origin = sameScope && navigation == BoardNavigation.Mode && _explicitReading
+            ? ReadingPosition(_readingCardId) : null;
         var pages = ReplayOrStandardPages(cards, width, height, out string? anchorId);
         _page = Math.Clamp(_page, 0, Math.Max(0, pages.Count - 1));
-        if (UseLeafFlow && (anchorId is not null || cards.Count == 0)) _readingCardId = anchorId;
+        if (UseLeafFlow && (anchorId is not null || cards.Count == 0))
+        {
+            if (anchorId != _readingCardId) _explicitReading = false;
+            _readingCardId = anchorId;
+        }
         bool animate = sameScope && (navigation switch
         {
             BoardNavigation.Previous or BoardNavigation.Next => _renderedPage != _page,
@@ -243,7 +255,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         _next.IsEnabled = _page + 1 < pages.Count;
         _pageStatus.Text = $"作业 {_page + 1} / {pages.Count}";
         bool onePageOverflow = _onePageOutcome == "overflow-pages";
-        _overflowHint.Text = onePageOverflow ? "一页放不下 · 手动续页" : "手动续页";
+        _overflowHint.Text = onePageOverflow && width >= 900 ? "一页放不下 · 手动续页" : "手动续页";
         _overflowHint.IsVisible = pages.Count > 1 && (onePageOverflow || _model.BoardDistanceActive);
         if (cards.Count == 0 && !_model.HideBoardEmptyHeadline && (layout.Notice is null || !_model.HasBoardForSelectedDate))
         {
@@ -286,7 +298,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         }
         else if (ReferenceEquals(focused, _next) && !_next.IsEnabled) _previous.Focus();
         else if (ReferenceEquals(focused, _previous) && !_previous.IsEnabled) _next.Focus();
-        if (animate) StartBoardMotion(navigation);
+        if (animate) StartBoardMotion(navigation, origin);
         NoticeLayoutChanged?.Invoke();
     }
 
@@ -566,7 +578,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 scope.MaxWidth = Math.Max(28, effectiveWidth - deadline.DesiredSize.Width - deadline.Spacing);
                 deadline.Children.Insert(0, scope);
             }
-            if (!narrowHeader || (continued && density.Across))
+            if (!narrowHeader || (continued && density.Across) || fittedPreview?.CompactHeader == true)
             {
                 head.Measure(Size.Infinity);
                 deadline.Measure(Size.Infinity);

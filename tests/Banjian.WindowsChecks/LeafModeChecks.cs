@@ -145,7 +145,7 @@ internal static partial class DesktopChecks
             Require(replay.OnePageOutcome == "overflow-pages" && replay.Pages.Length > 1 &&
                     replay.Pages.SelectMany(p => p.Slots).Count() == 80 &&
                     crowded.Window.GetVisualDescendants().OfType<TextBlock>().Any(t =>
-                        t.IsEffectivelyVisible && (t.Text ?? "").StartsWith("一页放不下", StringComparison.Ordinal)),
+                        t.IsEffectivelyVisible && t.Text == "手动续页"),
                 "When subject headings cannot fit, explicit overflow pages retain every subject", checks);
             await Snapshot(crowded.Window, output, "one-page-overflow.png");
         }
