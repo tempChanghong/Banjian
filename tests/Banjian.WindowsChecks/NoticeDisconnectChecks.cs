@@ -31,6 +31,8 @@ internal static partial class DesktopChecks
                 await Run(1280, 720);
                 await RunRetainedProfile(corrupted: false);
                 await RunRetainedProfile(corrupted: true);
+                await RunRetainedProfile(corrupted: false, new("token-original", "", "school", "原试验屏"));
+                await RunRetainedProfile(corrupted: false, new("token-original", "original", " ", "原试验屏"));
             }
             catch (Exception error)
             {
@@ -197,9 +199,10 @@ internal static partial class DesktopChecks
             finally { opened?.Close(); }
         }
 
-        async Task RunRetainedProfile(bool corrupted)
+        async Task RunRetainedProfile(bool corrupted, SchoolScreenSession? session = null)
         {
-            string id = corrupted ? "unreadable-profile" : "revoked-profile";
+            string id = corrupted ? "unreadable-profile" : session is null ? "revoked-profile" :
+                session.BindingId.Length == 0 ? "missing-binding" : "missing-school";
             MainWindow? opened = null;
             try
             {
@@ -212,7 +215,7 @@ internal static partial class DesktopChecks
                 }
                 else
                 {
-                    new SchoolNoticeProfile(profile).Save(new(EntryReceiptFeed.Origin, "SYNTHETIC", "original", null));
+                    new SchoolNoticeProfile(profile).Save(new(EntryReceiptFeed.Origin, "SYNTHETIC", "original", session));
                 }
 
                 var feed = new EntryReceiptFeed();

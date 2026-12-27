@@ -251,7 +251,7 @@ internal sealed partial class BoardViewModel
                 NoticeLoginCode = saved.LoginCode;
                 _schoolNotices = true;
                 InitializeSchoolDate();
-                if (!string.IsNullOrWhiteSpace(saved.Session?.Token) && !string.IsNullOrWhiteSpace(saved.Session.ClassName))
+                if (saved.HasCompleteSession)
                     _noticeScreen = saved;
                 SetNoticeStatus(_noticeScreen is null ? "学校大屏绑定已失效，请重新连接" : "正在连接学校作业板");
                 UpdateNoticeList();

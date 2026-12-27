@@ -5,7 +5,12 @@ using Banjian.Core;
 
 namespace Banjian;
 
-internal sealed record SavedNoticeScreen(string Origin, string SchoolCode, string LoginCode, SchoolScreenSession? Session);
+internal sealed record SavedNoticeScreen(string Origin, string SchoolCode, string LoginCode, SchoolScreenSession? Session)
+{
+    internal bool HasCompleteSession => Session is { } session &&
+        !string.IsNullOrWhiteSpace(session.Token) && !string.IsNullOrWhiteSpace(session.BindingId) &&
+        !string.IsNullOrWhiteSpace(session.SchoolId) && !string.IsNullOrWhiteSpace(session.ClassName);
+}
 
 internal enum SavedNoticeState { Missing, Usable, SessionMissing, MalformedOrUnreadable }
 
@@ -45,9 +50,7 @@ internal sealed class SchoolNoticeProfile(string profile)
                     string.IsNullOrWhiteSpace(saved.SchoolCode) || string.IsNullOrWhiteSpace(saved.LoginCode) ||
                     saved.SchoolCode.Length > 512 || saved.LoginCode.Length > 512)
                     return new(SavedNoticeState.MalformedOrUnreadable, null);
-                if (saved.Session is not { } session ||
-                    string.IsNullOrWhiteSpace(session.Token) || string.IsNullOrWhiteSpace(session.BindingId) ||
-                    string.IsNullOrWhiteSpace(session.SchoolId) || string.IsNullOrWhiteSpace(session.ClassName))
+                if (!saved.HasCompleteSession)
                     return new(SavedNoticeState.SessionMissing, saved);
                 return new(SavedNoticeState.Usable, saved);
             }

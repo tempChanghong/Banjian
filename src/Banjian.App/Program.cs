@@ -57,9 +57,14 @@ internal static class Program
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Banjian-Preview-04")
                 : Path.Combine(AppContext.BaseDirectory, "vs-profile", "entry-preview");
         }
-        else if (option >= 0 && option + 1 < args.Length)
+        else if (option >= 0)
         {
-            profile = Path.GetFullPath(args[option + 1]);
+            if (option + 1 >= args.Length || ResolveProfile(args[option + 1]) is not { } explicitProfile)
+            {
+                Environment.ExitCode = 2;
+                return;
+            }
+            profile = explicitProfile;
         }
         else if (Array.IndexOf(args, "--vs-local-profile") >= 0)
         {
@@ -135,7 +140,7 @@ internal static class Program
 
     private static string? ResolveProfile(string profile)
     {
-        if (string.IsNullOrWhiteSpace(profile)) return null;
+        if (string.IsNullOrWhiteSpace(profile) || profile.StartsWith("--", StringComparison.Ordinal)) return null;
         try
         {
             return Path.GetFullPath(profile);
