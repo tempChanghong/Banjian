@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -11,7 +10,6 @@ namespace Banjian.Views;
 // Only the presenter moves. The panel and button keep their native input bounds.
 internal sealed class ClassroomActionPresenter : ContentPresenter
 {
-    private const int PressMilliseconds = 80;
     private const double PressStartedThreshold = .05;
     private const double PressDepth = .02;
     private Button? _button;
@@ -42,7 +40,7 @@ internal sealed class ClassroomActionPresenter : ContentPresenter
             (e.Property != Button.IsPressedProperty && e.Property != InputElement.IsEffectivelyEnabledProperty))
             return;
 
-        if (!button.IsEffectivelyEnabled || !IsEffectivelyVisible || !AllowsAnimation())
+        if (!button.IsEffectivelyEnabled || !IsEffectivelyVisible || !ClassroomMotion.Allows(this))
         {
             _motion?.Snap(0);
             return;
@@ -60,16 +58,7 @@ internal sealed class ClassroomActionPresenter : ContentPresenter
             }
         }
         _motion ??= new MotionProgress(Apply);
-        _ = _motion.MoveAsync(button.IsPressed ? 1 : 0, PressMilliseconds);
-    }
-
-    private bool AllowsAnimation()
-    {
-        var root = TopLevel.GetTopLevel(this);
-        // Native flyouts have their own top-level, but keep their owner's preference.
-        while (root is PopupRoot popup)
-            root = popup.ParentTopLevel;
-        return root is MainWindow window ? window.AnimationPreference() : MainWindow.SystemAllowsClientAnimations();
+        _ = _motion.MoveAsync(button.IsPressed ? 1 : 0, ClassroomMotion.Press);
     }
 
     private void Apply(double progress)

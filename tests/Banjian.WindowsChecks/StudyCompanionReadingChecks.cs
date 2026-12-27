@@ -39,6 +39,15 @@ internal static partial class DesktopChecks
                     Require(model.NoticeHeading == "学校通知 · 2 条" &&
                             window.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == model.NoticeHeading),
                         "Real study notices are labelled as school notices on the board", checks);
+                    var home = Named<Button>(window, "ReturnToStudy");
+                    var recall = Named<Button>(window, "RecallStudyDock");
+                    Require(BoundsIn(home, window).Right > window.ClientSize.Width - 24 &&
+                        BoundsIn(home, window).Bottom > window.ClientSize.Height - 20 && home.Bounds.Height >= 48 &&
+                        BoundsIn(recall, window).Left < 24, "Self-study starts with low actions at the right edge", checks);
+                    await Invoke(recall);
+                    Require(model.DockLeft && BoundsIn(home, window).Left < 24 && BoundsIn(recall, window).Right > window.ClientSize.Width - 24 &&
+                        Named<Button>(window, "OnePage").IsFocused, "Switching sides keeps focus away from the exit action", checks);
+                    if (configure is null) await Snapshot(window, output, "14-companion-left.png");
                     int readingChanges = 0;
                     model.BoardReadingModeChangedByUser += () => readingChanges++;
                     var distance = window.GetVisualDescendants().OfType<Button>()
@@ -50,6 +59,8 @@ internal static partial class DesktopChecks
                     await Invoke(CardButtons(window).Single());
                     Require(model.HasDetail && Named<ScrollViewer>(window, "AssignmentReader").IsFocused,
                         "Opening an assignment focuses its text", checks);
+                    Require(BoundsIn(Named<Button>(window, "ReturnFromDetail"), window).Left < 24,
+                        "The assignment reader follows the chosen side", checks);
                     ScrollViewer assignment = BodyScroll(window, "StudyCompanionAssignmentBody");
                     await ScrollToEnd(assignment);
                     await Escape(window, assignment);
@@ -67,8 +78,11 @@ internal static partial class DesktopChecks
                     await Invoke(window.GetVisualDescendants().OfType<Button>()
                         .Single(button => Equals(button.Content, "自习提醒")));
                     Require(notices.Offset.Y > 0, "Reselecting the current notice preserves the reading position", checks);
-                    await Invoke(window.GetVisualDescendants().OfType<Button>()
-                        .Single(button => Equals(button.Content, "下节课安排")));
+                    await Invoke(recall);
+                    Require(!model.DockLeft && notices.IsFocused && notices.Offset.Y > 0 &&
+                            BoundsIn(Named<Button>(window, "ReturnFromNotice"), window).Right > window.ClientSize.Width - 24,
+                        "Moving the notice reader keeps the same text, position and keyboard focus", checks);
+                    await Invoke(Named<Button>(window, "NextReadingItem"));
                     Require(model.SelectedNotice?.Title == "下节课安排" && notices.Offset.Y == 0,
                         "A different notice starts from the title after the previous notice was scrolled", checks);
                     Require(window.GetVisualDescendants().OfType<Button>().Single(button =>
@@ -89,7 +103,14 @@ internal static partial class DesktopChecks
                     second.Height = 280;
                     await WaitForLayout();
                     if (configure is null) await Snapshot(second, output, "compact.png");
-                    await Invoke(Named<Button>(second, "OpenNotices"));
+                    var noticeAction = Named<Button>(second, "StudyNotices");
+                    Require(noticeAction.IsEffectivelyVisible && BoundsIn(noticeAction, second).Bottom > second.ClientSize.Height - 20 &&
+                            BoundsIn(noticeAction, second).Left >= BoundsIn(Named<Button>(second, "RecallStudyDock"), second).Right,
+                        "The narrow board keeps a reachable shortcut to school notices", checks);
+                    await Invoke(noticeAction);
+                    await Invoke(Named<Button>(second, "ReturnFromNotice"));
+                    Require(noticeAction.IsFocused, "Closing notifications restores the lower shortcut", checks);
+                    await Invoke(noticeAction);
                     if (configure is null) await Snapshot(second, output, "notices.png");
                     Require(secondModel.NoticeCenterOpen, "The second companion is in the notice reader", checks);
                     await Invoke(Named<Button>(second, "ReturnToStudy"));
@@ -105,8 +126,18 @@ internal static partial class DesktopChecks
                 third.Height = 280;
                 await WaitForLayout();
                 await Invoke(CardButtons(third).First());
+                var compactActions = new[] { "RecallStudyDock", "ReturnToStudy", "PreviousReadingItem", "NextReadingItem", "ReturnFromDetail" }
+                    .Select(id => BoundsIn(Named<Button>(third, id), third)).ToArray();
+                Require(!thirdModel.DockLeft && compactActions.All(rect => rect.Height >= 48 && rect.Bottom > third.ClientSize.Height - 20 &&
+                    rect.Left >= 0 && rect.Right <= third.ClientSize.Width) &&
+                    compactActions.Zip(compactActions.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left),
+                    "The 420 DIP companion keeps both exits and the ordered steps in one row", checks);
                 var firstText = BodyScroll(third, "StudyCompanionAssignmentBody");
                 await ScrollToEnd(firstText);
+                await Invoke(Named<Button>(third, "RecallStudyDock"));
+                Require(thirdModel.DockLeft && firstText.Offset.Y > 0 && firstText.IsFocused &&
+                    BoundsIn(Named<Button>(third, "ReturnFromDetail"), third).Left < 24,
+                    "The compact reader can change sides without closing or resetting the text", checks);
                 await Invoke(Named<Button>(third, "NextReadingItem"));
                 Require(thirdModel.Detail?.RecordId == "more" && firstText.Offset.Y == 0,
                     "Two assignments for the same subject have independent reading positions", checks);

@@ -13,6 +13,9 @@ internal sealed partial class LiveHomeworkComposer : UserControl
 {
     private sealed record QuickWord(string Label, string Text, string AutomationId = "");
     private int _openFocusVersion;
+    private (BoardReadingScope Scope, string[] Ids, double Offset)? _pickerPosition;
+    private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _draftBeforePicker;
+    private double _draftScrollY;
     private int _quickLayoutVersion;
     private TextPresenter? _quickInputPreedit;
     private bool _syncCarryCalendar;
@@ -27,9 +30,15 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         ExistingScroll.ScrollChanged += (_, _) =>
         {
             double end = ExistingScroll.Extent.Height - ExistingScroll.Viewport.Height;
+            bool wasPrevious = PreviousEdits.IsFocused;
+            bool wasNext = NextEdits.IsFocused;
             ExistingPaging.IsVisible = end > 1;
             PreviousEdits.IsEnabled = ExistingScroll.Offset.Y > 1;
             NextEdits.IsEnabled = ExistingScroll.Offset.Y < end - 1;
+            if (!ReturnToEntry.IsEffectivelyVisible || (!wasPrevious && !wasNext)) return;
+            if (!ExistingPaging.IsVisible) ReturnToEntry.Focus(NavigationMethod.Tab);
+            else if (wasPrevious && !PreviousEdits.IsEnabled) NextEdits.Focus(NavigationMethod.Tab);
+            else if (wasNext && !NextEdits.IsEnabled) PreviousEdits.Focus(NavigationMethod.Tab);
         };
         AddHandler(PointerPressedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
@@ -99,11 +108,30 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     internal void SwitchExistingPicker(bool show)
     {
         CancelBodyReveal();
-        if (show) ExistingScroll.ScrollToHome();
+        if (DataContext is not BoardViewModel model) return;
+        if (show)
+        {
+            _draftBeforePicker = model.EditableLiveSelection;
+            _draftScrollY = FormScroll.Offset.Y;
+            // Capture the list identity before a change of date or permissions can close the picker.
+            string[] ids = model.EditOptions.Select(row => row.Card.RecordId).ToArray();
+            double offset = _pickerPosition is { } saved && saved.Scope == model.ReadingScope &&
+                saved.Ids.SequenceEqual(ids) ? saved.Offset : 0;
+            _pickerPosition = (model.ReadingScope, ids, offset);
+        }
+        else if (_pickerPosition is { } position)
+            _pickerPosition = (position.Scope, position.Ids, ExistingScroll.Offset.Y);
         int version = ++_openFocusVersion;
         Dispatcher.UIThread.Post(() =>
         {
-            if (version != _openFocusVersion || !IsEffectivelyVisible) return;
+            if (version != _openFocusVersion || !IsEffectivelyVisible || DataContext != model ||
+                model.PickingExisting != show || model.IsEditingBoardCard) return;
+            if (show)
+            {
+                ExistingScroll.Offset = new Vector(0, _pickerPosition?.Offset ?? 0);
+            }
+            else if (_draftBeforePicker is { } draft && model.EditableLiveSelection == draft)
+                WriteBodyOffset(_draftScrollY);
             if (!(show ? ReturnToEntry : PickExisting).Focus()) FormScroll.Focus();
         }, DispatcherPriority.Loaded);
     }
@@ -128,6 +156,8 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     internal void Close()
     {
         _openFocusVersion++;
+        _pickerPosition = null;
+        _draftBeforePicker = null;
         CancelBodyReveal();
         _keyboardFocus = null;
         ObserveKeyboardCaret(null);
@@ -191,8 +221,9 @@ internal sealed partial class LiveHomeworkComposer : UserControl
 
         var sequence = new List<Control> { LiveAssignmentEditor };
         sequence.AddRange(QuickInputGroups.GetVisualDescendants().OfType<Button>());
-        if (SwitchDestination.IsEffectivelyVisible) sequence.Add(SwitchDestination);
+        sequence.Add(SwitchDestination);
         sequence.Add(OptionalEditor);
+        sequence.RemoveAll(control => !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled || !control.Focusable);
         int index = sequence.IndexOf(current);
         if (index < 0) return;
         int next = index + (args.KeyModifiers == KeyModifiers.Shift ? -1 : 1);

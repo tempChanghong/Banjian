@@ -80,7 +80,7 @@ internal sealed partial class LiveHomeworkComposer
             double distance = target - start;
             if (distance <= 0) return;
 
-            if (!animate || distance < 2 || TopLevel.GetTopLevel(this) is not MainWindow window || !window.AnimationPreference())
+            if (!animate || distance < 2 || !ClassroomMotion.Allows(this))
             {
                 WriteBodyOffset(target);
                 return;
@@ -89,7 +89,7 @@ internal sealed partial class LiveHomeworkComposer
             var reveal = new BodyReveal(model, selection, start, target);
             _bodyRevealMotion.Snap(0);
             _activeBodyReveal = reveal;
-            int milliseconds = (int)Math.Clamp(110 + distance * .25, 120, 150);
+            int milliseconds = ClassroomMotion.RevealDuration(distance);
             _ = PlayBodyRevealAsync(reveal, milliseconds);
         }, DispatcherPriority.Loaded);
     }

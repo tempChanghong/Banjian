@@ -40,6 +40,18 @@ internal static partial class DesktopChecks
                 Require(DwmGetWindowAttribute(handle, DwmCloaked, out uint cloaked, sizeof(uint)) >= 0 && cloaked != 0,
                     "The Win32 test window is cloaked", checks);
 
+                window.AnimationPreference = () => true;
+                await InputPane(new Rect(0, 400, 200, 200));
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(model.EntryOpen && !window.CanAnimate && !window.IsQuickEntryAnimating,
+                    "The editor opens directly while a visible keyboard occupies the window", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                Require(!window.IsQuickEntryAnimating && Named<Image>(window, "QuickEntryExit").Source is null &&
+                    !Named<Border>(window, "QuickEntryScrim").IsHitTestVisible,
+                    "Closing with the keyboard up leaves no exit image or pointer shield", checks);
+                await InputPane(null);
+                Require(window.CanAnimate, "Closing the keyboard restores the window animation preference", checks);
+                window.AnimationPreference = () => false;
                 await Invoke(Named<Button>(window, "OpenEntry"));
                 await Invoke(SubjectButton(window, "数学"));
                 var editor = Named<TextBox>(window, "LiveAssignmentEditor");

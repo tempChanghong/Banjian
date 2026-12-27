@@ -8,21 +8,15 @@ namespace Banjian.Views;
 internal sealed class PanelMotion
 {
     private readonly Border _scrim;
-    private readonly double _travel;
-    private readonly int _enterMilliseconds;
-    private readonly int _exitMilliseconds;
-    private readonly bool _scrimLeads;
+    private readonly ClassroomMotion.PanelTiming _timing;
     private readonly MotionProgress _motion;
     private Control? _panel;
     private readonly TranslateTransform _offset = new();
 
-    internal PanelMotion(Border scrim, double travel, int enterMilliseconds, int exitMilliseconds, bool scrimLeads = false)
+    internal PanelMotion(Border scrim, ClassroomMotion.PanelTiming timing)
     {
         _scrim = scrim;
-        _travel = travel;
-        _enterMilliseconds = enterMilliseconds;
-        _exitMilliseconds = exitMilliseconds;
-        _scrimLeads = scrimLeads;
+        _timing = timing;
         _motion = new MotionProgress(Apply);
     }
 
@@ -38,14 +32,14 @@ internal sealed class PanelMotion
     internal void Snap(bool open) => _motion.Snap(open ? 1 : 0);
 
     internal Task<bool> MoveAsync(bool open) =>
-        _motion.MoveAsync(open ? 1 : 0, open ? _enterMilliseconds : _exitMilliseconds);
+        _motion.MoveAsync(open ? 1 : 0, open ? _timing.Enter : _timing.Exit);
 
     private void Apply(double progress)
     {
-        _scrim.Opacity = _scrimLeads ? Math.Min(progress * 1.15, 1) : progress;
+        _scrim.Opacity = _timing.ScrimLeads ? Math.Min(progress * 1.15, 1) : progress;
         if (_panel is not null)
-            _panel.Opacity = _scrimLeads ? Math.Max((progress - .10) / .90, 0) : progress;
-        _offset.Y = (1 - progress) * _travel;
+            _panel.Opacity = _timing.ScrimLeads ? Math.Max((progress - .10) / .90, 0) : progress;
+        _offset.Y = (1 - progress) * _timing.Travel;
     }
 
     internal static RenderTargetBitmap? CaptureFrame(Control source)

@@ -48,8 +48,8 @@ internal sealed partial class MainWindow : Window
     internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
-        _quickEntryMotion = new PanelMotion(QuickEntryScrim, travel: 16, enterMilliseconds: 180, exitMilliseconds: 120);
-        _readingMotion = new PanelMotion(ReadingScrim, travel: 10, enterMilliseconds: 200, exitMilliseconds: 130, scrimLeads: true);
+        _quickEntryMotion = new PanelMotion(QuickEntryScrim, ClassroomMotion.Entry);
+        _readingMotion = new PanelMotion(ReadingScrim, ClassroomMotion.Reader);
         SettleQuickEntryMotion(false);
         SettleReadingMotion(false);
         if (presentation == BoardPresentation.Preview)
@@ -395,7 +395,14 @@ internal sealed partial class MainWindow : Window
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(BoardViewModel.DockLeft)) PlaceDetailActions();
+        if (args.PropertyName == nameof(BoardViewModel.DockLeft))
+        {
+            FinishMotionBeforeLayout();
+            PlaceDetailActions();
+        }
+        if (QuickEntryExit.Source is not null && (_entryExitScope != Model.ReadingScope ||
+            Model.HasDetail || Model.HistoryOpen || Model.NoticeCenterOpen || Model.StartupLoginOpen))
+            SettleQuickEntryMotion(false);
         if (_inputPaneScreenArea is not null &&
             (args.PropertyName is nameof(BoardViewModel.EntryOpen) or nameof(BoardViewModel.ComposerAlignment) or
                 nameof(BoardViewModel.PickingExisting) || args.PropertyName == nameof(BoardViewModel.ShowLiveWriting) &&

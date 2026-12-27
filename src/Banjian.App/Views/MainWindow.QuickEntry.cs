@@ -1,8 +1,6 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -10,13 +8,14 @@ namespace Banjian.Views;
 
 internal sealed partial class MainWindow
 {
-    private const uint GetClientAreaAnimation = 0x1042;
+    private BoardReadingScope _entryExitScope;
     private readonly PanelMotion _quickEntryMotion;
     private OverlayOpener? _entryCardOpener;
     private int _entryFocusVersion;
     private bool _entryMotionWaitingForLayout;
 
-    internal Func<bool> AnimationPreference { get; set; } = SystemAllowsClientAnimations;
+    internal Func<bool> AnimationPreference { get; set; } = ClassroomMotion.SystemAllowsClientAnimations;
+    internal bool CanAnimate => !IsInputPaneVisiblyOpen && AnimationPreference();
     internal bool IsQuickEntryAnimating => _entryMotionWaitingForLayout || _quickEntryMotion.IsRunning;
 
     private void OnEntryChanged(object? sender, PropertyChangedEventArgs args)
@@ -51,7 +50,8 @@ internal sealed partial class MainWindow
             var opener = _entryCardOpener;
             _entryCardOpener = null;
             _quickEntryMotion.UsePanel(QuickEntryExit);
-            QuickEntryScrim.IsHitTestVisible = false;
+            // A second tap on the fading editor must not activate a board action below it.
+            QuickEntryScrim.IsHitTestVisible = QuickEntryExit.Source is not null;
             LiveComposer.Close();
             LiveComposer.IsEnabled = false;
             LiveComposer.IsVisible = false;
@@ -75,7 +75,7 @@ internal sealed partial class MainWindow
             }, DispatcherPriority.ContextIdle);
         }
 
-        if (!AnimationPreference())
+        if (!CanAnimate || (!open && QuickEntryExit.Source is null))
         {
             SettleQuickEntryMotion(open);
         }
@@ -87,7 +87,8 @@ internal sealed partial class MainWindow
             {
                 if (version != _entryFocusVersion || !_entryMotionWaitingForLayout) return;
                 _entryMotionWaitingForLayout = false;
-                _ = PlayQuickEntryMotionAsync(true);
+                if (CanAnimate) _ = PlayQuickEntryMotionAsync(true);
+                else SettleQuickEntryMotion(true);
             }, DispatcherPriority.Loaded);
         }
         else
@@ -112,27 +113,21 @@ internal sealed partial class MainWindow
     private void HideQuickEntryVisuals()
     {
         QuickEntryScrim.IsVisible = false;
+        QuickEntryScrim.IsHitTestVisible = false;
         PanelMotion.ClearFrame(QuickEntryExit);
     }
 
     private void CaptureQuickEntryExit()
     {
         // Only an accepted manual close can retain a decorative frame of the editor.
-        if (!AnimationPreference() || !LiveComposer.IsEffectivelyVisible ||
-            _inputPane?.State == InputPaneState.Open || LiveComposer.Margin.Bottom > 0 ||
+        if (!CanAnimate || !LiveComposer.IsEffectivelyVisible || LiveComposer.Margin.Bottom > 0 ||
             LiveComposer.Content is not Control content || PanelMotion.CaptureFrame(content) is not { } frame)
             return;
 
+        _entryExitScope = Model.ReadingScope;
         QuickEntryExit.Width = content.Bounds.Width;
         QuickEntryExit.Height = content.Bounds.Height;
         QuickEntryExit.Source = frame;
         QuickEntryExit.IsVisible = true;
     }
-
-    internal static bool SystemAllowsClientAnimations() =>
-        !OperatingSystem.IsWindows() || !SystemParametersInfo(GetClientAreaAnimation, 0, out int enabled, 0) || enabled != 0;
-
-    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
 }

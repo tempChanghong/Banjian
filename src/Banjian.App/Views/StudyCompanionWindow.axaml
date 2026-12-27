@@ -26,8 +26,8 @@
     </Style>
   </Window.Styles>
   <Border BorderBrush="{DynamicResource BoardRule}" BorderThickness="1" Padding="12,4">
-    <Grid RowDefinitions="Auto,*" KeyboardNavigation.TabNavigation="Cycle">
-      <Border BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,0,0,1" Padding="0,0,0,4">
+    <Grid RowDefinitions="Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
+      <Border x:Name="StudyHeader" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,0,0,1" Padding="0,0,0,4">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
           <StackPanel VerticalAlignment="Center">
             <TextBlock Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" FontSize="20"/>
@@ -38,38 +38,26 @@
             <TextBlock Text="{Binding BoardDateText}" FontSize="14" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource ClassroomControlMuted}"/>
           </StackPanel>
-          <Button x:Name="ReturnToStudy" Grid.Column="2" Classes="classroom-action primary" MinHeight="44"
-                  VerticalAlignment="Center" AutomationProperties.AutomationId="StudyCompanionReturn"
-                  Content="返回自习" Click="ReturnToStudyClicked"/>
+          <TextBlock Grid.Column="2" Text="{Binding Detail.Subject}" IsVisible="{Binding HasDetail}"
+                     MaxWidth="140" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ClassroomPrimaryFill}"/>
+          <TextBlock Grid.Column="2" Text="学校通知" IsVisible="{Binding NoticeCenterOpen}"
+                     FontSize="19" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource ClassroomPrimaryFill}"/>
         </Grid>
       </Border>
       <Grid Grid.Row="1" ClipToBounds="True">
-        <Grid x:Name="BoardPanel" RowDefinitions="Auto,Auto,*">
+        <Grid x:Name="BoardPanel" RowDefinitions="Auto,*">
           <Grid.IsVisible>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
               <Binding Path="!HasDetail"/>
               <Binding Path="!NoticeCenterOpen"/>
             </MultiBinding>
           </Grid.IsVisible>
-          <StackPanel Orientation="Horizontal" Spacing="4">
-            <Button x:Name="OnePage" Classes="classroom-action segment" Classes.selected="{Binding BoardPrimaryTabActive}"
-                    Command="{Binding BoardPrimaryTabCommand}" Content="{Binding BoardPrimaryTabText}"/>
-            <Button x:Name="Distance" Classes="classroom-action segment" Classes.selected="{Binding BoardSecondaryTabActive}"
-                    Command="{Binding BoardSecondaryTabCommand}" Content="{Binding BoardSecondaryTabText}"/>
-          </StackPanel>
-          <views:NoticeStrip Grid.Row="1" IsVisible="{Binding HasNotice}"/>
-          <views:AdaptiveHomeworkBoard Grid.Row="2" AutomationProperties.AutomationId="StudyCompanionBoard"/>
+          <views:NoticeStrip IsVisible="{Binding HasNotice}"/>
+          <views:AdaptiveHomeworkBoard Grid.Row="1" AutomationProperties.AutomationId="StudyCompanionBoard"/>
         </Grid>
-        <Grid IsVisible="{Binding HasDetail}" RowDefinitions="Auto,*" RowSpacing="4">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-            <TextBlock Text="{Binding Detail.Subject}" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ClassroomPrimaryFill}"/>
-            <views:ReaderSteps Grid.Column="1"/>
-            <Button x:Name="ReturnFromDetail" Grid.Column="2" Classes="classroom-action quiet"
-                    AutomationProperties.AutomationId="StudyCompanionCloseDetail"
-                    Command="{Binding CloseDetailCommand}" Content="返回板面"/>
-          </Grid>
-          <ScrollViewer x:Name="AssignmentReader" Classes="reader" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+        <Grid IsVisible="{Binding HasDetail}">
+          <ScrollViewer x:Name="AssignmentReader" Classes="reader" HorizontalScrollBarVisibility="Disabled"
                         AutomationProperties.Name="作业全文">
             <StackPanel Spacing="8">
               <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="Bold" TextWrapping="Wrap"/>
@@ -81,32 +69,27 @@
           </ScrollViewer>
         </Grid>
         <Grid IsVisible="{Binding NoticeCenterOpen}" RowDefinitions="Auto,*" RowSpacing="4">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-            <ScrollViewer VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto">
-              <ItemsControl ItemsSource="{Binding Notices}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Classes="classroom-action segment" Classes.selected="{Binding $self.Tag}"
-                            Content="{Binding DisplayTitle}" MaxWidth="240" ToolTip.Tip="{Binding DisplayTitle}"
-                            Command="{Binding $parent[ItemsControl].DataContext.SelectNoticeCommand}" CommandParameter="{Binding}">
-                      <Button.Tag>
-                        <MultiBinding Converter="{x:Static views:NoticeWorkspace.SameNoticeId}">
-                          <Binding Path="Id"/>
-                          <Binding Path="$parent[ItemsControl].DataContext.SelectedNotice.Id"/>
-                        </MultiBinding>
-                      </Button.Tag>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-            <Button x:Name="ReturnFromNotice" Grid.Column="1" Classes="classroom-action quiet"
-                    AutomationProperties.AutomationId="StudyCompanionCloseNotices"
-                    Command="{Binding CloseNoticesCommand}" Content="返回板面"/>
-          </Grid>
+          <ScrollViewer x:Name="NoticeTabs" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Notices}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Classes="classroom-action segment" Classes.selected="{Binding $self.Tag}"
+                          Content="{Binding DisplayTitle}" MaxWidth="240" ToolTip.Tip="{Binding DisplayTitle}"
+                          Command="{Binding $parent[ItemsControl].DataContext.SelectNoticeCommand}" CommandParameter="{Binding}">
+                    <Button.Tag>
+                      <MultiBinding Converter="{x:Static views:NoticeWorkspace.SameNoticeId}">
+                        <Binding Path="Id"/>
+                        <Binding Path="$parent[ItemsControl].DataContext.SelectedNotice.Id"/>
+                      </MultiBinding>
+                    </Button.Tag>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
           <ScrollViewer x:Name="NoticeReader" Classes="reader" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
                         AutomationProperties.Name="学校通知全文">
             <StackPanel Spacing="8">
@@ -117,6 +100,41 @@
           </ScrollViewer>
         </Grid>
       </Grid>
+      <Border Grid.Row="2" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,1,0,0" Padding="0,4,0,0">
+        <DockPanel LastChildFill="True">
+          <Button x:Name="RecallStudyDock" Classes="classroom-action quiet" MinWidth="48" MinHeight="48"
+                  Content="移到这边" Click="RecallActions" AutomationProperties.AutomationId="RecallStudyDock"
+                  AutomationProperties.Name="将自习操作移到这边"/>
+          <views:ReaderDock x:Name="StudyActions" DockLeft="{Binding DockLeft}">
+            <Button x:Name="ReturnFromDetail" Classes="classroom-action choice" IsVisible="{Binding HasDetail}"
+                    AutomationProperties.AutomationId="StudyCompanionCloseDetail"
+                    Command="{Binding CloseDetailCommand}" Content="返回板面"/>
+            <Button x:Name="ReturnFromNotice" Classes="classroom-action choice" IsVisible="{Binding NoticeCenterOpen}"
+                    AutomationProperties.AutomationId="StudyCompanionCloseNotices"
+                    Command="{Binding CloseNoticesCommand}" Content="返回板面"/>
+            <views:ReaderSteps/>
+            <Button x:Name="ReturnToStudy" Classes="classroom-action" Classes.primary="{Binding #BoardPanel.IsVisible}"
+                    Classes.quiet="{Binding !#BoardPanel.IsVisible}" AutomationProperties.AutomationId="StudyCompanionReturn"
+                    Content="返回自习" Click="ReturnToStudyClicked"/>
+            <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding #BoardPanel.IsVisible}">
+              <Button x:Name="OnePage" Classes="classroom-action segment" Classes.selected="{Binding BoardPrimaryTabActive}"
+                      Command="{Binding BoardPrimaryTabCommand}" Content="{Binding BoardPrimaryTabText}"/>
+              <Button x:Name="Distance" Classes="classroom-action segment" Classes.selected="{Binding BoardSecondaryTabActive}"
+                      Command="{Binding BoardSecondaryTabCommand}" Content="{Binding BoardSecondaryTabText}"/>
+            </StackPanel>
+            <Button x:Name="StudyNotices" Classes="classroom-action quiet" Content="通知"
+                    AutomationProperties.AutomationId="StudyDockNotices" AutomationProperties.Name="查看学校通知"
+                    Command="{Binding OpenNoticesCommand}">
+              <Button.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding ElementName="BoardPanel" Path="IsVisible"/>
+                  <Binding Path="HasNotice"/>
+                </MultiBinding>
+              </Button.IsVisible>
+            </Button>
+          </views:ReaderDock>
+        </DockPanel>
+      </Border>
     </Grid>
   </Border>
 </Window>

@@ -7,6 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -109,11 +110,11 @@ internal static partial class DesktopChecks
 
                     await Task.Delay(250);
                     var closed = await Record("close", () => Tap(Named<Button>(window, "LiveCloseEditor")));
-                    Require(closed.Any(frame => !frame.EntryOpen && !frame.EditorVisible && !frame.EditorEnabled && !frame.ScrimAcceptsPointer &&
+                    Require(closed.Any(frame => !frame.EntryOpen && !frame.EditorVisible && !frame.EditorEnabled && frame.ScrimAcceptsPointer &&
                                 frame.ExitFrameVisible && frame.Animating) &&
                             !sheet.IsEffectivelyVisible && !sheet.IsEffectivelyEnabled && !exit.IsEffectivelyVisible &&
-                            !exit.IsHitTestVisible && !exit.Focusable && !scrim.IsEffectivelyVisible && board.IsEffectivelyEnabled,
-                        $"{size}: the full exit image animates separately from the hidden, disabled live editor", checks);
+                            !exit.IsHitTestVisible && !exit.Focusable && !scrim.IsEffectivelyVisible && !scrim.IsHitTestVisible && board.IsEffectivelyEnabled,
+                        $"{size}: the scrim intercepts taps only until the disabled editor finishes fading", checks);
                     if (!CloakWindows)
                         Require(dock.IsFocused && closed.Any(frame => frame is { EntryOpen: false, Animating: true, DockFocused: true }),
                             $"{size}: focus is restored to the dock while the exit animation is still running", checks);
@@ -134,6 +135,8 @@ internal static partial class DesktopChecks
                         while (window.IsQuickEntryAnimating && scrim.Opacity >= turningOpacity - .04);
                         Require(!model.EntryOpen && window.IsQuickEntryAnimating && scrim.Opacity < turningOpacity,
                             $"{size}: reopen is requested while the exit is still running", checks);
+                        Require(window.InputHitTest(BoundsIn(exit, window).Center) == scrim,
+                            $"{size}: the fading editor shields the underlying board from a second tap", checks);
                         Mark("quick-reversal-reopen-trigger");
                         await Trigger(dock);
                     });

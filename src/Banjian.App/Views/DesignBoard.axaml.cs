@@ -63,10 +63,10 @@ internal sealed partial class DesignBoard : UserControl
             _modeMotion.Snap(1);
             Compose();
             Reader.Offset = Vector.Zero;
-            if (TopLevel.GetTopLevel(this) is MainWindow window && window.AnimationPreference())
+            if (ClassroomMotion.Allows(this))
             {
                 _modeMotion.Snap(0);
-                _ = _modeMotion.MoveAsync(1, 190);
+                _ = _modeMotion.MoveAsync(1, ClassroomMotion.Mode);
             }
         }
     }

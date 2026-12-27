@@ -11,11 +11,10 @@ internal sealed partial class AdaptiveHomeworkBoard
     private enum BoardNavigation { None, Previous, Next, Mode }
 
     private const double IncomingOpacity = .84;
-    private const int PageMotionMilliseconds = 170;
     private readonly Grid _motionPlane = new();
     private readonly TranslateTransform _motionOffset = new();
     private readonly MotionProgress _boardMotion;
-    private MainWindow? _motionWindow;
+    private TopLevel? _motionWindow;
     private Vector _incomingOffset;
     private bool _animateModeOnRefresh;
     private bool _motionWaitingForLayout;
@@ -40,7 +39,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         long now = Stopwatch.GetTimestamp();
         // Keep a fast sequence still even after the second turn has canceled its predecessor.
         bool rapid = IsBoardAnimating || (_lastPageTurn is { } previous &&
-            Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds < PageMotionMilliseconds);
+            Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds < ClassroomMotion.Page);
         _lastPageTurn = now;
         _readingCardId = null;
         _page += delta;
@@ -50,7 +49,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private void StartBoardMotion(BoardNavigation navigation)
     {
-        if (!IsEffectivelyVisible || !IsEffectivelyEnabled || _motionWindow?.AnimationPreference() != true) return;
+        if (!IsEffectivelyVisible || !IsEffectivelyEnabled || !ClassroomMotion.Allows(_motionWindow)) return;
 
         _incomingOffset = navigation switch
         {
@@ -65,13 +64,13 @@ internal sealed partial class AdaptiveHomeworkBoard
         Dispatcher.UIThread.Post(() =>
         {
             if (version != _motionVersion) return;
-            if (!IsEffectivelyVisible || !IsEffectivelyEnabled)
+            if (!IsEffectivelyVisible || !IsEffectivelyEnabled || !ClassroomMotion.Allows(_motionWindow))
             {
                 SettleBoardMotion();
                 return;
             }
             _motionWaitingForLayout = false;
-            _ = _boardMotion.MoveAsync(1, navigation == BoardNavigation.Mode ? 190 : PageMotionMilliseconds);
+            _ = _boardMotion.MoveAsync(1, navigation == BoardNavigation.Mode ? ClassroomMotion.Mode : ClassroomMotion.Page);
         }, DispatcherPriority.Loaded);
     }
 

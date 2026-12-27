@@ -100,13 +100,14 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         SizeChanged += (_, _) => QueueRefresh();
         PropertyChanged += (_, args) =>
         {
-            if (args.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled)
+            if ((args.Property == IsEffectivelyEnabledProperty && !IsEffectivelyEnabled) ||
+                (args.Property == IsVisibleProperty && !IsEffectivelyVisible))
                 SettleBoardMotion();
         };
         DataContextChanged += (_, _) => SetModel(DataContext as BoardViewModel);
         AttachedToVisualTree += (_, _) =>
         {
-            _motionWindow = TopLevel.GetTopLevel(this) as MainWindow;
+            _motionWindow = TopLevel.GetTopLevel(this);
             if (_motionWindow is not null) _motionWindow.ScalingChanged += OnBoardScalingChanged;
             SetModel(DataContext as BoardViewModel);
         };
@@ -156,6 +157,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     {
         if (args.PropertyName == nameof(BoardViewModel.DockLeft))
         {
+            SettleBoardMotion();
             AlignPager();
             return;
         }
@@ -196,7 +198,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private void QueueRefresh()
     {
-        _lastPageTurn = null;
+        // A refresh between two taps on the same board should not restart the slide.
+        if (_readingScope != _model?.ReadingScope) _lastPageTurn = null;
         SettleBoardMotion();
         if (_queued) return;
         _queued = true;

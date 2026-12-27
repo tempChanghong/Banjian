@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Platform;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -61,7 +60,7 @@ internal sealed partial class MainWindow
         NoticePanel.IsEnabled = notice;
         NoticePanel.IsVisible = notice;
 
-        if (!AnimationPreference() || (!open && ReadingExit.Source is null) || (open && ReadingPanel(previous) is not null))
+        if (!CanAnimate || (!open && ReadingExit.Source is null) || (open && ReadingPanel(previous) is not null))
         {
             SettleReadingMotion(open);
         }
@@ -72,7 +71,8 @@ internal sealed partial class MainWindow
             {
                 if (version != _readingMotionVersion || !_readingMotionWaitingForLayout) return;
                 _readingMotionWaitingForLayout = false;
-                _ = PlayReadingMotionAsync(true);
+                if (CanAnimate) _ = PlayReadingMotionAsync(true);
+                else SettleReadingMotion(true);
             }, DispatcherPriority.Loaded);
         }
         else
@@ -103,7 +103,7 @@ internal sealed partial class MainWindow
 
     private void CaptureReadingExit()
     {
-        if (!AnimationPreference() || _inputPane?.State == InputPaneState.Open ||
+        if (!CanAnimate ||
             _boardOverlay is not (BoardOverlay.Detail or BoardOverlay.History or BoardOverlay.Notices) ||
             ReadingPanel(_boardOverlay) is not { IsEffectivelyVisible: true } panel ||
             panel.GetVisualParent() is not { } parent ||

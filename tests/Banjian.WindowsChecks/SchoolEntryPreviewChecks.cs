@@ -183,16 +183,45 @@ internal static partial class DesktopChecks
                     !Named<Button>(wide, "LivePublish").IsEffectivelyEnabled,
                     "An otherwise valid local assignment can be edited while school publication is disabled", checks);
                 await Snapshot(wide, output, $"01-{scenario}-1280x720.png");
+                var writingArea = Named<ScrollViewer>(wide, "LiveFormScroll");
+                writingArea.ScrollToEnd();
+                editor.SelectionStart = 1;
+                editor.SelectionEnd = 3;
+                await WaitForLayout();
+                double writingY = writingArea.Offset.Y;
                 await Invoke(Named<Button>(wide, "PickExisting"));
                 Require(model.PickingExisting && model.EditOptions.Any(row => row.Card.Subject == "物理" &&
                         row.Label.Contains("走班 A 组")) && !editor.IsEffectivelyVisible,
                     "The right-side picker identifies the original course group", checks);
                 await Snapshot(wide, output, $"12-{scenario}-existing.png");
                 var choices = Named<ScrollViewer>(wide, "ExistingScroll");
-                await Invoke(Named<Button>(wide, "LaterEdits"));
+                var later = Named<Button>(wide, "LaterEdits");
+                var earlier = Named<Button>(wide, "EarlierEdits");
+                Require(later.Focus(), "Keyboard can reach the next group of existing publications", checks);
+                await Invoke(later);
                 Require(choices.Offset.Y > 0, "Lower controls can scroll to the remaining publications", checks);
-                await Invoke(Named<Button>(wide, "EarlierEdits"));
-                Require(choices.Offset.Y < 1, "Lower controls can return to the first publication", checks);
+                while (later.IsEnabled)
+                {
+                    double previousY = choices.Offset.Y;
+                    await Invoke(later);
+                    Require(choices.Offset.Y > previousY, "Paging continues towards the last publication", checks);
+                }
+                Require(earlier.IsFocused, "The last page transfers focus to the enabled paging action", checks);
+                double listY = choices.Offset.Y;
+                await Invoke(Named<Button>(wide, "ReturnToEntry"));
+                Require(Math.Abs(writingArea.Offset.Y - writingY) < 1 && editor.SelectionStart == 1 &&
+                    editor.SelectionEnd == 3 && editor.Text == draft && Named<Button>(wide, "PickExisting").IsFocused,
+                    "Returning to the same draft restores its scroll, text selection and opening action", checks);
+                await Invoke(Named<Button>(wide, "PickExisting"));
+                Require(Math.Abs(choices.Offset.Y - listY) < 1, "Reopening the same publication list restores its scroll", checks);
+                Require(earlier.Focus(), "Keyboard can return to previous publications", checks);
+                while (earlier.IsEnabled)
+                {
+                    double previousY = choices.Offset.Y;
+                    await Invoke(earlier);
+                    Require(choices.Offset.Y < previousY, "Paging returns towards the first publication", checks);
+                }
+                Require(later.IsFocused && choices.Offset.Y < 1, "Lower controls can return to the first publication", checks);
                 Require(model.Back() && !model.PickingExisting && model.EntryOpen && model.EditorText == draft,
                     "Back from existing items leaves the original draft open", checks);
                 await WaitForLayout();
