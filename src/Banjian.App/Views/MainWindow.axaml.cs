@@ -75,6 +75,7 @@ internal sealed partial class MainWindow : Window
             if (DataContext is BoardViewModel model)
                 model.RefreshStartupPresetOnActivation();
         };
+        IDisposable? prepareTemplates = null;
         Opened += (_, _) =>
         {
             if (string.Equals(Environment.GetEnvironmentVariable("BANJIAN_PERF_OVERLAY"), "1", StringComparison.Ordinal))
@@ -99,6 +100,14 @@ internal sealed partial class MainWindow : Window
             UpdateBoardOverlayFocus();
             SyncDetailScroll();
             Model.StartNotices();
+            // Let the board render first. Do not open an overlay or measure its bound content.
+            if (presentation != BoardPresentation.Preview)
+                RequestAnimationFrame(_ =>
+                {
+                    if (IsVisible)
+                        prepareTemplates = DispatcherTimer.RunOnce(PrepareOverlayTemplates,
+                            TimeSpan.FromMilliseconds(350), DispatcherPriority.ApplicationIdle);
+                });
         };
         SizeChanged += (_, _) => ResizeContent();
         ScalingChanged += (_, _) => ResizeContent();
@@ -124,6 +133,7 @@ internal sealed partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            prepareTemplates?.Dispose();
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
             _lastTouchPointerTicks = 0;
             _entryFocusVersion++;
@@ -363,6 +373,23 @@ internal sealed partial class MainWindow : Window
             SettleQuickEntryMotion(model.ShowLiveComposer);
         if (IsReadingOverlayAnimating)
             SettleReadingMotion(_boardOverlay != BoardOverlay.None);
+    }
+
+    private void PrepareOverlayTemplates()
+    {
+        bool BoardIsIdle() => IsVisible && BoardSurface.IsEffectivelyEnabled && !IsInputPaneVisiblyOpen &&
+            _boardOverlay == BoardOverlay.None && DataContext is BoardViewModel { EntryOpen: false } &&
+            !IsReadingOverlayAnimating && !IsQuickEntryAnimating;
+
+        if (!BoardIsIdle()) return;
+        // All three panels use the same scroll theme. Yield to input between template builds.
+        DetailReader.ApplyTemplate();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!BoardIsIdle()) return;
+            foreach (var bar in DetailReader.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>())
+                bar.ApplyTemplate();
+        }, DispatcherPriority.ApplicationIdle);
     }
 
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)

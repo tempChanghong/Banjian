@@ -82,6 +82,7 @@ internal sealed partial class MainWindow
         else if (needsLayout)
         {
             // Let the newly visible editor measure and arrange before spending its animation time.
+            _quickEntryMotion.BeginEntrance();
             _entryMotionWaitingForLayout = true;
             Dispatcher.UIThread.Post(() =>
             {

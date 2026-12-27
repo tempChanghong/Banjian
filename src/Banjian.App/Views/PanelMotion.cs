@@ -31,6 +31,10 @@ internal sealed class PanelMotion
 
     internal void Snap(bool open) => _motion.Snap(open ? 1 : 0);
 
+    // Give the first arranged frame visible ink even if the animation clock starts late.
+    // Only fresh entrances use this point. Reversals continue from their current opacity.
+    internal void BeginEntrance() => _motion.Snap(.24);
+
     internal Task<bool> MoveAsync(bool open) =>
         _motion.MoveAsync(open ? 1 : 0, open ? _timing.Enter : _timing.Exit);
 

@@ -87,12 +87,12 @@
             BorderBrush="{DynamicResource ClassroomControlOutline}" BorderThickness="1" CornerRadius="14">
       <Grid x:Name="WorkspaceBody" RowDefinitions="Auto,*,Auto" Margin="18">
         <StackPanel x:Name="NoticeHeadingBlock" Margin="0,0,0,12" VerticalAlignment="Center" Spacing="4">
-          <TextBlock Text="{Binding NoticeHeading}" IsVisible="{Binding NoticeListOpen}" FontSize="24" FontWeight="SemiBold"
+          <TextBlock Text="{Binding NoticeHeading}" IsVisible="{Binding NoticeListOpen}" FontSize="24" FontWeight="{x:Static views:BoardTypography.Heading}"
                      Foreground="{DynamicResource ClassroomControlText}"/>
           <TextBlock x:Name="ConnectionHeading" Text="学校接入" Focusable="True" IsTabStop="False"
-                     AutomationProperties.AutomationId="NoticeConnectionHeading" IsVisible="{Binding NoticeConnectionFormOpen}" FontSize="24" FontWeight="SemiBold"
+                     AutomationProperties.AutomationId="NoticeConnectionHeading" IsVisible="{Binding NoticeConnectionFormOpen}" FontSize="24" FontWeight="{x:Static views:BoardTypography.Heading}"
                      Foreground="{DynamicResource ClassroomControlText}" />
-          <TextBlock Text="断开学校接入" IsVisible="{Binding NoticeDisconnectConfirmationOpen}" FontSize="24" FontWeight="SemiBold"
+          <TextBlock Text="断开学校接入" IsVisible="{Binding NoticeDisconnectConfirmationOpen}" FontSize="24" FontWeight="{x:Static views:BoardTypography.Heading}"
                      Foreground="{DynamicResource ClassroomControlText}" />
         </StackPanel>
 
@@ -128,7 +128,7 @@
                           <Border Background="#F2B56B" CornerRadius="1"
                                   IsVisible="{Binding $parent[Button].Tag}"/>
                           <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" MaxLines="1" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" MaxLines="1" FontWeight="{x:Static views:BoardTypography.Heading}"/>
                             <TextBlock Text="{Binding Metadata}" Foreground="{DynamicResource NoticeInk}"
                                        TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="12"/>
                           </StackPanel>
@@ -146,7 +146,7 @@
                         AutomationProperties.Name="通知正文" AutomationProperties.AutomationId="NoticeBodyScroll"
                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Spacing="11">
-                <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="{Binding ReaderBodySize}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
+                <TextBlock Text="{Binding SelectedNotice.DisplayTitle}" FontSize="{Binding ReaderBodySize}" FontWeight="{x:Static views:BoardTypography.Heading}" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
                 <TextBlock Text="{Binding SelectedNotice.Metadata}" FontSize="{Binding ReaderNoteSize}" Foreground="{DynamicResource NoticeInk}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding SelectedNotice.Content}" AutomationProperties.AutomationId="NoticeBody"
                            FontSize="{Binding ReaderBodySize}" LineHeight="{Binding ReaderLineHeight}" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlText}" />
@@ -166,12 +166,12 @@
           <Border VerticalAlignment="Top" Padding="16" Background="#2B2420" BorderBrush="#EBA581"
                   BorderThickness="3,0,0,0">
             <StackPanel Spacing="10">
-              <TextBlock Text="{Binding CurrentScreenLabel}" FontSize="18" FontWeight="SemiBold"
+              <TextBlock Text="{Binding CurrentScreenLabel}" FontSize="18" FontWeight="{x:Static views:BoardTypography.Heading}"
                          Foreground="#FFD4BC" TextWrapping="Wrap" AutomationProperties.AutomationId="DisconnectTarget"/>
               <TextBlock Text="{Binding AccessSummaryAddress}" TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlMuted}"/>
               <TextBlock Text="{Binding DisconnectExplanationText}"
                          AutomationProperties.AutomationId="NoticeDisconnectExplanation"
-                         FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                         FontSize="18" FontWeight="{x:Static views:BoardTypography.Heading}" TextWrapping="Wrap"
                          Foreground="{DynamicResource ClassroomControlText}" />
               <TextBlock Text="本机草稿和待核实记录会保留。再次接入学校需要重新输入 PIN。"
                          TextWrapping="Wrap" Foreground="{DynamicResource ClassroomControlMuted}" />

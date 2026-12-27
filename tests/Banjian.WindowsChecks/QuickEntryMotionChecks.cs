@@ -17,7 +17,8 @@ using Banjian.Views;
 internal static partial class DesktopChecks
 {
     private sealed record MotionFrame(double Milliseconds, bool Animating, bool EntryOpen, double OffsetY,
-        double ScrimOpacity, bool ScrimAcceptsPointer, bool EditorVisible, bool EditorEnabled, bool ExitFrameVisible, bool DockFocused);
+        double ScrimOpacity, bool ScrimAcceptsPointer, bool EditorVisible, bool EditorEnabled, bool ExitFrameVisible, bool DockFocused,
+        bool EditorArranged, double EditorOpacity);
 
     private sealed record MotionCaptureEvent(string Size, string Action, DateTimeOffset Utc);
 
@@ -100,8 +101,14 @@ internal static partial class DesktopChecks
                         await WaitForNotice(() => File.Exists(Path.Combine(output, $"capture-start-{size}.ok")), timeoutSeconds: 12);
                     }
 
+                    Require(!sheet.IsEffectivelyVisible && !sheet.IsKeyboardFocusWithin && !scrim.IsVisible &&
+                            !scrim.IsHitTestVisible && board.IsEffectivelyEnabled && !model.EntryOpen,
+                        $"{size}: preparing scroll templates keeps entry hidden and input on the board", checks);
                     var opened = await Record("open", () => Tap(dock));
                     var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
+                    Require(opened.FirstOrDefault(f => f.EditorVisible && f.EditorArranged) is
+                            { EditorEnabled: true, EditorOpacity: > 0, ScrimOpacity: > 0, ScrimAcceptsPointer: true },
+                        $"{size}: the first arranged entry frame shows the editor and shields the board", checks);
                     Require(opened.Any(frame => frame.EntryOpen && frame.EditorVisible && frame.OffsetY > .1) &&
                             sheet.IsEffectivelyVisible && !board.IsEffectivelyEnabled && Math.Abs(OffsetY()) < .1,
                         $"{size}: opening moves the live sheet into its settled position", checks);
@@ -228,7 +235,8 @@ internal static partial class DesktopChecks
                             if (!recording) return;
                             frames.Add(new(elapsed.Elapsed.TotalMilliseconds, window.IsQuickEntryAnimating, model.EntryOpen,
                                 OffsetY(), scrim.Opacity, scrim.IsHitTestVisible, sheet.IsEffectivelyVisible,
-                                sheet.IsEffectivelyEnabled, exit.IsEffectivelyVisible && exit.Source is not null, dock.IsFocused));
+                                sheet.IsEffectivelyEnabled, exit.IsEffectivelyVisible && exit.Source is not null, dock.IsFocused,
+                                sheet.IsArrangeValid && sheet.Bounds.Width > 0 && sheet.Bounds.Height > 0, sheet.Opacity));
                             window.RequestAnimationFrame(Sample);
                         }
                     }

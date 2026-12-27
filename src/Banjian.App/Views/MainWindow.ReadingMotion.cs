@@ -66,6 +66,7 @@ internal sealed partial class MainWindow
         }
         else if (open && !reversing)
         {
+            _readingMotion.BeginEntrance();
             _readingMotionWaitingForLayout = true;
             Dispatcher.UIThread.Post(() =>
             {
