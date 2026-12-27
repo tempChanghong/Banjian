@@ -42,8 +42,8 @@ internal static partial class DesktopChecks
             return CheckNativeDisplay(nativeDisplayOutput, restart: nativeDisplayPhase == "--native-display-restart");
         if (OperatingSystem.IsWindows() && args is [var boardOutput4, "--review-round4"])
             return ReviewLeafBoard(boardOutput4);
-        if (OperatingSystem.IsWindows() && args is [var boardOutput3, "--review-round3"])
-            return ReviewSchoolBoard(boardOutput3);
+        if (OperatingSystem.IsWindows() && args is [var boardOutput3, "--review-round3" or "--review-round3-touch"])
+            return ReviewSchoolBoard(boardOutput3, touch: args[1] == "--review-round3-touch");
         if (OperatingSystem.IsWindows() && args is [var readingOutput, "--board-reading-ux"])
             return RunBoardReadingUx(readingOutput);
         if (OperatingSystem.IsWindows() && args is [var anchorOutput, "--board-reading-anchor"])
@@ -103,7 +103,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--study-edit-window|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--entry-deadlines|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--touch-keyboard-trigger|--entry-scroll-perf|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--review-round3|--review-round4|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect|--startup-login|--startup-preset|--startup-disconnect-and-recovery]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--study-edit-window|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--entry-deadlines|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--touch-keyboard-trigger|--entry-scroll-perf|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--review-round3|--review-round3-touch|--review-round4|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect|--startup-login|--startup-preset|--startup-disconnect-and-recovery]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);

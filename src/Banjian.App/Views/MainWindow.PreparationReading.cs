@@ -77,10 +77,13 @@ internal sealed partial class MainWindow
 
     private void TrackPreparationPosition()
     {
-        if (_restoringPreparation || DataContext is not BoardViewModel { Detail.PreparationRows: { Length: > 0 } rows } ||
+        if (_restoringPreparation || DataContext is not BoardViewModel { Detail.PreparationRows: { Length: > 0 } rows } model ||
             !DetailReader.IsEffectivelyVisible || !ReferenceEquals(PreparationItems.ItemsSource, rows)) return;
 
         double y = DetailReader.Offset.Y;
+        // At fractional line boundaries a few pixels of the previous day can remain.
+        // A clipped tail must not label the next day's reminders or take their bookmark.
+        double readableTop = y + Math.Min(model.ReaderNoteSize / 2, DetailReader.Viewport.Height / 2);
         // Search by body, not container. A trailing margin may remain after the text is gone.
         int first = 0, last = rows.Length;
         (PreparationRow Row, double Within)? visible = null;
@@ -92,7 +95,7 @@ internal sealed partial class MainWindow
                 PreparationDay.IsVisible = false;
                 return;
             }
-            if (body.Bottom <= y) first = mid + 1;
+            if (body.Bottom <= readableTop) first = mid + 1;
             else
             {
                 last = mid;

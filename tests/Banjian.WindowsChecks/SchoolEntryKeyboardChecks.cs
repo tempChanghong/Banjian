@@ -232,6 +232,11 @@ internal static partial class DesktopChecks
                 Require(showCalls == 0,
                     "programmatic focus, tab focus and mouse presses never auto-show the touch keyboard", checks);
 
+                RaisePointer(window, Named<Button>(window, "LiveToggleKeyboard"), PointerType.Touch);
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                Require(optional.Focus(NavigationMethod.Tab) && showCalls == 0,
+                    "Hardware Tab immediately after a composer touch cannot request the touch keyboard", checks);
+
                 Require(optional.Focus(), "focus moves away from the editor before the touch sequence", checks);
                 await WaitForLayout();
                 RaisePointer(window, editor, PointerType.Touch);
@@ -286,6 +291,9 @@ internal static partial class DesktopChecks
                 Require(startupToggleCalls == 1 && startupShowCalls == 0 && showCalls == 2,
                     $"the login keyboard action toggles exactly once, without a second auto-show from its fallback focus (toggle={startupToggleCalls}, startupShow={startupShowCalls}, prevShow={showCalls})", checks);
                 await Snapshot(window, output, "touch-keyboard-login-820x540.png");
+                RaisePointer(window, startupScroll, PointerType.Pen);
+                Require(Named<TextBox>(window, "StartupSchoolCode").Focus(NavigationMethod.Tab) && startupShowCalls == 0,
+                    "Touching the login surface does not arm automatic keyboard display for unrelated focus", checks);
 
                 failure = null;
             }

@@ -220,16 +220,14 @@ internal sealed partial class MainWindow : Window
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs args)
     {
-        PointerType pointerType = args.Pointer.Type;
-        if (IsInputPaneVisiblyOpen || pointerType is not (PointerType.Touch or PointerType.Pen))
-        {
-            _lastTouchPointerTicks = 0;
-            return;
-        }
-
-        _lastTouchPointerTicks = Environment.TickCount64;
-        if (args.Source is not Visual source) return;
+        _lastTouchPointerTicks = 0;
+        if (IsInputPaneVisiblyOpen || args.Pointer.Type is not (PointerType.Touch or PointerType.Pen) ||
+            args.Source is not Visual source) return;
         var editor = source.GetSelfAndVisualAncestors().OfType<TextBox>().FirstOrDefault();
+        // Composer shortcuts intentionally move focus into an editor. A tap elsewhere
+        // (for example opening school settings) is not a request for text input.
+        if (editor is null && !LiveComposer.IsVisualAncestorOf(source)) return;
+        _lastTouchPointerTicks = Environment.TickCount64;
         if (editor is not { IsFocused: true, IsEffectivelyEnabled: true, IsReadOnly: false }) return;
 
         _lastTouchPointerTicks = 0;
@@ -594,6 +592,8 @@ internal sealed partial class MainWindow : Window
 
     private void HandleBoardOverlayKey(object? sender, KeyEventArgs args)
     {
+        // A hardware Tab immediately after a touch must not summon the touch keyboard.
+        _lastTouchPointerTicks = 0;
         var focused = FocusManager?.GetFocusedElement() as Control;
         bool IsComposing(TextBox editor) =>
             editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 });

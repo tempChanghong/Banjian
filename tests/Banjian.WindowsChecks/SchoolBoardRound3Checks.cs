@@ -87,7 +87,7 @@ internal static partial class DesktopChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private static int ReviewSchoolBoard(string output)
+    private static int ReviewSchoolBoard(string output, bool touch)
     {
         Directory.CreateDirectory(output);
         string root = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
@@ -112,6 +112,7 @@ internal static partial class DesktopChecks
         {
             try
             {
+                if (touch) Require(!CloakWindows && InitializeTouchInjection(1, 3), "Touch checks require an interactive desktop", checks);
                 await Verify(840, 600);
                 await Verify(1280, 720);
                 passed = true;
@@ -156,8 +157,14 @@ internal static partial class DesktopChecks
         async Task Verify(int width, int height)
         {
             var (window, model) = await Open(root, width, height, BoardPresentation.Spread, client, schoolClock: clock);
+            Task Press(Button target) => touch ? TapReaderControl(window, target) : Invoke(target);
             try
             {
+                if (touch)
+                {
+                    window.Activate();
+                    await WaitForNotice(() => GetForegroundWindow() == window.TryGetPlatformHandle()?.Handle);
+                }
                 await WaitForNotice(() => model.AllCards.Count == 3 && model.AllCards.Count(model.CanEditBoardCard) == 2);
                 await WaitForLayout();
                 var entry = Named<Button>(window, "OpenEntry");
@@ -174,7 +181,7 @@ internal static partial class DesktopChecks
                         Text(total).Contains("11月30日起") && Text(total).Contains("有 3 条需带提醒") &&
                         !Text(total).Contains('·') && (width < 1080 || total.Bounds.Width > 0),
                     "Cross-day reminders show the earliest carrying date and a record count", checks);
-                await Invoke(materials);
+                await Press(materials);
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
                 var lines = VisibleText(Named<ScrollViewer>(window, "DetailReader")).Select(Text).ToArray();
                 Require(lines.Count(s => s == "直尺") == 2 && lines.Count(s => s == "11月30日") == 1 &&
@@ -184,7 +191,7 @@ internal static partial class DesktopChecks
                     "The reader groups every original reminder by day without exposing unrelated homework", checks);
                 await Snapshot(window, output, $"preparations-{width}.png");
                 Require(!Named<Button>(window, "DetailEdit").IsEffectivelyVisible, "Materials are never an edit destination", checks);
-                model.CloseDetailCommand.Execute(null);
+                await Press(Named<Button>(window, "ReturnFromAssignmentDetail"));
                 await WaitForLayout();
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
                 Require(materials.IsFocused, "the reader restores focus to the materials button", checks);
@@ -267,16 +274,28 @@ internal static partial class DesktopChecks
                     Require(model.Detail == model.PreparationDetail && !menu.IsOpen, "More opens the same read-only list", checks);
                     var reader = Named<ScrollViewer>(window, "DetailReader");
                     var day = Named<TextBlock>(window, "PreparationDay");
+                    var previousItem = VisibleText(reader).Last(t => Text(t) == "直尺");
+                    var body = previousItem.GetVisualAncestors().OfType<PreparationRowPanel>().Single();
+                    double boundary = BoundsIn(body, window.FindControl<StackPanel>("DetailContent")!).Bottom;
+                    reader.Offset = new Vector(0, boundary - model.ReaderNoteSize);
+                    await WaitForLayout();
+                    Require(day.IsEffectivelyVisible && day.Text == "11月30日",
+                        "A readable last line still belongs to the previous day", checks);
+                    reader.Offset = new Vector(0, boundary - 1);
+                    await WaitForLayout();
+                    Require(Math.Abs(reader.Offset.Y - (boundary - 1)) < 1 && !day.IsEffectivelyVisible,
+                        "A clipped tail of the previous day cannot label the next day's visible heading", checks);
                     reader.ScrollToEnd();
                     await WaitForLayout();
                     var subject = VisibleText(reader).Single(t => Text(t) == "艺术与设计综合实践");
                     var group = VisibleText(reader).Single(t => Text(t) == "美术走班 A 组");
-                    Require(!day.IsEffectivelyVisible && subject.TextLayout.TextLines.Count == 1 &&
+                    await Snapshot(window, output, "preparations-420-left.png");
+                    Require(!day.IsEffectivelyVisible, "The last date is shown only once at the end of the list", checks);
+                    Require(subject.TextLayout.TextLines.Count == 1 &&
                             BoundsIn(subject, reader).Bottom <= BoundsIn(group, reader).Top &&
                             BoundsIn(VisibleText(reader).First(t => Text(t) == "数学"), reader).Right <
                             BoundsIn(VisibleText(reader).First(t => Text(t) == "直尺"), reader).Left,
                         "A long subject takes one full line while short subjects keep their shared column", checks);
-                    await Snapshot(window, output, "preparations-420-left.png");
                     model.CloseDetailCommand.Execute(null);
                     await WaitForNotice(() => !window.IsReadingOverlayAnimating && more.IsFocused);
                     menu.ShowAt(more);
@@ -289,7 +308,7 @@ internal static partial class DesktopChecks
                     await WaitForNotice(() => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
                     Require(!menu.IsOpen && more.IsFocused, "Compact notices return focus to More on the chosen side", checks);
                     await Recall(false);
-                    await Invoke(materials);
+                    await Press(materials);
                     await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                     Require(reader.Offset.Y > 0 && Math.Abs(reader.Offset.Y + reader.Viewport.Height - reader.Extent.Height) < 1,
                         "The book bag resumes the same list previously read through More", checks);
@@ -301,7 +320,7 @@ internal static partial class DesktopChecks
                         "A publication named preparations never inherits the list's position or date", checks);
                     model.CloseDetailCommand.Execute(null);
                     await WaitForNotice(() => !window.IsReadingOverlayAnimating);
-                    await Invoke(materials);
+                    await Press(materials);
                     await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                     Require(reader.Offset.Y > 0 && AutomationProperties.GetName(reader) == "需带清单",
                         "Reading an assignment with a colliding ID does not overwrite the list's position", checks);
@@ -315,7 +334,7 @@ internal static partial class DesktopChecks
                     }
 
                     await RefreshReminders("2", "3", "4", "5");
-                    await Invoke(Named<Button>(window, "ReadUpdatedFromStart"));
+                    await Press(Named<Button>(window, "ReadUpdatedFromStart"));
                     Require(reader.Offset.Y < 1 && !day.IsEffectivelyVisible, "From start clears the saved row and floating date", checks);
                     double ThirdGroup() => BoundsIn(VisibleText(reader).Single(t => Text(t).StartsWith("第 3 组")), reader).Top;
                     reader.Offset = new Vector(0, ThirdGroup() - 24);
@@ -355,7 +374,7 @@ internal static partial class DesktopChecks
                     await WaitForNotice(() => !model.HasDetail && !window.IsReadingOverlayAnimating);
                     Require(materials.IsFocused, "Escape returns to the book bag after a live refresh", checks);
                     await RefreshReminders();
-                    await Invoke(materials);
+                    await Press(materials);
                     await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                     Require(reader.Offset.Y < 1 && reader.IsFocused, "Changes while closed are read from the beginning on reopen", checks);
                     reader.ScrollToEnd();
@@ -365,7 +384,7 @@ internal static partial class DesktopChecks
                     await WaitForNotice(() => !model.HasDetail && !window.IsReadingOverlayAnimating && model.PreparationCount == 3);
                     Require(more.IsFocused && model.Preparations?.DateRange == "12月1日起" && model.BoardDockDate == "12/1",
                         "Midnight closes the old list, restores a stable dock target and loads the new carrying days", checks);
-                    await Invoke(materials);
+                    await Press(materials);
                     await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                     Require(reader.Offset.Y < 1 && !day.IsEffectivelyVisible, "A new board day starts at the top even with identical publication IDs", checks);
                     model.CloseDetailCommand.Execute(null);
@@ -473,7 +492,7 @@ internal static partial class DesktopChecks
                     "Switching dates while offline clears the other day's list and badge", checks);
                 await Invoke(Named<Button>(window, "BoardToday"));
                 await WaitForNotice(() => model.ShowBoardSyncInline && model.PreparationCount == 3);
-                await Invoke(materials);
+                await Press(materials);
                 await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                 clock.ExpireCache();
                 await WaitForNotice(() => model.BoardSyncTitle == "缓存已过期" && !window.IsReadingOverlayAnimating);

@@ -267,7 +267,7 @@
                                            LineHeight="{Binding ReaderLineHeight}"
                                            Foreground="{DynamicResource ClassroomControlText}"
                                            TextWrapping="Wrap" />
-                                    <ItemsControl x:Name="PreparationItems" ItemsSource="{Binding Detail.PreparationRows}"
+                                    <ItemsControl x:Name="PreparationItems" ItemsSource="{Binding Detail.PreparationRows}" Margin="0,0,0,8"
                                                   IsVisible="{Binding Detail.PreparationRows, Converter={x:Static ObjectConverters.IsNotNull}}"
                                                   AutomationProperties.Name="需带清单">
                                         <ItemsControl.ItemTemplate>
