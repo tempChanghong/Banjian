@@ -15,6 +15,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private ReplayKey? _lastReplayKey;
     private List<Layout>? _lastReplayPages;
     private Dictionary<MeasureKey, Measured>? _leafMeasures;
+    private Dictionary<BoardCard, BoardCard>? _measurementPrefixes;
     private double _lastPlanMs;
     private int _replayPlans;
     private static readonly Density[] LeafDensities = [new(22, 19, 8, 7), new(20, 12, 6, 4), new(18, 9, 6, 3)];
@@ -24,6 +25,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     internal void StartLayoutReplay(bool leafFlow)
     {
+        _otherMode = null;
         _trackReplay = true;
         _leafReplay = leafFlow;
         _onePageOutcome = null;
@@ -49,6 +51,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         var scope = _model!.ReadingScope;
         if (_readingScope != scope)
         {
+            _otherMode = null;
             _readingScope = scope;
             _readingCardId = null;
             _page = 0;
@@ -64,8 +67,12 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (UseLeafFlow && _lastReplayKey == key && _lastReplayPages is { } unchanged) return unchanged;
 
         long start = Stopwatch.GetTimestamp();
+        var previous = UseLeafFlow ? RememberMode(key) : null;
         _onePageOutcome = null;
-        var pages = UseLeafFlow ? PlanLeafPages(cards, width, height, scale, notice) : StandardPages(cards, width, height);
+        var pages = UseLeafFlow
+            ? (previous is null ? null : RestoreMode(key, notice)) ?? PlanLeafPages(cards, width, height, scale, notice)
+            : StandardPages(cards, width, height);
+        _otherMode = previous;
         _lastInlineCandidate = notice;
         _lastPlanMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _replayPlans++;
@@ -153,7 +160,11 @@ internal sealed partial class AdaptiveHomeworkBoard
             }
             return pages;
         }
-        finally { _leafMeasures = null; }
+        finally
+        {
+            _leafMeasures = null;
+            _measurementPrefixes = null;
+        }
     }
 
     private List<Layout>? PlanOnePageOverflow(IReadOnlyList<BoardCard> cards, double width, double height, double reserve)
@@ -269,9 +280,17 @@ internal sealed partial class AdaptiveHomeworkBoard
                     ? slot with { Bounds = new(slot.Bounds.X, slot.Bounds.Y, slot.Bounds.Width, slot.Bounds.Height + reserve) }
                     : slot).ToArray() };
 
-            var fitted = templates.Select(t => PlaceLeafRows(cards, t, density, previews, width, height, reserve))
-                .Prepend(reference).OfType<Layout>().ToArray();
-            if (fitted.Length > 0) return fitted.FirstOrDefault(p => p.Template == previousTemplate) ?? fitted[0];
+            // Stop once the preferred template fits, otherwise keep the original fallback order.
+            if (reference is not null && reference.Template == previousTemplate) return reference;
+            foreach (var template in templates)
+                if (template.Id == previousTemplate &&
+                    PlaceLeafRows(cards, template, density, previews, width, height, reserve) is { } preferred)
+                    return preferred;
+            if (reference is not null) return reference;
+            foreach (var template in templates)
+                if (template.Id != previousTemplate &&
+                    PlaceLeafRows(cards, template, density, previews, width, height, reserve) is { } fitted)
+                    return fitted;
         }
         return null;
     }
@@ -295,6 +314,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private Layout? PlaceLeafRows(IReadOnlyList<BoardCard> cards, LeafTemplate template, Density density,
         HashSet<BoardCard> previews, double width, double height, double reserve)
     {
+        double remaining = height - reserve;
         var rows = new List<(Measured[] Items, double Minimum)>();
         int offset = 0;
         foreach (int columns in template.RowSizes)
@@ -303,7 +323,10 @@ internal sealed partial class AdaptiveHomeworkBoard
             var measured = cards.Skip(offset).Take(columns).Select(card => MeasureCard(card, density, previews.Contains(card),
                 slotWidth,
                 readingWidth: columns == 1 ? 810 : double.PositiveInfinity)).ToArray();
-            rows.Add((measured, measured.Max(m => m.Height)));
+            double minimum = measured.Max(m => m.Height);
+            remaining -= minimum;
+            if (remaining < 0) return null;
+            rows.Add((measured, minimum));
             offset += columns;
         }
         return ArrangeLeafRows(rows, template, cards.Count, width, height, reserve);

@@ -115,12 +115,22 @@ internal static partial class DesktopChecks
                             !previous.IsEnabled && model.BoardDateText == originalDate,
                         $"{size}: previous page enters from the left and restores the first page", checks);
 
+                    var originalLayout = board.CaptureLayoutReplay();
+                    var originalButtons = CardButtons(window).ToArray();
+                    int restored = board.RestoredPlans;
                     var toDistance = await Record("mode-distance", () => Tap(distance));
                     Require(model.BoardDistanceActive && VisibleCard().SubjectId == first && ModeEntrance(toDistance),
                         $"{size}: distance mode receives one entrance without horizontal drift", checks);
                     var toOnePage = await Record("mode-one-page", () => Tap(onePage));
                     Require(!model.BoardDistanceActive && VisibleCard().SubjectId == first && ModeEntrance(toOnePage),
                         $"{size}: one-page mode restores page one with the same neutral entrance", checks);
+
+                    var returned = board.CaptureLayoutReplay();
+                    Require(board.RestoredPlans == restored + 1 && returned.CurrentPage == originalLayout.CurrentPage &&
+                            returned.Pages.SelectMany(p => p.Slots).SequenceEqual(originalLayout.Pages.SelectMany(p => p.Slots)) &&
+                            !CardButtons(window).Intersect(originalButtons).Any(),
+                        $"{size}: round trip reuses geometry but recreates live actions", checks);
+                    CheckPublicationNumbers();
 
                     var reversed = await Record("quick-reversal", async () =>
                     {
@@ -240,6 +250,7 @@ internal static partial class DesktopChecks
                         $"{size}: reselecting the current mode preserves a still canvas", checks);
 
                     window.AnimationPreference = () => false;
+                    int afterRefresh = board.RestoredPlans;
                     string? reducedAnchor = null;
                     var reduced = await Record("reduced-motion", async () =>
                     {
@@ -251,6 +262,9 @@ internal static partial class DesktopChecks
                         await TriggerBoardButton(distance);
                         await WaitForFrame(() => model.BoardDistanceActive && ContainsReducedAnchor());
                     });
+                    Require(board.RestoredPlans == afterRefresh &&
+                            board.CaptureLayoutReplay().Pages.SelectMany(p => p.Slots).All(s => s.Subject != first),
+                        $"{size}: the previous distance plan is discarded after a feed change and resize", checks);
                     Require(reduced.All(IsStatic) && model.BoardDistanceActive && ContainsReducedAnchor(),
                         $"{size}: reduced motion switches layouts directly and preserves the reading card", checks);
 

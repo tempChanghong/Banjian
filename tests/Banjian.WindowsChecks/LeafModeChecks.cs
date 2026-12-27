@@ -258,6 +258,9 @@ internal static partial class DesktopChecks
                 if (scenario == "composition-short-1" && width == 1280)
                 {
                     var button = buttons.Single();
+                    Record(paragraphs.Min(p => p.FontSize) >= 38 &&
+                            button.Content is Control content && BoundsIn(content, button).Top / button.Bounds.Height is > .18 and < .42,
+                        "A short single subject uses larger type and shares the free space above and below");
                     var deadline = button.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("board-deadline"));
                     Record(VisibleText(deadline).Any(t => t.Text == cards[0].Deadline) &&
                             button.Content is StackPanel column && column.Bounds.Width is > 640 and <= 691 &&

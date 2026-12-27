@@ -56,7 +56,8 @@ internal static partial class DesktopChecks
             var canvas = new Canvas();
             surface.Content = canvas;
             canvas.Children.Add(spread);
-            for (int i = 0; i < 10; i++)
+            var fourSubjects = new Dictionary<int, double>();
+            for (int i = 0; i < 12; i++)
             {
                 if (i != 0)
                 {
@@ -89,7 +90,19 @@ internal static partial class DesktopChecks
                     bitmap.Save(Path.Combine(output, key + ".png"), new PngBitmapEncoderOptions());
                     Require(slots.Select(s => s.Subject).Order().SequenceEqual(model.AllCards.Select(c => c.RecordId).Order()) &&
                         UnexpectedBodyBreaks(window) == 0 && CoversCanvas(window), key + " covers the board and preserves publication IDs", checks);
-                    if (i == 0 || i >= 6)
+                    if (i is 10 or 11)
+                    {
+                        double body = bodies.Min(t => t.FontSize);
+                        Require(replay.Pages.Length == 1 && slots.All(s => !s.Preview) && body >= (w == 840 ? 20 : 28),
+                            key + " keeps one long assignment and short subjects legible on one page", checks);
+                        if (i == 10) fourSubjects[w] = body;
+                        else Require(Math.Abs(fourSubjects[w] - body) <= 2,
+                            key + " adding a short fifth subject costs at most one type step", checks);
+                        if (w == 1280)
+                            Require(slots.Single(s => s.Subject == "e").Bounds.Height >= board.Bounds.Height - 2,
+                                key + " keeps the long assignment in a full-height column", checks);
+                    }
+                    if (i == 0 || i is >= 6 and <= 9)
                     {
                         Require(slots.All(s => !s.Preview) && VisibleText(board).Count(t => Text(t) == "数学") == 1 &&
                             VisibleText(board).Count(t => Text(t) == "物理") == 1 &&
@@ -217,6 +230,15 @@ internal static partial class DesktopChecks
             var math = TaskRow(id, "数学", mathBody, notes: new { optionalContent = optional, correctionReason = "第 7 题改为第 8 题。" }, hour: 8);
             object[] items = scene switch
             {
+                10 or 11 => new[]
+                {
+                    TaskRow(id, "语文", "熟读课文，圈出转折句。"),
+                    TaskRow("p", "物理", "完成第 3 题，写清单位。"),
+                    TaskRow("e", "英语", string.Concat(Enumerable.Repeat(
+                        "先在课本上找出原文，再把原因写在记录本上。核对题号、计量单位和提交顺序，找出一处可以补充的证据。", 3))),
+                    TaskRow("m", "数学", "订正第 2 题。"),
+                    TaskRow("h", "历史", "抄写小结。")
+                }[..(scene == 10 ? 4 : 5)],
                 0 or >= 6 => [math, chinese, TaskRow("m2", "数学", "整理本周错题。", notes: new { submission = "周一交给组长" }),
                     marker, physics, TaskRow("q", "物理", "订正实验报告，补充误差分析。", group: "B",
                         hour: scene switch { 6 or 7 => 57, 8 => 59, _ => null })],

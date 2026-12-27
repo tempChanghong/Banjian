@@ -105,6 +105,19 @@ internal static partial class DesktopChecks
                 CheckActionClearance(window, checks, expected: 12);
                 if (width == 840)
                 {
+                    var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                    int restored = board.RestoredPlans;
+                    foreach (bool far in new[] { true, false, true, false })
+                    {
+                        (far ? model.BoardSecondaryTabCommand : model.BoardPrimaryTabCommand).Execute(null);
+                        await WaitForLayout();
+                        await WaitForNotice(() => !board.IsBoardAnimating);
+                    }
+                    var returned = ReadTypography(window);
+                    Require(board.RestoredPlans == restored + 3 && returned.InkFits &&
+                            layout.Slots.SequenceEqual(returned.Slots) && layout.BodySizes.SequenceEqual(returned.BodySizes),
+                        "Repeated mode switches preserve the narrow preview geometry and type sizes", checks);
+                    CheckActionClearance(window, checks, expected: 12);
                     model.SetDockLeft(true);
                     await WaitForLayout();
                     CheckActionClearance(window, checks, expected: 12);

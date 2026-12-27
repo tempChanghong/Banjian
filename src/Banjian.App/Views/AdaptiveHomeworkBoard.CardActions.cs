@@ -17,6 +17,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     private sealed class HomeworkCardButton(CardActions actions, bool preview) : Button
     {
         protected override Type StyleKeyOverride => typeof(Button);
+        public required CardSpec Spec { get; init; }
         public bool IsExcerpt { get; } = preview;
         public CardActions Actions { get; } = actions;
         public Grid? ActionSurface { get; set; }
@@ -32,7 +33,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         return header;
     }
 
-    private Control AttachCardActions(Button primary)
+    private Control AttachCardActions(Button primary, double topInset)
     {
         if (primary is not HomeworkCardButton { Actions: { Width: > 0 } actions } cardButton ||
             primary.CommandParameter is not BoardCard card) return primary;
@@ -43,7 +44,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 0, actions.Inset, 0)
+            Margin = new Thickness(0, topInset, actions.Inset, 0)
         };
         if (actions.CanEdit) tools.Children.Add(MakeCardAction(card, edit: true));
         if (actions.HasHistory) tools.Children.Add(MakeCardAction(card, edit: false));

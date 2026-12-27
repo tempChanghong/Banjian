@@ -128,6 +128,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             _model.BoardReadingModeChangedByUser -= QueueModeMotion;
         }
         _model = model;
+        _otherMode = null;
         _readingScope = null;
         if (_model is not null)
         {
@@ -167,6 +168,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             QueueRefresh();
         if (args.PropertyName == nameof(BoardViewModel.Notices) && _model?.ShowSchoolNoticeBoard == true)
         {
+            _otherMode = null;
             UpdateInlineNotice();
             return;
         }
@@ -178,6 +180,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         if (args.PropertyName is nameof(BoardViewModel.HomeworkHistoryAvailabilityVersion) or
             nameof(BoardViewModel.SchoolEditAvailabilityVersion))
         {
+            _otherMode = null;
             _lastReplayKey = null;
             QueueRefresh();
             return;
@@ -254,7 +257,12 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         {
             item.Button.Width = item.Bounds.Width;
             item.Button.Height = item.Bounds.Height;
-            var cardSurface = AttachCardActions(item.Button);
+            if (item.TopInset > 0 && item.Button is HomeworkCardButton card)
+            {
+                var d = card.Spec.Density;
+                card.Padding = new Thickness(d.Inset, d.Vertical + item.TopInset, d.Inset, d.Vertical);
+            }
+            var cardSurface = AttachCardActions(item.Button, item.TopInset);
             Canvas.SetLeft(cardSurface, item.Bounds.X);
             Canvas.SetTop(cardSurface, item.Bounds.Y);
             _surface.Children.Add(cardSurface);
@@ -693,6 +701,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         bool opensEditor = !_model!.ShowSchoolNoticeBoard && !excerpt && _model!.CanEditBoardCard(card);
         var button = new HomeworkCardButton(tools, excerpt)
         {
+            Spec = new(card, density, preview, linkOnly, readingWidth, previewLines, availableWidth, fittedPreview),
             Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,
             Padding = new(density.Inset, density.Vertical),
@@ -811,6 +820,6 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         bool InlineGroup = false, bool SingleColumn = false, bool Across = false, bool Numbered = false, bool SharedConflict = false,
         bool CommonDeadline = false, double HeaderHeight = 0);
     private readonly record struct Measured(Button Button, double Height);
-    private readonly record struct Placement(Button Button, Rect Bounds, bool JoinBelow = false, bool JoinRight = false);
+    private readonly record struct Placement(Button Button, Rect Bounds, bool JoinBelow = false, bool JoinRight = false, double TopInset = 0);
     private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current", InlineNoticePlacement? Notice = null);
 }

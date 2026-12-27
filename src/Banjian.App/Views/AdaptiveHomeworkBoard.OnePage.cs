@@ -38,34 +38,56 @@ internal sealed partial class AdaptiveHomeworkBoard
             .ToArray();
         var densities = distance
             ? LeafDistance.Select(d => d with { MetadataFloor = 12 }).ToArray() : OnePageDensities;
-        bool canMeasureReference = cards.Count == 6 && cards.All(c => c.Body.Length <= 4096) && width >= 940;
+        bool canMeasureReference = cards.Count == 6 && width >= 940 && cards.Any(c => c.IsFeatured) &&
+            cards.All(c => c.Body.Length <= 4096);
 
         if (!distance && cards.Count <= 2 && width >= 680 && !cards.Any(IsOverMeasureBudget))
         {
-            var sparseDensity = cards.Count == 1
+            bool single = cards.Count == 1;
+            var sparseDensity = single
                 ? new Density(28, 26, 14, 8, 14, FillReadingColumn: true)
                 : new Density(25, 22, 12, 7, 13);
-            double textHeight = sharesWithNotice ? double.PositiveInfinity : Math.Min(height * .42, cards.Count == 1 ? 172 : 150);
-            foreach (var size in GrowType([sparseDensity], width, height, cards.Count))
+            double textHeight = sharesWithNotice ? double.PositiveInfinity : Math.Min(height * .52, single ? 230 : 210);
+            double large = Math.Min(single ? 58 : 48, 2 * Math.Floor(Math.Min(width / (single ? 29 : 35), height / 10) / 2));
+            var sizes = GrowType([sparseDensity], width, height, cards.Count);
+            if (large > sparseDensity.Body)
+                sizes = sizes.Prepend(sparseDensity with { Body = large, Gap = Math.Ceiling(large * .32) });
+            foreach (var size in sizes)
             {
                 var sparse = TryOnePageRows(cards, templates[0], size, width, height, reserve,
                     OnePageDetail.Full, 690, textHeight);
                 if (sparse is null) continue;
                 _onePageOutcome = "full";
-                return sparse.Layout;
+                // Move the writing and its actions together, keeping the full cell as a reading target.
+                double free = sparse.Layout.Cards.Min(slot => slot.Bounds.Height - reserve -
+                    Math.Ceiling(((Control)slot.Button.Content!).DesiredSize.Height + 2 * size.Vertical + 4));
+                double top = Math.Floor(Math.Max(0, free) / 3);
+                return sparse.Layout with { Cards = sparse.Layout.Cards.Select(s => s with { TopInset = top }).ToArray() };
             }
         }
 
         var widerRow = PickWiderRow(cards, templates.Max(t => t.RowSizes.Max()), width, densities[0]);
         var fullSizes = GrowType(densities, width, height, cards.Count);
-        // Give short school assignments a larger first pass. Only use it when all text fits.
-        if (!distance && _model.ShowSchoolNoticeBoard && cards.Count is >= 3 and <= 4 && width >= 1000 && height >= 400)
+        bool schoolSpread = !distance && !preserveOrder && _model.ShowSchoolNoticeBoard &&
+            cards.Count is >= 3 and <= 6 && !canMeasureReference && width >= 1000 && height >= 400;
+        // Try intermediate sizes before falling back to the general-purpose densities.
+        if (schoolSpread)
         {
-            double size = Math.Min(36, 2 * Math.Floor(Math.Min(width / 40, height / 16) / 2));
-            fullSizes = fullSizes.Prepend(new Density(size, 19, 13, 10, 14));
+            int high = Math.Min(36, 2 * (int)Math.Floor(Math.Min(width / 40, height / 16) / 2));
+            var extra = Enumerable.Range(0, Math.Max(0, (high - (int)fullSizes.First().Body) / 2))
+                .Select(i => new Density(high - 2 * i, 19, 13, 10, 14));
+            fullSizes = extra.Concat(fullSizes);
         }
+        bool leadColumn = schoolSpread && cards.Count is 4 or 5 && longest == 0 &&
+            !cards.Any(IsOverMeasureBudget) &&
+            FindSingleOutlier(cards, Math.Floor(width / 2), densities[0]) is not null;
         foreach (var density in fullSizes)
         {
+            if (leadColumn && TryLeadColumn(cards, density, width, height, reserve) is { } split)
+            {
+                _onePageOutcome = "full";
+                return split;
+            }
             // Preserve the approved six-subject composition if the complete content fits.
             if (canMeasureReference && Place(cards, density, [], width, height - reserve, referenceOnly: true) is { } reference)
             {
@@ -77,8 +99,10 @@ internal sealed partial class AdaptiveHomeworkBoard
             OnePageCandidate? full = null;
             foreach (var template in templates)
             {
-                full = TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, 810);
-                full ??= TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, double.PositiveInfinity);
+                double column = schoolSpread && template.Id == "lead-full" ? Math.Max(810, width * .78) : 810;
+                full = TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, column);
+                if (full is null && width > column && template.RowSizes.Contains(1))
+                    full = TryOnePageRows(cards, template, density, width, height, reserve, OnePageDetail.Full, double.PositiveInfinity);
                 if (full is not null) break;
             }
             if (widerRow is not null)
@@ -158,6 +182,22 @@ internal sealed partial class AdaptiveHomeworkBoard
                 detail == OnePageDetail.SubjectAndDeadline ? "overview" : "preview";
             return prepared ?? FillOnePagePreviews(cards, candidate, reserve);
         }
+    }
+
+    // Keep the original reading order. Only give the first assignment a full column
+    // if it really needs the height and every other assignment fits at this same size.
+    private Layout? TryLeadColumn(IReadOnlyList<BoardCard> cards, Density density, double width, double height, double reserve)
+    {
+        double left = Math.Floor(width * .55);
+        var lead = MeasureCompleteSlot(cards[0], density, left, double.PositiveInfinity, height - reserve);
+        if (lead is null || lead.Value.Height < height * .4) return null;
+        var rest = cards.Skip(1).ToArray();
+        var template = new LeafTemplate("lead-column", cards.Count == 4 ? [1, 1, 1] : [2, 2]);
+        var right = TryOnePageRows(rest, template, density, width - left, height, reserve, OnePageDetail.Full, double.PositiveInfinity);
+        if (right is null) return null;
+        var slots = new List<Placement> { Put(lead.Value, 0, 0, left, height) };
+        slots.AddRange(right.Layout.Cards.Select(s => s with { Bounds = s.Bounds.Translate(new Avalonia.Vector(left, 0)) }));
+        return new(slots, template.Id);
     }
 
     private static bool KeepsSixSubjectMetadata(Layout layout) => layout.Cards.All(slot =>
@@ -271,6 +311,20 @@ internal sealed partial class AdaptiveHomeworkBoard
         Density density, double width, double height, double reserve, OnePageDetail detail, double readingWidth,
         double maximumCardHeight = double.PositiveInfinity)
     {
+        // Reject impossible stacks before creating controls. Every non-empty assignment needs
+        // a heading and at least one line of body or a reading link, even in the smallest preview.
+        double remaining = height - reserve;
+        if (template.RowSizes.Length > 1 && cards.All(c => !c.NoHomework &&
+            !string.IsNullOrWhiteSpace(c.Subject) && !string.IsNullOrWhiteSpace(c.Body)))
+        {
+            // Round down for fractional scaling. This applies only to standard, ungrouped rows.
+            double heading = Math.Floor(density.Body * 1.04 * 1.34);
+            double line = detail == OnePageDetail.SubjectAndDeadline ? 18 : Math.Floor(density.Body * 1.25);
+            double minimum = heading + density.Gap + line + density.Vertical * 2 + 4;
+            if (detail != OnePageDetail.SubjectAndDeadline && cards.All(c => !string.IsNullOrWhiteSpace(c.Title)))
+                minimum += Math.Floor((density.Body - 2) * 1.34) + density.Gap;
+            if (template.RowSizes.Length * minimum > remaining) return null;
+        }
         var fullRows = new List<Measured?[]>();
         var shorterRows = new List<Measured[]>();
         var limits = new List<OnePageMeasure[]>();
@@ -281,16 +335,22 @@ internal sealed partial class AdaptiveHomeworkBoard
             double slotWidth = Math.Floor(width / columns);
             double SlotWidth(int index) => index == columns - 1 ? width - index * slotWidth : slotWidth;
             var row = cards.Skip(offset).Take(columns).ToArray();
-            double maxWidth = columns == 1 ? readingWidth : double.PositiveInfinity;
-            var complete = row.Select((c, i) => MeasureCompleteSlot(c, density, SlotWidth(i), maxWidth,
-                Math.Min(height - reserve, maximumCardHeight))).ToArray();
-            if (detail == OnePageDetail.Full && complete.Any(c => !c.HasValue)) return null;
+            double maxWidth = columns == 1 && width > readingWidth ? readingWidth : double.PositiveInfinity;
+            var complete = new Measured?[columns];
+            for (int i = 0; i < columns; i++)
+            {
+                complete[i] = MeasureCompleteSlot(row[i], density, SlotWidth(i), maxWidth,
+                    Math.Min(detail == OnePageDetail.Full ? remaining : height - reserve, maximumCardHeight));
+                if (detail == OnePageDetail.Full && complete[i] is null) return null;
+            }
             var shorter = detail == OnePageDetail.Full ? [] : row.Select((c, i) =>
                 MeasureCard(c, density, true, SlotWidth(i), maxWidth, previewLines)).ToArray();
             var measure = complete.Select((c, i) => new OnePageMeasure(c?.Height ?? double.PositiveInfinity,
                 shorter.Length > 0 ? shorter[i].Height : double.PositiveInfinity)).ToArray();
             fullRows.Add(complete);
             shorterRows.Add(shorter);
+            remaining -= measure.Max(item => Math.Min(item.Full, item.Preview));
+            if (remaining < 0) return null;
             limits.Add(measure);
             offset += columns;
         }
@@ -423,9 +483,12 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             // An already overflowing measured prefix can rule out an enormous entry.
             // Leave two lines of slack because the final line can reflow when the suffix is added.
-            string prefix = FirstTextElements(card.Body, 4096);
-            if (prefix.Length < card.Body.Length &&
-                MeasureCard(card with { Body = prefix }, density, false, width, readingWidth).Height >
+            // Measurements are keyed by card identity. Reuse one prefix per original for this plan.
+            _measurementPrefixes ??= new(ReferenceEqualityComparer.Instance);
+            if (!_measurementPrefixes.TryGetValue(card, out var prefix))
+                _measurementPrefixes[card] = prefix = card with { Body = FirstTextElements(card.Body, 4096) };
+            if (prefix.Body.Length < card.Body.Length &&
+                MeasureCard(prefix, density, false, width, readingWidth).Height >
                     availableHeight + 2 * Math.Ceiling(density.Body * 1.42))
                 return null;
         }
