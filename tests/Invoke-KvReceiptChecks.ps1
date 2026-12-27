@@ -167,7 +167,8 @@ try {
     $windowsProject = Join-Path $PSScriptRoot 'Banjian.WindowsChecks/Banjian.WindowsChecks.csproj'
     $windowsBuildOutput = if ($HomeworkHistory -or $HomeworkEdit) { '--artifacts-path' } else { '--output' }
     [void] (Invoke-Isolated 'windows-build' $dotnet $appRoot @(
-        'build', $windowsProject, '--configuration', 'Release', $windowsBuildOutput, $build, '--nologo'
+        'build', $windowsProject, '--configuration', 'Release', $windowsBuildOutput, $build, '--nologo',
+        '--disable-build-servers', '-nr:false'
     ) -TimeoutSeconds 240)
     $checkExecutable = if ($HomeworkHistory -or $HomeworkEdit) { 'bin/Banjian.WindowsChecks/release/Banjian.WindowsChecks.exe' } else { 'Banjian.WindowsChecks.exe' }
     $checkExe = Join-Path $build $checkExecutable
@@ -350,8 +351,24 @@ try {
                 (Split-Path -Leaf $private) -cnotmatch '^banjian-kv-receipt-[0-9a-f]{32}$') {
                 throw 'Unexpected private test directory.'
             }
-            Remove-Item -LiteralPath $private -Recurse -Force
-        } catch { $cleanupErrors.Add('private-directory') }
+            # Child processes share this run's TEMP. Give released files a bounded
+            # grace period, but never report a pass if the directory remains.
+            for ($attempt = 0; ; $attempt++) {
+                try {
+                    Remove-Item -LiteralPath $private -Recurse -Force -ErrorAction Stop
+                    if (Test-Path -LiteralPath $private) { throw 'Private directory remains.' }
+                    break
+                } catch {
+                    if (!(Test-Path -LiteralPath $private)) { break }
+                    if ($attempt -ge 5) { throw }
+                    Start-Sleep -Milliseconds (200 * [math]::Pow(2, $attempt))
+                }
+            }
+        } catch {
+            $cleanupErrors.Add('private-directory')
+            $report.cleanupFailureType = $_.Exception.GetType().Name
+            $report.cleanupFailureCategory = $_.CategoryInfo.Category.ToString()
+        }
     }
     $report.cleanupErrors = $cleanupErrors.ToArray()
     if ($cleanupErrors.Count -gt 0) { $report.status = 'FAILED' }
