@@ -96,8 +96,8 @@ internal static partial class DesktopChecks
             Require(pager.TranslatePoint(new Point(pager.Bounds.Width, 0), crowded.Window) is { } pagerRight &&
                     viewport.TranslatePoint(new Point(viewport.Bounds.Width, viewport.Bounds.Height), crowded.Window) is { } viewportRight &&
                     Math.Abs(pagerRight.X - viewportRight.X) <= 1 && pagerRight.Y >= viewportRight.Y - 1 &&
-                    next.Bounds.Size == previous.Bounds.Size && next.Bounds is { Width: >= 44, Height: >= 44 } &&
-                    pager.Bounds.Height == 48 && !previous.IsEnabled && pageStatus.Text?.StartsWith("作业 1 /", StringComparison.Ordinal) == true,
+                    next.Bounds.Size == previous.Bounds.Size && next.Bounds is { Width: >= 48, Height: >= 48 } &&
+                    pager.Bounds.Height == 50 && !previous.IsEnabled && pageStatus.Text?.StartsWith("作业 1 /", StringComparison.Ordinal) == true,
                 "The right-aligned homework pager keeps its chevrons equally sized and below the board content", checks);
             Require(ChevronColor(previous) != ChevronColor(next) &&
                 previous.Foreground is ISolidColorBrush previousInk && ChevronColor(previous) == previousInk.Color &&

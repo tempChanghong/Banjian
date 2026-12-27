@@ -55,10 +55,10 @@ internal static partial class DesktopChecks
 
                 Rect caret = Caret();
                 var baseline = new { form.Offset, form.Viewport };
-                var corner = new Rect(window.ClientSize.Width - 32, window.ClientSize.Height - 320, 32, 320);
+                var corner = new Rect(0, window.ClientSize.Height - 320, 32, 320);
                 await InputPane(corner);
                 Require(model.LiveComposerMargin.Bottom == 0 && form.Viewport == baseline.Viewport && form.Offset == baseline.Offset,
-                    "A bottom-aligned keyboard outside the centered entry sheet leaves its viewport and offset alone", checks);
+                    "A bottom-aligned keyboard outside the right-docked entry sheet leaves its viewport and offset alone", checks);
 
                 var floating = new Rect(caret.X - 6, caret.Y - 9, 240, caret.Height + 54);
                 Require(floating.Bottom < window.ClientSize.Height - 1 && floating.Intersects(caret),
@@ -111,7 +111,8 @@ internal static partial class DesktopChecks
                 presenter.PreeditTextCursorPosition = null;
                 editor.Text = draft;
 
-                Rect docked = new(0, window.ClientSize.Height - 240, window.ClientSize.Width, 240);
+                double entryWidth = model.LiveComposerWidth;
+                Rect docked = new(window.ClientSize.Width - entryWidth, window.ClientSize.Height - 240, entryWidth, 240);
                 await InputPane(docked);
                 Point? footerBottom = footer.TranslatePoint(new(0, footer.Bounds.Height), window);
                 Require(model.LiveComposerMargin.Bottom == 240 && footerBottom is { } point && Math.Abs(point.Y - docked.Top) <= 2 &&
@@ -269,7 +270,14 @@ internal static partial class DesktopChecks
                 await Invoke(emergencyClose);
                 Require(!model.EntryOpen && !emergencyClose.IsEffectivelyVisible, "The emergency close uses the normal protected draft-close action", checks);
                 await InputPane(null);
+                await Invoke(Named<Button>(window, "RecallDock"));
+                var leftPane = new Rect(0, window.ClientSize.Height - 240, model.LiveComposerWidth, 240);
+                await InputPane(leftPane);
                 await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(model.DockLeft && model.LiveComposerMargin.Bottom == 240 &&
+                        Math.Abs(Bottom(footer) - leftPane.Top) <= 2 && BoundsIn(footer, window).Left <= 4,
+                    "Opening on the left rechecks a keyboard already docked over that side", checks);
+                await InputPane(null);
                 Require(editor.Text == draft && model.BringText == materials && model.BringDateText == carryDate &&
                         !editor.IsFocused && GetForegroundWindow() == foreground,
                     "Reopening retains the body, carry items and date without opening input or changing the foreground", checks);

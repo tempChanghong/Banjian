@@ -16,7 +16,7 @@ namespace Banjian.Views;
 
 internal sealed partial class AdaptiveHomeworkBoard : Grid
 {
-    private const double PageBarHeight = 48;
+    private const double PageBarHeight = 50;
     private const int MeasurementLimit = 1600;
     private static readonly FontFamily Sans = new("MiSans Normal, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif");
     private static readonly FontFamily Numbers = new("Century Gothic, MiSans Normal, Microsoft YaHei UI");
@@ -50,6 +50,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private readonly Button _previous = PageButton(true, "PreviousBoardPage");
     private readonly Button _next = PageButton(false, "NextBoardPage");
     private readonly Border _pager;
+    private readonly StackPanel _pagerRow;
     private BoardViewModel? _model;
     private bool _queued;
     private int _page;
@@ -66,7 +67,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         var viewport = new Grid { ClipToBounds = true, Children = { _motionPlane } };
         AutomationProperties.SetAutomationId(_motionPlane, "HomeworkMotionPlane");
         AutomationProperties.SetAutomationId(viewport, "HomeworkMotionViewport");
-        var pageControls = new Grid { ColumnDefinitions = new("44,Auto,44"), VerticalAlignment = VerticalAlignment.Center };
+        var pageControls = new Grid { ColumnDefinitions = new("48,Auto,48"), VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_pageStatus, 1);
         SetColumn(_next, 2);
         pageControls.Children.Add(_previous);
@@ -78,14 +79,14 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             VerticalAlignment = VerticalAlignment.Center,
             Child = pageControls
         };
-        var pagerRow = new StackPanel
+        _pagerRow = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center,
             Children = { _overflowHint, pagerGroup }
         };
         _pager = new Border
         {
-            Height = PageBarHeight, Child = pagerRow,
+            Height = PageBarHeight, Child = _pagerRow,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
             IsVisible = false
         };
@@ -130,6 +131,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         _readingScope = null;
         if (_model is not null)
         {
+            AlignPager();
             _model.PropertyChanged += OnModelChanged;
             _model.BoardReadingModeChangedByUser += QueueModeMotion;
         }
@@ -141,8 +143,23 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         if (args.Source is Button { CommandParameter: BoardCard card }) _readingCardId = card.SubjectId;
     }
 
+    private void AlignPager()
+    {
+        if (_model is null) return;
+        _pager.HorizontalAlignment = _model.DockAlignment;
+        // Keep the two arrows in reading order, with the caption towards the centre.
+        int caption = _model.DockLeft ? 1 : 0;
+        if (_pagerRow.Children[caption] != _overflowHint)
+            _pagerRow.Children.Move(1 - caption, caption);
+    }
+
     private void OnModelChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(BoardViewModel.DockLeft))
+        {
+            AlignPager();
+            return;
+        }
         if ((_animateModeOnRefresh || IsBoardAnimating) && _readingScope != _model?.ReadingScope)
             SettleBoardMotion();
         if (UseLeafFlow && args.PropertyName == nameof(BoardViewModel.BoardDateText))
@@ -672,7 +689,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         var button = new Button
         {
             Content = chevron,
-            Width = 44, Height = 44, Padding = new(0), VerticalAlignment = VerticalAlignment.Center,
+            Width = 48, Height = 48, Padding = new(0), VerticalAlignment = VerticalAlignment.Center,
             Classes = { "classroom-action", "board-pager-button" }
         };
         chevron.Bind(ClassroomIcon.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));

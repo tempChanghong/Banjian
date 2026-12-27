@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Input;
+using Avalonia.Layout;
 using Banjian.Core;
 
 namespace Banjian;
@@ -120,13 +121,15 @@ internal sealed partial class BoardViewModel
         Changed(nameof(ReaderLineHeight));
     }
 
-    public string DisplayLabel => BoardDistanceActive ? "远观字号" : "显示";
     public bool BoardOnePageActive => !_boardDistance;
     public bool BoardDistanceActive => _boardDistance;
     public bool BoardDistanceStandardActive => !_largeDistanceText;
     public bool BoardDistanceLargeActive => _largeDistanceText;
-    public string BoardDistancePreferenceNotice { get; private set; } = "";
-    public bool HasBoardDistancePreferenceNotice => BoardDistancePreferenceNotice.Length > 0;
+    public bool DockLeft { get; private set; }
+    public HorizontalAlignment DockAlignment => DockLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+    public HorizontalAlignment ComposerAlignment => IsDesignBoard ? HorizontalAlignment.Center : DockAlignment;
+    public string BoardDisplayPreferenceNotice { get; private set; } = "";
+    public bool HasBoardDisplayPreferenceNotice => BoardDisplayPreferenceNotice.Length > 0;
     internal bool? OnePageLayoutReplay { get; private set; }
     public string BoardPrimaryTabText => OnePageLayoutReplay.HasValue ? "一页模式" : "整板";
     public string BoardSecondaryTabText => OnePageLayoutReplay.HasValue ? "适应模式" : "远观";
@@ -146,8 +149,12 @@ internal sealed partial class BoardViewModel
 
     private void InitializeBoardPresentation()
     {
-        try { _largeDistanceText = _boardDisplayPreferences?.ReadLargeDistanceText() ?? false; }
-        catch (Exception error) when (IsStorageError(error)) { _largeDistanceText = false; }
+        try
+        {
+            if (_boardDisplayPreferences?.Read() is { } settings)
+                (_largeDistanceText, DockLeft) = settings;
+        }
+        catch (Exception error) when (IsStorageError(error)) { (_largeDistanceText, DockLeft) = (false, false); }
         UseStandardBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(false));
         UseLargeBoardDistanceTextCommand = Command(_ => SetBoardDistanceText(true));
         PreviousBoardDateCommand = Command(_ => SelectBoardDate(_boardDate.AddDays(-1), followToday: false),
@@ -227,7 +234,6 @@ internal sealed partial class BoardViewModel
         if (_boardDistance == value) return;
         _boardDistance = value;
         NotifyReaderSizes();
-        Changed(nameof(DisplayLabel));
         Changed(nameof(BoardOnePageActive));
         Changed(nameof(BoardDistanceActive));
         Changed(nameof(BoardPrimaryTabActive));
@@ -236,7 +242,7 @@ internal sealed partial class BoardViewModel
 
     private void SetBoardDistanceText(bool large)
     {
-        if (_largeDistanceText == large && !HasBoardDistancePreferenceNotice) return;
+        if (_largeDistanceText == large && !HasBoardDisplayPreferenceNotice) return;
         if (_largeDistanceText != large)
         {
             _largeDistanceText = large;
@@ -245,13 +251,28 @@ internal sealed partial class BoardViewModel
             Changed(nameof(BoardDistanceStandardActive));
         }
 
+        SaveBoardDisplayPreferences();
+    }
+
+    internal void SetDockLeft(bool left)
+    {
+        if (DockLeft == left && !HasBoardDisplayPreferenceNotice) return;
+        DockLeft = left;
+        Changed(nameof(DockLeft));
+        Changed(nameof(DockAlignment));
+        Changed(nameof(ComposerAlignment));
+        SaveBoardDisplayPreferences();
+    }
+
+    private void SaveBoardDisplayPreferences()
+    {
         string notice = "";
-        try { _boardDisplayPreferences?.SaveLargeDistanceText(large); }
+        try { _boardDisplayPreferences?.Save(new(_largeDistanceText, DockLeft)); }
         catch (Exception error) when (IsStorageError(error)) { notice = "本次已应用，暂未保存到本机。"; }
-        if (notice == BoardDistancePreferenceNotice) return;
-        BoardDistancePreferenceNotice = notice;
-        Changed(nameof(BoardDistancePreferenceNotice));
-        Changed(nameof(HasBoardDistancePreferenceNotice));
+        if (notice == BoardDisplayPreferenceNotice) return;
+        BoardDisplayPreferenceNotice = notice;
+        Changed(nameof(BoardDisplayPreferenceNotice));
+        Changed(nameof(HasBoardDisplayPreferenceNotice));
     }
 
     internal void SetLayoutModeReplay(bool onePage)

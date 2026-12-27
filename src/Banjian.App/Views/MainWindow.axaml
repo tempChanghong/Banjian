@@ -183,7 +183,7 @@
                 </ContentControl>
                 <Border IsVisible="{Binding ShowLiveSaveNotice}" IsHitTestVisible="False"
                         AutomationProperties.AutomationId="LiveSavedNotice"
-                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,92"
+                        HorizontalAlignment="{Binding ComposerAlignment}" VerticalAlignment="Bottom" Margin="20,0,20,92"
                         Background="#262E26" BorderBrush="#596D55" BorderThickness="1" CornerRadius="5" Padding="16,10">
                     <TextBlock Text="{Binding LiveSaveNotice}" FontSize="16" TextWrapping="Wrap" Foreground="#DDE9D9"/>
                 </Border>
@@ -191,12 +191,12 @@
                         Background="#52000000" PointerReleased="CloseLiveComposerFromScrim" />
                 <Image x:Name="QuickEntryExit" IsVisible="False" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Raw"
-                       HorizontalAlignment="Center" VerticalAlignment="Bottom" Stretch="Fill"/>
+                       HorizontalAlignment="{Binding ComposerAlignment}" VerticalAlignment="Bottom" Stretch="Fill"/>
                 <views:LiveHomeworkComposer x:Name="LiveComposer"
                                             IsVisible="False" IsEnabled="False"
                                             Margin="{Binding LiveComposerMargin}"
                                             Width="{Binding LiveComposerWidth}" MaxHeight="{Binding LiveComposerMaxHeight}"
-                                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                                            HorizontalAlignment="{Binding ComposerAlignment}" VerticalAlignment="Bottom"
                                             KeyboardNavigation.TabNavigation="Cycle"/>
 
                 <!-- IN-WINDOW DETAIL OVERLAY (Strictly within Row 1 so Top Title Bar & 3 Buttons are NEVER obscured) -->

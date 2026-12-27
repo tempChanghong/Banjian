@@ -129,6 +129,17 @@
             <Setter Property="MaxLines" Value="1"/>
             <Setter Property="TextWrapping" Value="NoWrap"/>
         </Style>
+        <!-- Only mirror the footer layout. Keep the labels, icons and keyboard traversal in reading order. -->
+        <Style Selector="Grid.save-on-left">
+            <Setter Property="FlowDirection" Value="RightToLeft"/>
+        </Style>
+        <Style Selector="Grid.save-on-left > Button, Grid.save-on-left > DockPanel">
+            <Setter Property="FlowDirection" Value="LeftToRight"/>
+        </Style>
+        <Style Selector="Grid.save-actions > Button.classroom-action">
+            <Setter Property="MinHeight" Value="48"/>
+            <Setter Property="MinWidth" Value="48"/>
+        </Style>
         <Style Selector="DockPanel#SaveContext">
             <Setter Property="Margin" Value="0,0,8,0"/>
         </Style>
@@ -617,6 +628,7 @@
                     AutomationProperties.AutomationId="LiveFooter">
                 <Grid>
                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto,Auto,Auto"
+                      Classes="save-actions" Classes.save-on-left="{Binding DockLeft}"
                       Classes.stacked-footer="{Binding StackLiveFooter}" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
                     <DockPanel x:Name="SaveContext" VerticalAlignment="Center">
                         <WrapPanel x:Name="FooterWarnings">
@@ -654,7 +666,7 @@
                         </StackPanel>
                     </DockPanel>
                     <Button x:Name="LiveToggleKeyboard" Grid.Column="1" Classes="classroom-action quiet"
-                            MinHeight="44" VerticalAlignment="Center" Margin="0,0,8,0" Focusable="False"
+                            VerticalAlignment="Center" Margin="0,0,8,0" Focusable="False"
                             Click="ToggleTouchKeyboard" Content="键盘"
                             AutomationProperties.AutomationId="LiveToggleKeyboard"
                             AutomationProperties.Name="呼出或收起触控键盘"/>

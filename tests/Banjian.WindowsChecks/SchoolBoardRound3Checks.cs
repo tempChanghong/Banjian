@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -91,6 +92,26 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
                 Require(materials.IsFocused, "the reader restores focus to the materials button", checks);
+                if (width >= 1080)
+                {
+                    await Recall(true);
+                    await Snapshot(window, output, $"board-{width}-left.png");
+                    await Recall(false);
+                }
+
+                async Task Recall(bool left)
+                {
+                    var recall = Named<Button>(window, "RecallDock");
+                    var dock = Named<Control>(window, "BoardDock");
+                    await Invoke(recall);
+                    var first = BoundsIn(left ? entry : recall, dock);
+                    var last = BoundsIn(left ? recall : entry, dock);
+                    Require(model.DockLeft == left && Math.Abs(first.Left) < 1 &&
+                        Math.Abs(last.Right - dock.Bounds.Width) < 1 && first.Right + 4 <= last.Left &&
+                        !model.EntryOpen && !model.NoticeCenterOpen,
+                        $"{window.ClientSize.Width}: recall moves entry to the requested corner without opening it", checks);
+                }
+
                 if (width == 840)
                 {
                     await Invoke(Named<Button>(window, "BoardModeDistance"));
@@ -104,6 +125,20 @@ internal static partial class DesktopChecks
                     var more = Named<Button>(window, "DockTools");
                     Require(BoundsIn(more, window).Left >= 0 && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
                         "compact actions stay on screen", checks);
+                    await Recall(true);
+                    await Snapshot(window, output, "board-420-left.png");
+                    var menu = (Flyout)more.Flyout!;
+                    menu.ShowAt(more);
+                    await WaitForLayout();
+                    var content = (Control)menu.Content!;
+                    var notices = content.GetVisualDescendants().OfType<Button>()
+                        .Single(b => AutomationProperties.GetAutomationId(b) == "ToolsNotices");
+                    await Invoke(notices);
+                    await WaitForNotice(() => model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
+                    await Invoke(Named<Button>(window, "CloseNotices"));
+                    await WaitForNotice(() => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
+                    Require(!menu.IsOpen && more.IsFocused, "Compact notices return focus to More on the chosen side", checks);
+                    await Recall(false);
                     return;
                 }
                 var first = model.AllCards[0];

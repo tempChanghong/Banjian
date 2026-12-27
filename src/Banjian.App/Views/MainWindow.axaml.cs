@@ -296,13 +296,20 @@ internal sealed partial class MainWindow : Window
             ? new Rect(this.PointToClient(screen.TopLeft), this.PointToClient(screen.BottomRight))
             : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
-        double composerLeft = (ClientSize.Width - model.ComposerWidthFor(ClientSize.Width)) / 2;
-        bool docked = _inputPaneState == InputPaneState.Open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
-            overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
+        double composerWidth = model.ComposerWidthFor(ClientSize.Width);
+        bool Covers(double left) => _inputPaneState == InputPaneState.Open && overlap.Height > 0 &&
+            overlap.Bottom >= ClientSize.Height - 1 && overlap.Left <= left + 1 && overlap.Right >= left + composerWidth - 1;
+        bool centered = Covers((ClientSize.Width - composerWidth) / 2);
+        bool docked = model.ShowLiveComposer ? model.ComposerAlignment switch
+        {
+            Avalonia.Layout.HorizontalAlignment.Left => Covers(0),
+            Avalonia.Layout.HorizontalAlignment.Right => Covers(ClientSize.Width - composerWidth),
+            _ => centered
+        } : centered;
         model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
         LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
-        StartupLoginPanel.AvoidKeyboard(overlap, docked, ClientSize);
-        NoticePanel.AvoidKeyboard(overlap, docked, ClientSize);
+        StartupLoginPanel.AvoidKeyboard(overlap, centered, ClientSize);
+        NoticePanel.AvoidKeyboard(overlap, centered, ClientSize);
     }
 
     private void FinishMotionBeforeLayout()
@@ -344,6 +351,9 @@ internal sealed partial class MainWindow : Window
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (_inputPaneScreenArea is not null &&
+            args.PropertyName is nameof(BoardViewModel.EntryOpen) or nameof(BoardViewModel.ComposerAlignment))
+            ResizeContent();
         DiscardOutdatedReadingExit(args.PropertyName);
         if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDateText))
             PruneReaderOffsets();
@@ -475,6 +485,7 @@ internal sealed partial class MainWindow : Window
             BoardOverlay.Detail => buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand),
             BoardOverlay.History => buttons.FirstOrDefault(button => button.Command == Model.OpenHomeworkHistoryCommand),
             _ => buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
+                 buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockTools") ??
                  buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand)
         };
         (fallback ?? buttons.FirstOrDefault())?.Focus();

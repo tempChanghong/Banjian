@@ -44,7 +44,7 @@ internal static partial class DesktopChecks
             "One page restores the full board and carries the current mode marker", checks);
 
         static bool CurrentMode(Button tab) =>
-            tab.Bounds is { Width: >= 44, Height: >= 44 } &&
+            tab.Bounds is { Width: >= 48, Height: >= 48 } &&
             AutomationProperties.GetItemStatus(tab) == "当前模式" &&
             tab.GetVisualDescendants().OfType<Border>().Any(border => border.Classes.Contains("mode-indicator") &&
                 border.Bounds.Height > 1 && border.Background is ISolidColorBrush { Color.A: > 0 });
@@ -111,6 +111,8 @@ internal static partial class DesktopChecks
             CheckPolishedDockAndBulletins(narrow.Window, checks, "At 840×600 DIP");
             await Snapshot(narrow.Window, output, "polished-board-840x600.png");
             await CheckDockMenus(narrow.Window, narrow.Model, output, checks);
+            await ResizeTestViewport(narrow.Window, 820, 540, CloakWindows);
+            CheckPolishedDockAndBulletins(narrow.Window, checks, "At minimum desktop width with window borders");
         }
         finally { narrow.Window.Close(); }
     }
@@ -144,13 +146,13 @@ internal static partial class DesktopChecks
         var buttons = dock.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
             .Select(b => new Rect(b.TranslatePoint(new Point(), window)!.Value, b.Bounds.Size))
             .OrderBy(rect => rect.X).ToArray();
-        Require(buttons.Length == 10 && buttons.All(rect => rect.Width >= 44 && rect.Height >= 44 &&
+        Require(buttons.Length == 11 && buttons.All(rect => rect.Width >= 48 && rect.Height >= 48 &&
                 Math.Abs(rect.Center.Y - dockRect.Center.Y) <= 1) &&
                 buttons.Zip(buttons.Skip(1)).All(pair => pair.Second.X - pair.First.Right >= 3) &&
                 buttons[0].Left >= dockRect.Left - 1 && buttons[^1].Right <= dockRect.Right + 1 &&
                 Math.Abs(dockRect.Center.X - window.ClientSize.Width / 2) < 1 &&
                 dockRect.Y >= CanvasBounds(window).Bottom,
-            $"{viewport} modes, dates, notices, tools, display, connection and entry fit one row", checks);
+            $"{viewport} side recall, modes, dates, notices, tools, display, connection and entry fit one row", checks);
 
         foreach (string id in new[] { "BoardPreviousDate", "BoardNextDate" })
         {
@@ -175,10 +177,16 @@ internal static partial class DesktopChecks
         var grounds = headers.Select(t => t.GetVisualAncestors().OfType<Border>()
             .Select(border => border.Background).OfType<ISolidColorBrush>()
             .First(brush => brush.Color.A == 255).Color).ToArray();
-        bool reverseInk = headers.Length == 2 && grounds[0] != grounds[1] &&
+        bool highContrast = headers.Length == 2 && grounds[0] != grounds[1] &&
             headers.Select((text, index) => (text.Foreground as ISolidColorBrush, Background: grounds[index]))
-                .All(pair => pair.Item1 is { } ink && (Luminance(pair.Background) + .05) / (Luminance(ink.Color) + .05) >= 7);
-        Require(reverseInk, $"{viewport} correction and notice use distinct fills and high-contrast dark headings", checks);
+                .All(pair => pair.Item1 is { } ink && Contrast(ink.Color, pair.Background) >= 7);
+        Require(highContrast, $"{viewport} correction and notice use distinct fills and high-contrast headings", checks);
+
+        static double Contrast(Color foreground, Color background)
+        {
+            double a = Luminance(foreground), b = Luminance(background);
+            return (Math.Max(a, b) + .05) / (Math.Min(a, b) + .05);
+        }
     }
 
     private static async Task CheckDockMenus(MainWindow window, BoardViewModel model, string output, List<string> checks)
@@ -194,7 +202,7 @@ internal static partial class DesktopChecks
             var rows = content.GetVisualDescendants().OfType<Button>().Where(row => row.IsEffectivelyVisible).ToArray();
             Require(flyout.IsOpen && presenter.Background is ISolidColorBrush { Color.R: < 70 } &&
                     presenter.CornerRadius.TopLeft == 14 && rows.Length > 0 &&
-                    rows.All(row => row.Bounds.Width >= 44 && row.Bounds.Height >= 44),
+                    rows.All(row => row.Bounds.Width >= 48 && row.Bounds.Height >= 48),
                 $"{id} opens the actual shared dark presenter with touch-sized menu rows", checks);
             double scale = TopLevel.GetTopLevel(presenter)!.RenderScaling;
             var pixels = new PixelSize((int)Math.Ceiling(presenter.Bounds.Width * scale),
@@ -217,10 +225,11 @@ internal static partial class DesktopChecks
         const string largeId = "DockDistanceTextLarge";
         var standard = Item(display.Panel, standardId);
         var large = Item(display.Panel, largeId);
-        Require(display.Panel.GetVisualDescendants().OfType<Button>()
-                    .All(row => AutomationProperties.GetAutomationId(row) is standardId or largeId or "FullScreenToggle") &&
+        Require(display.Panel.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible)
+                    .All(row => AutomationProperties.GetAutomationId(row) is standardId or largeId or "FullScreenToggle" or "DockSideLeft" or "DockSideRight") &&
+                IsMarked(Item(display.Panel, "DockSideRight")) && !IsMarked(Item(display.Panel, "DockSideLeft")) &&
                 IsMarked(standard) && !IsMarked(large),
-            "Display menu offers the two distance text sizes and fullscreen, with standard marked initially", checks);
+            "Display offers text size, dock side and fullscreen, initially marking standard and right", checks);
         Require(large.Focus(), "The larger distance text option accepts keyboard focus", checks);
         await Invoke(large);
         Require(model.BoardOnePageActive && model.BoardDistanceLargeActive && display.Flyout.IsOpen && large.IsFocused &&
@@ -231,7 +240,38 @@ internal static partial class DesktopChecks
         Require(IsMarked(Item(display.Panel, largeId)) && !IsMarked(Item(display.Panel, standardId)),
             "Reopening the display menu marks the chosen distance text size", checks);
         await Invoke(Item(display.Panel, standardId));
-        display.Flyout.Hide();
+        foreach (bool left in new[] { true, false })
+        {
+            await Invoke(Item(display.Panel, left ? "DockSideLeft" : "DockSideRight"));
+            var entry = Named<Button>(window, "OpenEntry");
+            var dock = Named<Control>(window, "BoardDock");
+            var edge = BoundsIn(entry, dock);
+            var previous = BoundsIn(Named<Button>(window, "BoardPreviousDate"), dock);
+            var today = BoundsIn(Named<Button>(window, "BoardToday"), dock);
+            var next = BoundsIn(Named<Button>(window, "BoardNextDate"), dock);
+            Require(model.DockLeft == left && !display.Flyout.IsOpen && Named<Button>(window, "DockDisplay").IsFocused &&
+                    (left ? Math.Abs(edge.Left) < 1 : Math.Abs(edge.Right - dock.Bounds.Width) < 1) &&
+                    previous.Right < today.Left && today.Right < next.Left,
+                $"Dock left={left} anchors entry at the edge, restores focus and preserves chronological dates", checks);
+            CheckPolishedDockAndBulletins(window, checks, $"Dock left={left}");
+            if (!left) break;
+            await Invoke(entry);
+            await WaitForNotice(() => model.EntryOpen && !window.IsQuickEntryAnimating);
+            var composer = window.GetVisualDescendants().OfType<LiveHomeworkComposer>().Single();
+            Require(BoundsIn(composer, window).Left < 4, "Entry opens against the same left edge", checks);
+            var save = BoundsIn(Named<Button>(window, "LivePublish"), composer);
+            var close = BoundsIn(Named<Button>(window, "LiveCloseEditor"), composer);
+            var keyboard = BoundsIn(Named<Button>(window, "LiveToggleKeyboard"), composer);
+            Require(save.Left is >= 0 and <= 24 && save.Right + 4 <= close.Left && close.Right + 4 <= keyboard.Left &&
+                    new[] { save, close, keyboard }.All(rect => rect.Width >= 48 && rect.Height >= 48),
+                "On the left, save stays in the corner, separated from close and keyboard", checks);
+            await Snapshot(window, output, "entry-left-840x600.png");
+            model.Back();
+            await WaitForNotice(() => !model.EntryOpen && !window.IsQuickEntryAnimating);
+            display = await Open("DockDisplay", "display-left-840x600.png");
+            Require(IsMarked(Item(display.Panel, "DockSideLeft")) && !IsMarked(Item(display.Panel, "DockSideRight")),
+                "Display marks only the selected left side", checks);
+        }
     }
 
     private static double Luminance(Color color)

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 
 namespace Banjian.Views;
@@ -14,6 +15,10 @@ internal sealed partial class BoardSpread : UserControl
     {
         InitializeComponent();
         DataContextChanged += (_, _) => UpdateClock();
+        BoardActions.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == HorizontalAlignmentProperty) AlignDock();
+        };
         _clock.Tick += (_, _) => UpdateClock();
         AttachedToVisualTree += (_, _) => { UpdateClock(); _clock.Start(); };
         DetachedFromVisualTree += (_, _) => _clock.Stop();
@@ -40,7 +45,7 @@ internal sealed partial class BoardSpread : UserControl
             DateContext.FontSize = Math.Max(12, 14 * scale);
             FitActions();
             RecoveryScroll.MaxHeight = Math.Clamp(Bounds.Height - 122, 80, 360);
-            MoreScroll.MaxHeight = Math.Max(115, Bounds.Height - 86);
+            DisplayScroll.MaxHeight = MoreScroll.MaxHeight = Math.Max(115, Bounds.Height - 86);
         };
     }
 
@@ -48,14 +53,61 @@ internal sealed partial class BoardSpread : UserControl
     {
         double width = Bounds.Width;
         int extras = RecoveryDockButton.IsVisible ? 1 : 0;
-        bool small = width < 800 + extras * 110, compact = width < 1080 + extras * 110;
-        ModeAndDate.IsVisible = NoticesDockButton.IsVisible = PreparationAction.IsVisible = !small;
+        // Reserve an extra slot for recovery before collapsing the secondary actions.
+        double available = width - extras * 110;
+        bool small = available < 800, compact = available < 1080;
+        ReadingActions.IsVisible = DateGroup.IsVisible = !small;
+        RecallDockButton.IsVisible = available >= 380;
         CompactDates.IsVisible = small;
-        QuickRefresh.IsVisible = !compact;
-        CompactRefresh.IsVisible = compact;
-        PreparationSummary.IsVisible = width >= 1210 + extras * 110;
+        PreparationSummary.IsVisible = available >= 1210;
         BellIcon.IsVisible = DisplayIcon.IsVisible = ToolboxIcon.IsVisible = EntryIcon.IsVisible = !compact;
-        BoardActions.Spacing = compact ? 4 : 8;
+        BoardActions.Spacing = ReadingActions.Spacing = compact ? 4 : 8;
+    }
+
+    private void DockOnLeft(object? sender, RoutedEventArgs args) => SelectDock(true);
+    private void DockOnRight(object? sender, RoutedEventArgs args) => SelectDock(false);
+
+    private void RecallDock(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is BoardViewModel model) SelectDock(!model.DockLeft);
+    }
+
+    private void SelectDock(bool left)
+    {
+        if (DataContext is not BoardViewModel model) return;
+        model.SetDockLeft(left);
+        if (model.HasBoardDisplayPreferenceNotice)
+        {
+            if (DisplayDockButton.Flyout is { IsOpen: false } menu)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (DisplayDockButton.IsEffectivelyVisible && TopLevel.GetTopLevel(this) is not null &&
+                        !menu.IsOpen && model.HasBoardDisplayPreferenceNotice) menu.ShowAt(DisplayDockButton);
+                }, DispatcherPriority.Loaded);
+            return;
+        }
+        DisplayDockButton.Flyout?.Hide();
+        DisplayDockButton.Focus();
+    }
+
+    private void AlignDock()
+    {
+        bool left = BoardActions.HorizontalAlignment == HorizontalAlignment.Left;
+        if (left == (BoardActions.Children[0] == EntryDockButton)) return;
+
+        // Move whole groups in visual and Tab order. Dates, text and icons stay LTR.
+        Grid.SetColumn(BoardActions, left ? 0 : 2);
+        Grid.SetColumn(ReadingWing, left ? 2 : 0);
+        PreparationSummary.HorizontalAlignment = left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        Reverse(BoardDock);
+        Reverse(BoardActions);
+        Reverse(ReadingWing);
+        Reverse(ReadingActions);
+
+        static void Reverse(Panel panel)
+        {
+            for (int i = 1; i < panel.Children.Count; i++) panel.Children.Move(i, 0);
+        }
     }
 
     private void UpdateClock()
@@ -63,6 +115,14 @@ internal sealed partial class BoardSpread : UserControl
         if (DataContext is not BoardViewModel board) return;
         string time = board.ClockText;
         if (BoardClock.Text != time) BoardClock.Text = time;
+    }
+
+    private void OpenNoticesFromTools(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not BoardViewModel model || TopLevel.GetTopLevel(this) is not MainWindow window) return;
+        window.RememberBoardOverlayOpener(ToolsDockButton);
+        ToolsDockButton.Flyout?.Hide();
+        model.OpenNoticesCommand.Execute(null);
     }
 
     private void OpenPreparationsFromTools(object? sender, RoutedEventArgs args)
