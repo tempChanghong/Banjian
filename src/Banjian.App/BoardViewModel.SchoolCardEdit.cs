@@ -190,15 +190,19 @@ internal sealed partial class BoardViewModel
     private static bool IsPendingSchoolEdit(SchoolPublicationEditResult? result) =>
         result?.State is SchoolPublicationEditState.Pending or SchoolPublicationEditState.NotFound;
 
+    // Midnight can advance the board while an existing publication is still open.
+    // Only its date stays pinned. School, binding and term still come from the live context.
+    private DateOnly SchoolEditDate => _schoolCardEdit?.Workspace.Scope.Date ?? _boardDate;
+
     private SchoolEntryScope? ActiveSchoolEditScope => !_schoolEditScopeExpired && _schoolNotices &&
         _noticeScreen is { Session: not null } screen && _liveScreen == screen && _liveContext is { } context
-            ? context.Scope(new Uri(screen.Origin), _boardDate) : null;
+            ? context.Scope(new Uri(screen.Origin), SchoolEditDate) : null;
 
     private bool TrySchoolCardTarget(BoardCard card, out SchoolPublicationIdentity? publication, out SchoolEntryChoice? choice)
     {
         publication = ResolveSchoolPublication(card.SubjectId);
         choice = null;
-        if (publication is null || ActiveSchoolEditScope is not { } scope || _schoolEditWorkspace?.Scope != scope ||
+        if (publication is null || ActiveSchoolEditScope is not { } scope || scope.Date != _boardDate || _schoolEditWorkspace?.Scope != scope ||
             _liveContext is not { SupportsPublicationEditReceiptLookup: true })
             return false;
         var subjectId = publication.SubjectId;
@@ -278,7 +282,7 @@ internal sealed partial class BoardViewModel
 
     private bool SchoolEditScopeIsCurrent(SchoolCardEdit edit) => !_schoolEditScopeExpired && _schoolNotices && _noticeScreen == edit.Screen &&
         edit.Screen.Session is { } session && _liveContext is { } context &&
-        context.Scope(edit.Original.Origin, _boardDate) == edit.Workspace.Scope &&
+        context.Scope(edit.Original.Origin, edit.Workspace.Scope.Date) == edit.Workspace.Scope &&
         session.BindingId == edit.Workspace.Scope.BindingId && session.SchoolId == edit.Workspace.Scope.SchoolId;
 
     private void ExpireSchoolCardEditScope()
@@ -296,7 +300,7 @@ internal sealed partial class BoardViewModel
     private void SyncSchoolEditWorkspace()
     {
         SchoolEntryScope? scope = _schoolNotices && _noticeScreen is { Session: not null } screen && _liveScreen == screen &&
-            _liveContext is { } context ? context.Scope(new Uri(screen.Origin), _boardDate) : null;
+            _liveContext is { } context ? context.Scope(new Uri(screen.Origin), SchoolEditDate) : null;
         if (_schoolCardEdit is { } edit && edit.Workspace.Scope != scope)
         {
             ExpireSchoolCardEditScope();
@@ -662,7 +666,7 @@ internal sealed partial class BoardViewModel
     {
         edit.Workspace.Accept(requestId, receipt, recovered);
         NotifySchoolEditAvailability();
-        SchoolEditFocusPublicationId = receipt.PublicationId;
+        SchoolEditFocusPublicationId = edit.Workspace.Scope.Date == _boardDate ? receipt.PublicationId : null;
         CloseEntry();
         SetLiveSaveNotice(recovered ? $"{edit.Choice.Subject}修改已保存 · 原编号已查回" : $"{edit.Choice.Subject}修改已保存");
         RequestLiveBoardRefresh();

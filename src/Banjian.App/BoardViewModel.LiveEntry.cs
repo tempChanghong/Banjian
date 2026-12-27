@@ -47,6 +47,7 @@ internal sealed partial class BoardViewModel
     private SchoolEntryWorkspace? _liveJobWorkspace;
     private EntryRow? _liveSelected;
     private SchoolEntryChoice? _liveDestinationToReview;
+    private bool _heldForCapabilityLoss;
     private string? _liveSubjectId;
     private bool _choosingDestination;
     private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _lastClosedLiveDraft;
@@ -415,7 +416,9 @@ internal sealed partial class BoardViewModel
         {
             // Keep the dirty workspace for a later flush without displaying a revoked school's data.
             StopLiveContextRequest();
-            _liveJob?.Cancel();
+            CancelLivePublication();
+            _checkedMissing = null;
+            _selectedLiveRecovery = null;
             _liveSelected = null;
             _liveDestinationToReview = null;
             _liveContext = null;
@@ -471,12 +474,18 @@ internal sealed partial class BoardViewModel
         StopLiveContextRequest();
         ResetSchoolCardEditor();
         _saveNoticeTimer.Stop();
-        _liveJob?.Cancel();
+        CancelLivePublication();
+    }
+
+    private void CancelLivePublication()
+    {
+        var job = _liveJob;
         _liveJob = null;
         _liveJobWorkspace = null;
         _liveLookup = null;
         _liveRetry = null;
         _liveRecoveryDetail = null;
+        job?.Cancel();
     }
 
     private async Task RefreshLiveContextAsync(bool force = false)
@@ -548,11 +557,11 @@ internal sealed partial class BoardViewModel
     private bool ApplyLiveContext(SavedNoticeScreen saved, SchoolEntryContext? context)
     {
         if (saved != EntryScreen) return false;
-        if (_schoolCardEdit is { } edit && context?.Scope(edit.Original.Origin, edit.Workspace.Scope.Date) != edit.Workspace.Scope)
-            ExpireSchoolCardEditScope();
         if (_liveWorkspace is { } workspace && !FlushDrafts() &&
             context?.Scope(new Uri(saved.Origin), workspace.Scope.Date) != workspace.Scope)
             return false;
+        if (_schoolCardEdit is { } edit && context?.Scope(edit.Original.Origin, edit.Workspace.Scope.Date) != edit.Workspace.Scope)
+            ExpireSchoolCardEditScope();
         var className = ClassName;
         var previous = _liveContext;
         _liveContext = context;
@@ -613,10 +622,24 @@ internal sealed partial class BoardViewModel
         LiveChoices = (_liveContext?.Choices ?? []).Select(NewLiveRow).ToArray();
         LiveSubjects = LiveChoices.GroupBy(row => row.SubjectInfo.Id, StringComparer.Ordinal)
             .Select(group => new LiveEntrySubject(group.Key, group.First().Subject, group.Count())).ToArray();
+        // A capability outage empties the catalogue. Resume only the exact
+        // previous target on the first verified catalogue after that outage.
+        if (_heldForCapabilityLoss && _liveContext is { SupportsPublication: true })
+        {
+            _heldForCapabilityLoss = false;
+            if (_liveDestinationToReview is { } held && IsLiveDestinationAvailable(held))
+            {
+                selected = held;
+                _liveDestinationToReview = null;
+            }
+        }
         if (_liveWorkspace is { } workspace && selected is not null &&
             (Editing || _lastClosedLiveDraft == (workspace.Scope, selected.SubjectId, selected.TargetId)) &&
             !LiveChoices.Any(row => SameLiveDestination(row.LiveChoice!, selected)))
+        {
             _liveDestinationToReview = selected;
+            _heldForCapabilityLoss = _liveContext is { SupportsPublication: false };
+        }
 
         string? subjectId = HasHeldDestination || LiveSubjects.Any(subject => subject.Id == _liveSubjectId)
             ? _liveSubjectId : LiveSubjects.Count == 1 ? LiveSubjects[0].Id : null;
@@ -924,7 +947,7 @@ internal sealed partial class BoardViewModel
             Uri origin = new(saved.Origin);
             SchoolEntryContext fresh = await _noticeClient.ReadEntryContextAsync(origin, session, operation.Token);
             if (!IsCurrent()) return;
-            ApplyVerifiedLiveContext(saved, session, fresh);
+            if (!ApplyVerifiedLiveContext(saved, session, fresh)) return;
             if (!fresh.SupportsPublication || fresh.Scope(origin, workspace.Scope.Date) != workspace.Scope ||
                 fresh.CredentialVersion != original.CredentialVersion)
             {
@@ -952,6 +975,9 @@ internal sealed partial class BoardViewModel
                 ? workspace.Results.Single(result => result.RequestId == existing && result.Choice == choice)
                 : workspace.Queue(currentChoice);
             var sending = workspace.Begin(item.RequestId);
+            // A missing receipt only authorizes one attempt. A lost reply to
+            // that attempt must be reconciled against the same request ID.
+            _checkedMissing = null;
             postedId = item.RequestId;
             if (IsVisible() && editor == _entrySession) _selectedLiveRecovery = item.RequestId;
             UpdateLiveEntry();
@@ -968,7 +994,7 @@ internal sealed partial class BoardViewModel
                     CompleteLiveSave(item, message, editor);
                 }
             }
-            catch (SchoolNoticeException error) when (fresh.SupportsTerminalRejection &&
+            catch (SchoolNoticeException error) when (fresh.SupportsTerminalRejection && error.IsKvFailure &&
                 error.Status == HttpStatusCode.Conflict && error.Code == "SCREEN_PUBLICATION_DUPLICATE_FINAL")
             {
                 if (!IsCurrent()) return;
@@ -991,6 +1017,10 @@ internal sealed partial class BoardViewModel
                     if (IsVisible() && editor == _entrySession) SetFeedback(message);
                 }
             }
+        }
+        catch (SchoolNoticeException error) when (error.IsBindingRevoked && IsCurrent())
+        {
+            InvalidateNoticeScreen(saved);
         }
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
@@ -1033,6 +1063,10 @@ internal sealed partial class BoardViewModel
             if (_liveJob != operation || saved != _noticeScreen) return;
             if (ApplyLiveReceipt(workspace, item, receipt, editor))
                 RequestLiveBoardRefresh();
+        }
+        catch (SchoolNoticeException error) when (error.IsBindingRevoked && _liveJob == operation && saved == _noticeScreen)
+        {
+            InvalidateNoticeScreen(saved);
         }
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
@@ -1134,11 +1168,13 @@ internal sealed partial class BoardViewModel
     }
 
     private static bool IsDefinitiveRejection(SchoolNoticeException error) =>
-        error.IsBindingRevoked ||
-        error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or
-            HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity &&
-        error.Code.StartsWith("PUBLICATION_", StringComparison.Ordinal) ||
-        error.Code is "SCREEN_TARGET_FORBIDDEN" or "SCREEN_SINGLE_TARGET_REQUIRED" or "DUPLICATE_ASSIGNMENT_SUSPECTED";
+        error.IsBindingRevoked || error.IsKvFailure && (
+            (error.Status, error.Code) is (HttpStatusCode.Forbidden, "SCREEN_TARGET_FORBIDDEN") or
+                (HttpStatusCode.UnprocessableEntity, "SCREEN_SINGLE_TARGET_REQUIRED") or
+                (HttpStatusCode.Conflict, "DUPLICATE_ASSIGNMENT_SUSPECTED") ||
+            error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or
+                HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity &&
+            error.Code.StartsWith("PUBLICATION_", StringComparison.Ordinal));
 
     private static string DescribeRejection(string code) => code switch
     {

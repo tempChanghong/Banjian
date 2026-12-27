@@ -45,7 +45,8 @@ internal static partial class DesktopChecks
                 await CheckFeedScopeRevalidation();
                 await CheckScopeChangeWithLockedDraft();
                 await CheckPublishedBoardRefresh();
-                await CheckEntryContextRevocation();
+                await CheckEntryContextRevocation(false);
+                await CheckEntryContextRevocation(true);
                 await CheckNoHomeworkEditOptional();
                 await CheckUnchangedEditWhitespace();
                 await CheckDeniedPost();
@@ -448,6 +449,12 @@ internal static partial class DesktopChecks
             Require(model.EntryOpen && model.EditorText == otherDraft && model.CanReadLiveBody && !model.CanPublishLive &&
                     model.LiveRecovery?.LiveOperation?.RequestId == original.RequestId && model.VerifyLiveCommand.CanExecute(model.LiveRecovery),
                 "Explicit capability loss freezes the visible draft but keeps its body and the original lookup", checks);
+            feed.Capability = EntryCapabilityReply.Enabled;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 2);
+            Require(model.CanEditLiveDraft && model.EditorText == otherDraft && !model.LiveDestinationNeedsConfirmation,
+                "Restoring the same verified destination after capability loss makes its draft editable again", checks);
+            feed.Capability = EntryCapabilityReply.Disabled;
+            await RefreshTargets(model, () => model.LiveSubjects.Count == 0 && !model.CanEditLiveDraft);
             board.Close();
 
             feed.Capability = EntryCapabilityReply.Offline;
@@ -774,6 +781,9 @@ internal static partial class DesktopChecks
                 (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true),
                 (HttpStatusCode.Conflict, "SCREEN_BINDING_INACTIVE", true),
                 (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", false),
+                (HttpStatusCode.Forbidden, "SCREEN_TARGET_FORBIDDEN", false),
+                (HttpStatusCode.BadRequest, "PUBLICATION_VALIDATION_FAILED", false),
+                (HttpStatusCode.Forbidden, "SCREEN_TARGET_FORBIDDEN", true),
             })
             {
                 using var feed = new EntryReceiptFeed { PostDenial = (status, code, canonical) };
@@ -791,7 +801,7 @@ internal static partial class DesktopChecks
                 Require(result.RequestId == feed.Attempts.Single().RequestId && stored.Drafts.Single().Body == draft &&
                         result.State == (canonical ? SchoolEntryState.Rejected : SchoolEntryState.Pending) &&
                         model.HasLiveRecovery == !canonical && feed.ReceiptRequests.Length == 0,
-                    $"A first {code} response settles only with a canonical binding denial and keeps its draft ({canonical})", checks);
+                    $"A first {code} response settles only with a canonical denial and keeps its draft ({canonical})", checks);
                 board.Close();
             }
 
@@ -799,6 +809,12 @@ internal static partial class DesktopChecks
             using var retryHttp = new HttpClient(retryFeed, disposeHandler: false);
             var (retryBoard, retryModel, retryProfile) = await OpenScenario(retryHttp);
             var original = await PublishWithoutReply(retryBoard, retryModel, retryFeed);
+            retryFeed.Receipt = EntryReceiptOutcome.UnconfirmedMissing;
+            await Invoke(Named<Button>(retryBoard, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !retryModel.HasLiveJob);
+            Require(retryModel.LiveRecovery is { MayRetry: false },
+                "A noncanonical 404 cannot authorize repeating a publication", checks);
+            retryFeed.Receipt = EntryReceiptOutcome.Missing;
             await Invoke(Named<Button>(retryBoard, "LiveVerifyReceipt"));
             await WaitForNotice(() => !retryModel.HasLiveJob && retryModel.LiveRecovery is { MayRetry: true });
             retryFeed.PostDenial = (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true);
@@ -807,9 +823,16 @@ internal static partial class DesktopChecks
             await WaitForNotice(() => !retryModel.HasLiveJob);
             var pending = ReadWorkspace(retryProfile, original.Scope).Results.Single();
             Require(pending.State == SchoolEntryState.Pending && pending.RequestId == original.RequestId &&
+                    retryModel.LiveRecovery is { MayRetry: false } && !retryModel.RetryLiveCommand.CanExecute(retryModel.LiveRecovery) &&
                     retryFeed.Attempts.Select(post => post.RequestId).SequenceEqual([original.RequestId, original.RequestId]) &&
                     retryModel.LiveRecovery?.LiveOperation?.RequestId == original.RequestId && !retryModel.CanPublishLive,
                 "A canonical binding denial on a retry cannot settle an earlier POST whose result was unknown", checks);
+            retryFeed.Receipt = EntryReceiptOutcome.Revoked;
+            await Invoke(Named<Button>(retryBoard, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !retryModel.HasLiveJob);
+            Require(!retryModel.NoticeConnectionActive && new SchoolNoticeProfile(retryProfile).Load()?.Session is null &&
+                    ReadWorkspace(retryProfile, original.Scope).Results.Single().State == SchoolEntryState.Pending,
+                "Revocation during lookup disconnects the screen without settling the pending original", checks);
             retryBoard.Close();
         }
 
@@ -843,7 +866,7 @@ internal static partial class DesktopChecks
             board.Close();
         }
 
-        async Task CheckEntryContextRevocation()
+        async Task CheckEntryContextRevocation(bool onPublish)
         {
             using var feed = new EntryReceiptFeed();
             using var http = new HttpClient(feed, disposeHandler: false);
@@ -854,12 +877,13 @@ internal static partial class DesktopChecks
             Named<TextBox>(board, "LiveAssignmentEditor").Text = draft;
             var scope = model.EditableLiveSelection!.Value.Scope;
             feed.BackgroundSessionRevoked = true;
-            model.RefreshNoticesCommand.Execute(null);
+            if (onPublish) await Invoke(Named<Button>(board, "LivePublish"));
+            else model.RefreshNoticesCommand.Execute(null);
             await WaitForNotice(() => !model.NoticeConnectionActive);
             Require(!model.NoticeConnectionActive && model.BoardSyncTitle == "学校绑定已失效" &&
                 ReadWorkspace(profile, scope).Drafts.Single().Body == draft &&
                 new SchoolNoticeProfile(profile).Load()?.Session is null && feed.Attempts.Length == 0,
-                "An authenticated context revocation clears the old screen binding immediately and retains its unsent draft", checks);
+                $"Context revocation clears the binding and retains the unsent draft (publish preflight={onPublish})", checks);
             board.Close();
         }
 
@@ -1005,7 +1029,7 @@ internal static partial class DesktopChecks
         static SchoolEntryWorkspace ReadWorkspace(string profile, SchoolEntryScope scope) => new(profile, scope);
     }
 
-    private enum EntryReceiptOutcome { Missing, WrongBinding, Accepted, Rejected }
+    private enum EntryReceiptOutcome { Missing, UnconfirmedMissing, Revoked, WrongBinding, Accepted, Rejected }
     private enum EntryCapabilityReply { Enabled, Disabled, Offline, Malformed, WrongBinding }
     private enum EditFixtureBaseline { NoHomework, WithPreparation }
 
@@ -1104,6 +1128,10 @@ internal static partial class DesktopChecks
                 if (ReleaseReceipt is { } heldReceipt)
                     await heldReceipt.Task.WaitAsync(cancellationToken);
                 var original = Attempts.Distinct().SingleOrDefault(post => post.RequestId == id && post.Binding == binding);
+                if (Receipt == EntryReceiptOutcome.Revoked)
+                    return new(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { success = false, code = "SCREEN_TOKEN_INVALID" }) };
+                if (Receipt == EntryReceiptOutcome.UnconfirmedMissing)
+                    return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { code = "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND" }) };
                 if (original is null || Receipt == EntryReceiptOutcome.Missing)
                     return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { success = false,
                         code = "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND" }) };
