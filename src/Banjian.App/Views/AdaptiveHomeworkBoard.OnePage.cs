@@ -206,8 +206,8 @@ internal sealed partial class AdaptiveHomeworkBoard
         var labels = HomeworkLabels(slot.Button).Where(label => !label.IsBody && label.Complete)
             .Select(label => label.Text).ToHashSet(StringComparer.Ordinal);
         return (string.IsNullOrWhiteSpace(card.Group) || labels.Contains(card.Group)) &&
-            (!card.HasDeadline || labels.Contains(card.Deadline)) &&
-            (string.IsNullOrWhiteSpace(card.Bring) || labels.Contains($"{card.BringLabel}  {card.Bring}"));
+            (!card.HasDeadline || labels.Contains(card.BoardDeadline)) &&
+            (string.IsNullOrWhiteSpace(card.Bring) || labels.Contains(card.BoardBring));
     });
 
     private OnePageCandidate? TryOnePageColumns(IReadOnlyList<BoardCard> cards, Density density,
@@ -384,6 +384,12 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (MeasureCompleteSlot(card, density, width, double.PositiveInfinity, height) is { } complete)
             return slot with { Button = complete.Button };
 
+        // On shallow tiles spend surplus padding on the excerpt before reducing type.
+        if (height < density.Body * (string.IsNullOrWhiteSpace(card.Title) ? 4 : 5))
+            density = density with { Vertical = 2, Gap = 2 };
+        else if (height < density.Body * 8)
+            density = density with { Inset = Math.Min(10, density.Inset), Vertical = Math.Min(5, density.Vertical),
+                Gap = Math.Min(3, density.Gap) };
         var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items, compact);
         Measured Measure(FittedPreview preview) => MeasureCard(card, density, true, width, fittedPreview: preview);
         Measured minimum = Measure(copy);
@@ -407,28 +413,35 @@ internal sealed partial class AdaptiveHomeworkBoard
 
         double bodySize = density.Body;
         double lineHeight = Math.Ceiling(bodySize * 1.34);
-        double bodyHeight = height - minimum.Height - density.Gap;
+        bool disclose = HiddenFieldsLink(card, copy) is null;
+        double bodyHeight = disclose
+            ? height - Measure(copy with { Body = "…" }).Height + lineHeight
+            : height - minimum.Height - density.Gap;
         if (bodyHeight < lineHeight || string.IsNullOrWhiteSpace(card.Body))
             return slot with { Button = minimum.Button };
 
         // Spend the assigned height once, after the choice of template and density is final.
-        double bodyWidth = Math.Max(20, width - density.Inset * 2 - 4);
+        double bodyWidth = Math.Max(20, width - density.Inset * 2 - 4 - (disclose ? DisclosureWidth : 0));
         string source = FirstTextElements(card.Body, 4096);
         var ends = MeasurePreviewLineEnds(source, bodySize, bodyWidth, bodyHeight, density.Gap);
 
         if (ends.Count == 0) return slot with { Button = minimum.Button };
         int[] elements = StringInfo.ParseCombiningCharacters(source);
-        // Adding the omission mark can wrap the last line. Retry once at the previous measured line.
+        // Reserve space for the omission mark without throwing away a whole line.
         foreach (int end in ends.TakeLast(2).Reverse())
         {
             int cutoff = end == source.Length ? end : PreferSentenceEnding(source, end);
             int index = Array.BinarySearch(elements, cutoff);
-            if (index < 0 && cutoff < source.Length) cutoff = elements[~index - 1];
-            string excerpt = source[..cutoff].TrimEnd();
-            if (excerpt.Length == 0) continue;
-            if ((cutoff < source.Length || source != card.Body) && !excerpt.EndsWith('…')) excerpt += "…";
-            var fitted = Measure(copy with { Body = excerpt });
-            if (fitted.Height <= height) return slot with { Button = fitted.Button };
+            if (index < 0) index = cutoff == source.Length ? elements.Length : ~index - 1;
+            for (int attempt = 0; attempt < 3 && index > 0; attempt++, index--)
+            {
+                cutoff = index == elements.Length ? source.Length : elements[index];
+                string excerpt = source[..cutoff].TrimEnd();
+                if (excerpt.Length == 0) break;
+                if ((cutoff < source.Length || source != card.Body) && !excerpt.EndsWith('…')) excerpt += "…";
+                var fitted = Measure(copy with { Body = excerpt });
+                if (fitted.Height <= height) return slot with { Button = fitted.Button };
+            }
         }
         return slot with { Button = minimum.Button };
     }

@@ -35,7 +35,7 @@ internal static partial class DesktopChecks
                 "One-page mode keeps all subject headings and shortens only the subjects needed to fit", checks);
             Require(CardButtons(window).All(button => button.CommandParameter is BoardCard card &&
                     (!card.HasDeadline || button.GetVisualDescendants().OfType<TextBlock>().Any(text =>
-                        text.Text == card.Deadline && text.FontSize >= 12 && IsCompleteText([text], card.Deadline)))),
+                        text.Text == card.BoardDeadline && text.FontSize >= 12 && IsCompleteText([text], card.BoardDeadline)))),
                 "One-page previews retain the fully visible deadline at its type floor", checks);
 
             Button WidePreview() => CardButtons(window).Single(button => Equals(button.CommandParameter, longAssignment));
@@ -52,8 +52,8 @@ internal static partial class DesktopChecks
                     excerpt.EndsWith('。') && longAssignment.Body.StartsWith(excerpt, StringComparison.Ordinal),
                 "The wide long-work preview fills spare height with more than three fitted lines of complete original text", checks);
             Require(previewLabels.Any(text => Text(text).Contains(longAssignment.Bring, StringComparison.Ordinal) && FitsPreview(text)) &&
-                    previewLabels.Any(text => Text(text).Contains(longAssignment.BringDate, StringComparison.Ordinal) && FitsPreview(text)) &&
-                    previewLabels.Any(text => Text(text).Contains("阅读全文", StringComparison.Ordinal) && FitsPreview(text)),
+                    previewLabels.Any(text => Text(text) == longAssignment.BoardBring && FitsPreview(text)) &&
+                    HasReadingCue(preview),
                 "The wide long-work preview keeps its fully visible carry item, carry date and reader entry", checks);
             await Snapshot(window, output, "same-board-one-page.png");
 
@@ -144,8 +144,7 @@ internal static partial class DesktopChecks
             var replay = board.CaptureLayoutReplay();
             Require(replay.OnePageOutcome == "overflow-pages" && replay.Pages.Length > 1 &&
                     replay.Pages.SelectMany(p => p.Slots).Count() == 80 &&
-                    crowded.Window.GetVisualDescendants().OfType<TextBlock>().Any(t =>
-                        t.IsEffectivelyVisible && t.Text == "手动续页"),
+                    HasPageCounter(crowded.Window, replay.Pages.Length),
                 "When subject headings cannot fit, explicit overflow pages retain every subject", checks);
             await Snapshot(crowded.Window, output, "one-page-overflow.png");
         }
@@ -175,7 +174,7 @@ internal static partial class DesktopChecks
                     CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
                 "A compact preview keeps the other three assignments complete and in order on the narrow board", checks);
             var preview = CardButtons(window).Single(button => Equals(button.CommandParameter, cards[^1]));
-            Require(VisibleText(preview).Any(text => Text(text).Contains("阅读全文", StringComparison.Ordinal)),
+            Require(HasReadingCue(preview),
                 "The compact preview keeps a visible full-text action", checks);
             await Snapshot(window, output, "preview-tier-narrow.png");
             await Invoke(preview);
@@ -253,7 +252,7 @@ internal static partial class DesktopChecks
                 var paragraphs = buttons.SelectMany(VisibleText)
                     .Where(text => text.Classes.Contains("homework-paragraph")).ToArray();
                 bool deadlinesFit = buttons.All(button => button.CommandParameter is BoardCard card &&
-                    (!card.HasDeadline || IsCompleteText(VisibleText(button), card.Deadline)));
+                    (!card.HasDeadline || IsCompleteText(VisibleText(button), card.BoardDeadline)));
                 if (cards.Length > 0) await Snapshot(window, output, name + ".png");
                 if (scenario == "composition-short-1" && width == 1280)
                 {
@@ -262,7 +261,7 @@ internal static partial class DesktopChecks
                             button.Content is Control content && BoundsIn(content, button).Top / button.Bounds.Height is > .18 and < .42,
                         "A short single subject uses larger type and shares the free space above and below");
                     var deadline = button.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("board-deadline"));
-                    Record(VisibleText(deadline).Any(t => t.Text == cards[0].Deadline) &&
+                    Record(VisibleText(deadline).Any(t => t.Text == cards[0].BoardDeadline) &&
                             button.Content is StackPanel column && column.Bounds.Width is > 640 and <= 691 &&
                             deadline.TranslatePoint(default, column) is { } position &&
                             Math.Abs(position.X + deadline.Bounds.Width - column.Bounds.Width) <= 2,

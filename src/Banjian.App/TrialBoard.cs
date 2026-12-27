@@ -15,6 +15,11 @@ internal sealed record BoardCard(string SubjectId, string Subject, string Title,
     public DateTimeOffset? DueAt { get; init; }
     public bool HasDeadline => Deadline.Length > 0;
     public bool IsFeatured => CourseId is null && SubjectId == "math";
+    // Compact only the formatted board date. Keep the original in the reader and accessible name.
+    private static string ShortDate(string date) => date.Contains(" 月 ", StringComparison.Ordinal)
+        ? date.Replace(" 月 ", "/").Replace(" 日", "") : date;
+    public string BoardDeadline => ShortDate(Deadline);
+    public string BoardBring => BringDate.Length == 0 ? Bring : $"{ShortDate(BringDate)}  {Bring}";
     public string BringLabel => BringDate.Length == 0 ? "需带" : $"需带 · {BringDate}";
 }
 

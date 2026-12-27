@@ -14,6 +14,14 @@ internal sealed partial class BoardSpread : UserControl
     public BoardSpread()
     {
         InitializeComponent();
+        PagerSlot.SizeChanged += (_, _) =>
+        {
+            // Both utility buttons stay between the mode controls and the page/date groups.
+            double tools = ToolsDockButton.Width + DisplayDockButton.Width + 2 * UtilityActions.Spacing;
+            HomeworkBoard.SetPagerHost(PagerSlot.Bounds.Width >= tools + AdaptiveHomeworkBoard.PagerWidth ? PagerHost : null);
+            FitSummary();
+        };
+        UtilityActions.SizeChanged += (_, _) => FitSummary();
         DataContextChanged += (_, _) => UpdateClock();
         BoardActions.PropertyChanged += (_, e) =>
         {
@@ -69,9 +77,17 @@ internal sealed partial class BoardSpread : UserControl
         ReadingActions.IsVisible = DateGroup.IsVisible = !small;
         RecallDockButton.IsVisible = freeWidth >= (StudyDockReturn.IsVisible ? 410 : 380);
         CompactDates.IsVisible = small;
-        PreparationSummary.IsVisible = available >= 1210;
-        BellIcon.IsVisible = DisplayIcon.IsVisible = ToolboxIcon.IsVisible = EntryIcon.IsVisible = !compact;
+        FitSummary();
+        EntryIcon.IsVisible = !compact;
         BoardActions.Spacing = ReadingActions.Spacing = compact ? 4 : 8;
+    }
+
+    private void FitSummary()
+    {
+        double occupied = UtilityActions.Bounds.Width;
+        PreparationSummary.IsVisible = PagerSlot.Bounds.Width - occupied >= 260;
+        PreparationSummary.Margin = BoardActions.HorizontalAlignment == HorizontalAlignment.Left
+            ? new Thickness(occupied + 6, 0, 6, 0) : new Thickness(6, 0, occupied + 6, 0);
     }
 
     private void ReturnToStudy(object? sender, RoutedEventArgs args)
@@ -119,8 +135,10 @@ internal sealed partial class BoardSpread : UserControl
         PreparationSummary.HorizontalAlignment = left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         Reverse(BoardDock);
         Reverse(BoardActions);
+        Reverse(UtilityActions);
         Reverse(ReadingWing);
         Reverse(ReadingActions);
+        FitSummary();
 
         static void Reverse(Panel panel)
         {

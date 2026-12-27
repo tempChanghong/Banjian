@@ -7,6 +7,7 @@ internal sealed partial class BoardViewModel
     private bool _readingPreparations;
     public BoardCard? PreparationDetail { get; private set; }
     public bool ShowPreparations => PreparationDetail is not null;
+    public int PreparationCount { get; private set; }
     public string PreparationLabel { get; private set; } = "";
     public string PreparationSummary { get; private set; } = "";
 
@@ -33,6 +34,8 @@ internal sealed partial class BoardViewModel
         if (PreparationDetail == next) return;
         PreparationDetail = next;
         PreparationLabel = label;
+        PreparationCount = snapshot?.Preparations.Count ?? 0;
+        Changed(nameof(PreparationCount));
         PreparationSummary = summary;
         if (_readingPreparations) RefreshReader(next);
         Changed(nameof(PreparationDetail));

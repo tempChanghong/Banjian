@@ -135,7 +135,9 @@ internal sealed partial class BoardViewModel
     public IReadOnlyList<SchoolNotice> Notices { get; private set; } = [DemoNotice];
     private const int NoticeHighlightLimit = 3;
     public IEnumerable<SchoolNotice> NoticeHighlights => Notices.Take(NoticeHighlightLimit);
+    public int NoticeCount => Notices.Count;
     public int NoticeRemainingCount => Math.Max(0, Notices.Count - NoticeHighlightLimit);
+    public string NoticeArchiveShortLabel => NoticeRemainingCount > 0 ? $"全部 +{NoticeRemainingCount} ›" : "全部 ›";
     public string NoticeArchiveLabel => NoticeRemainingCount > 0 ? $"全部通知 · 另有 {NoticeRemainingCount} 条" : "全部通知";
     public SchoolNotice? SelectedNotice { get; private set; }
     public bool HasSelectedNotice => SelectedNotice is not null;
@@ -155,8 +157,8 @@ internal sealed partial class BoardViewModel
         if (!ShowLocalBoard) throw new InvalidOperationException("A layout replay requires the offline sample board.");
         NoticeListChanging?.Invoke();
         Notices = notices;
-        foreach (string property in new[] { nameof(Notices), nameof(NoticeTitle), nameof(NoticeHighlights),
-            nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice) })
+        foreach (string property in new[] { nameof(Notices), nameof(NoticeCount), nameof(NoticeHeading), nameof(NoticeTitle), nameof(NoticeHighlights),
+            nameof(NoticeArchiveLabel), nameof(NoticeArchiveShortLabel), nameof(NoticeRemainingCount), nameof(HasNotice) })
             Changed(property);
     }
     public bool HasNoticeStatus => _noticeStatus.Length > 0;
@@ -475,8 +477,8 @@ internal sealed partial class BoardViewModel
         if ((previous.Count == 0) != (visible.Length == 0)) NotifyBoardSync();
         SelectNotice(NoticeCenterOpen ? FindNearbyNotice(visible, previous, selection) :
             visible.FirstOrDefault(notice => notice.Id == selection), refreshing: true);
-        foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading),
-            nameof(NoticeTitle), nameof(NoticeArchiveLabel), nameof(NoticeRemainingCount), nameof(HasNotice),
+        foreach (string property in new[] { nameof(Notices), nameof(NoticeHighlights), nameof(NoticeHeading), nameof(NoticeCount),
+            nameof(NoticeTitle), nameof(NoticeArchiveLabel), nameof(NoticeArchiveShortLabel), nameof(NoticeRemainingCount), nameof(HasNotice),
             nameof(ShowNoticeEmpty), nameof(ShowNoticeBandStatus) }) Changed(property);
     }
 
@@ -530,7 +532,7 @@ internal sealed partial class BoardViewModel
         foreach (string property in new[] { nameof(ClassName), nameof(BoardDateText), nameof(BoardDateDay), nameof(BoardDateCaption), nameof(SyncLabel),
             nameof(ShowLocalBoard), nameof(ShowEntryAction), nameof(ShowSchoolNoticeBoard), nameof(ShowBoardDateNavigation), nameof(BoardDockDate), nameof(BoardDockTodayLabel),
             nameof(BoardDateIsToday),
-            nameof(NoticeConnectionActive), nameof(NoticeHeading),
+            nameof(NoticeConnectionActive), nameof(NoticeHeading), nameof(NoticeCount),
             nameof(ShowBoardCorrection), nameof(ShowDemoBoardNotice), nameof(BoardNoticeColumn), nameof(BoardNoticeColumnSpan) }) Changed(property);
         NotifyBoardSync();
         RaiseCommandStates();

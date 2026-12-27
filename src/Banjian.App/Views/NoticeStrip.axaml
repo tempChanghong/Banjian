@@ -76,7 +76,7 @@
             <Path x:Name="NoticeSymbol" Data="M2 9 H8 L21 3 V21 L8 15 H2 Z M8 9 V15 M4 15 L6 21 H10 L8 15"
                   Stroke="#F2B56B" StrokeThickness="1.8" StrokeJoin="Round" Width="22" Height="22"
                   VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBlock x:Name="Heading" Text="{Binding NoticeHeading}" Foreground="#F2B56B" FontSize="13"
+            <TextBlock x:Name="Heading" Text="{Binding NoticeCount}" IsVisible="{Binding HasNotice}" AutomationProperties.Name="{Binding NoticeHeading}" Foreground="#F2B56B" FontSize="13"
                        VerticalAlignment="Center" FontWeight="{x:Static views:BoardTypography.Heading}"/>
           </StackPanel>
           <TextBlock Text="{Binding NoticeBandStatus}" IsVisible="{Binding ShowNoticeBandStatus}"
@@ -112,7 +112,7 @@
                  VerticalAlignment="Center" TextWrapping="NoWrap"
                  TextTrimming="CharacterEllipsis" />
       <Border Grid.Column="2" BorderBrush="#14FFFFFF" BorderThickness="1,0,0,0">
-        <Button Classes="notice-band-action archive" Content="{Binding NoticeArchiveLabel}" Command="{Binding OpenNoticesCommand}"
+        <Button Classes="notice-band-action archive" Content="{Binding NoticeArchiveShortLabel}" ToolTip.Tip="{Binding NoticeArchiveLabel}" Command="{Binding OpenNoticesCommand}"
                 AutomationProperties.AutomationId="OpenNotices" AutomationProperties.Name="{Binding NoticeArchiveLabel}" />
       </Border>
     </Grid>

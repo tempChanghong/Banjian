@@ -489,18 +489,18 @@ internal static partial class DesktopChecks
                     onePage.Pages[0].Slots.Any(slot => slot.Preview),
                 "Six long school assignments and an urgent notice share the 840×600 board through marked previews", checks);
             Require(CardButtons(window).All(button => button.CommandParameter is BoardCard card && card.HasDeadline &&
-                    IsCompleteText(VisibleText(button), card.Deadline)),
+                    IsCompleteText(VisibleText(button), card.BoardDeadline)),
                 "All six deadlines survive crowding with the urgent school notice", checks);
             Require(CardButtons(window).All(button => button.CommandParameter is BoardCard card &&
                     card.BringDate.Length > 0 && VisibleText(button).Any(label =>
-                        Text(label) == $"{card.BringLabel}  {card.Bring}" &&
+                        Text(label) == card.BoardBring &&
                         label.TextLayout.TextLines is [{ HasCollapsed: false }])),
                 "All six carry items and dates remain readable with the urgent school notice", checks);
             var compact = Named<Button>(window, "ReadInlineSchoolNotice");
             Require(compact.CommandParameter is SchoolNotice active && active.Id == urgent.Id &&
                     compact.Bounds.Height >= 44 && compact.Bounds.Height <= 53 &&
                     VisibleText(compact).Any(label => Text(label).Contains("紧急通知") && Text(label).Contains(active.Source)) &&
-                    VisibleText(compact).Any(label => Text(label).Contains("阅读全文")) &&
+                    VisibleText(compact).Any(label => Text(label) == "全文 ›") &&
                     VisibleText(compact).Any(label => Text(label).Contains("请按本条原文执行。")),
                 "The compact row retains urgency, source, the original instruction and its reader", checks);
             Require(CardButtons(window).Count() == 6 && CardButtons(window).All(button =>
@@ -510,6 +510,11 @@ internal static partial class DesktopChecks
                         Text(label).TrimEnd('…') is { Length: >= 20 } excerpt &&
                         card.Body.StartsWith(excerpt, StringComparison.Ordinal))),
                 "Each subject now shows at least twenty original characters on two lines instead of eleven", checks);
+            Require(CardButtons(window).All(button =>
+                HasReadingCue(button) && !VisibleText(button).Any(label => Text(label).Contains("全文")) &&
+                button.GetVisualDescendants().OfType<ClassroomIcon>().Any(icon => icon.Data == ClassroomIcon.Clock) &&
+                button.GetVisualDescendants().OfType<ClassroomIcon>().Any(icon => icon.Data == ClassroomIcon.Backpack)),
+                "Dense cards keep recognizable date and carry icons and a non-interactive reading cue beside the body", checks);
             await Snapshot(window, output, "05-crowded-board-840x600.png");
             var preview = CardButtons(window).First(button => button.CommandParameter is BoardCard card &&
                 onePage.Pages[0].Slots.Any(slot => slot.Subject == card.SubjectId && slot.Preview));
@@ -565,7 +570,7 @@ internal static partial class DesktopChecks
             var paginated = board.CaptureLayoutReplay();
             var firstPage = CardButtons(window).Select(button => ((BoardCard)button.CommandParameter!).SubjectId).ToArray();
             Require(paginated.OnePageOutcome == "overflow-pages" && paginated.Pages.Length > 1 &&
-                    VisibleText(window).Any(text => text.Text == "手动续页") &&
+                    HasPageCounter(window, paginated.Pages.Length) &&
                     paginated.Pages.SelectMany(page => page.Slots).Select(slot => slot.Subject)
                         .SequenceEqual(model.AllCards.Select(card => card.SubjectId)),
                 "Excess school assignments announce manual paging with no skipped or duplicate records", checks);
@@ -884,8 +889,8 @@ internal static partial class DesktopChecks
             }
 
             static bool AssignmentMetadataVisible(Button card, BoardCard item) =>
-                IsCompleteText(VisibleText(card), item.Deadline) &&
-                VisibleText(card).Any(label => Text(label).Contains(item.BringDate, StringComparison.Ordinal) &&
+                IsCompleteText(VisibleText(card), item.BoardDeadline) &&
+                VisibleText(card).Any(label => Text(label) == item.BoardBring &&
                     Text(label).Contains(item.Bring, StringComparison.Ordinal) &&
                     label.TextLayout.TextLines.Count > 0 && label.TextLayout.TextLines.All(line => !line.HasCollapsed));
         }
@@ -993,8 +998,8 @@ internal static partial class DesktopChecks
                         var labels = VisibleText(card).ToArray();
                         var paragraphs = labels.Where(label => label.Classes.Contains("homework-paragraph")).ToArray();
                         Require(paragraphs.Select(label => label.Text).SequenceEqual(assignment.Body.Split("\n\n")) &&
-                                IsCompleteText(labels, assignment.Deadline) &&
-                                labels.Any(label => Text(label) == $"{assignment.BringLabel}  {assignment.Bring}" &&
+                                IsCompleteText(labels, assignment.BoardDeadline) &&
+                                labels.Any(label => Text(label) == assignment.BoardBring &&
                                     label.TextLayout.TextLines.Count > 0 &&
                                     label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed)),
                             $"{context}: {assignment.Subject} retains its full text, deadline and carry date", checks);

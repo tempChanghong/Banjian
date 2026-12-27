@@ -94,7 +94,7 @@ internal static partial class DesktopChecks
                         {
                             var assignment = (BoardCard)button.CommandParameter!;
                             var labels = VisibleText(button).ToArray();
-                            var due = labels.FirstOrDefault(text => Text(text).Contains(assignment.Deadline, StringComparison.Ordinal));
+                            var due = labels.FirstOrDefault(text => Text(text).Contains(assignment.BoardDeadline, StringComparison.Ordinal));
                             var groupLabels = labels.Where(text => Text(text).Contains("走班", StringComparison.Ordinal)).ToArray();
                             bool deadlineFits = due is not null && WholeTextFits(due, button, window);
                             bool groupFits = groupLabels.Length > 0 && groupLabels.All(group =>

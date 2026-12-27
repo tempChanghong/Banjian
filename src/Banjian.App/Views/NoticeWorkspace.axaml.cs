@@ -76,7 +76,6 @@ internal sealed partial class NoticeWorkspace : UserControl
         NoticeColumns.Margin = new Thickness(narrow ? 6 : 18, 0);
         NoticeHeadingBlock.Margin = access ? new Thickness(0, 0, 0, 12) : new Thickness(18, 14, 18, 12);
         NoticeActions.Classes.Set("compact", narrow);
-        RefreshNoticesButton.Content = narrow ? "刷新" : "刷新通知";
         ReturnToBoard.Content = narrow ? "返回" : "返回板面";
         double margin = narrow ? 4 : compact ? 8 : 24;
         double side = narrow ? 4 : access && Bounds.Height < 580 ? 8 : 24;

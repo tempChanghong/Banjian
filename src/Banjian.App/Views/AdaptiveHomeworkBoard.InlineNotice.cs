@@ -264,7 +264,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             Label(notice.Metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, 1),
             Label(notice.DisplayTitle, 21, HeadingInk, FontWeight.SemiBold, 2),
-            Label("阅读全文 →", 13, Muted, FontWeight.Medium, 1)
+            Label("全文 ›", 13, Muted, FontWeight.Medium, 1)
         }
     };
 
@@ -304,10 +304,10 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         double width = bounds.Width - NoticeDistancePadding.Left - NoticeDistancePadding.Right - 2;
         double height = bounds.Height - NoticeDistancePadding.Top - NoticeDistancePadding.Bottom;
-        var sentence = FirstNoticeSentence(notice, out _, out bool complete);
+        var sentence = FirstNoticeSentence(notice, out _);
         if (sentence is null || width <= 0 || height <= 0) return null;
 
-        var more = Label(complete ? "阅读全文 →" : "节选 · 阅读全文 →", 15, Muted, FontWeight.Medium, 1);
+        var more = Label("全文 ›", 15, Muted, FontWeight.Medium, 1);
         var action = Label(sentence, 21, Ink, FontWeight.Normal);
         action.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
         // The notice strip immediately above already presents the title and priority.
@@ -327,13 +327,12 @@ internal sealed partial class AdaptiveHomeworkBoard
         placement.Region.BorderBrush = notice.IsUrgent ? NoticeUrgent : Gold;
     }
 
-    private static string? FirstNoticeSentence(SchoolNotice notice, out int end, out bool complete)
+    private static string? FirstNoticeSentence(SchoolNotice notice, out int end)
     {
         string original = notice.Content.Trim().ReplaceLineEndings("\n");
         string source = FirstTextElements(original, NoticeMeasureLimit);
         end = LastNoticeSentenceEnd(source, source.Length, first: true);
         if (end == 0 && source == original) end = original.Length;
-        complete = end == original.Length;
         return end == 0 ? null : source[..end].TrimEnd();
     }
 
@@ -354,11 +353,11 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         double width = bounds.Width - NoticeRowPadding.Left - NoticeRowPadding.Right - 2;
         double height = bounds.Height - NoticeRowPadding.Top - NoticeRowPadding.Bottom;
-        var sentence = FirstNoticeSentence(notice, out length, out bool complete);
+        var sentence = FirstNoticeSentence(notice, out length);
         if (sentence is null || !notice.IsUrgent) return null;
         var heading = NoticeHeading(notice, false);
         var action = Label(sentence, 18, Ink, FontWeight.Normal);
-        var more = Label(complete ? "阅读全文 →" : "节选 · 阅读全文 →", 13, Muted, FontWeight.Medium, 1);
+        var more = Label("全文 ›", 13, Muted, FontWeight.Medium, 1);
         heading.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
         var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12,
             Children = { heading, action, more } };
@@ -381,7 +380,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (width <= 0 || height <= 0) return null;
         var content = new StackPanel { Spacing = 4 };
         var heading = NoticeHeading(notice, side);
-        var more = Label("节选 · 阅读全文 →", 13, Muted, FontWeight.Medium, 1);
+        var more = Label("全文 ›", 13, Muted, FontWeight.Medium, 1);
         if (side)
         {
             content.Children.Add(heading);
@@ -422,7 +421,6 @@ internal sealed partial class AdaptiveHomeworkBoard
         visibleLength = end;
 
         body.Text = source[..end].TrimEnd();
-        more.Text = complete ? "阅读全文 →" : "节选 · 阅读全文 →";
         content.Children.Insert(side ? content.Children.Count - 1 : content.Children.Count, body);
         content.Measure(new Size(width, double.PositiveInfinity));
         return content.DesiredSize.Height <= height ? content : null;
@@ -510,7 +508,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             string? text = label.Inlines is { Count: > 0 } inlines ? inlines.Text : label.Text;
             bool isBody = label.Classes.Contains("homework-paragraph");
-            if (!string.IsNullOrWhiteSpace(text) && (isBody || text is not ("阅读全文 →" or "阅读全文 · 需带 →" or "预览 · 阅读全文 →")))
+            if (!string.IsNullOrWhiteSpace(text) && (isBody || text != "全文 ›"))
                 yield return (text, isBody, label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed), label.FontSize);
         }
         IEnumerable<Control> children = control switch

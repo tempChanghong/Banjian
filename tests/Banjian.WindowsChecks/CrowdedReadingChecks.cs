@@ -86,16 +86,16 @@ internal static partial class DesktopChecks
                         onePage.Pages[0].Slots.Select(slot => slot.Subject).SequenceEqual(model.AllCards.Select(card => card.SubjectId)) &&
                         onePage.Pages[0].Slots.Any(slot => slot.Preview),
                     $"{size} One Page keeps all six long assignments represented together and indicates previews", checks);
+                await Snapshot(window, output, $"{size}-crowded-one-page.png");
                 int readableCards = CardButtons(window).Count(button => VisibleText(button).Any(label =>
                     label.Classes.Contains("homework-paragraph") && Text(label).Length > 0));
                 Require(readableCards >= 4, $"{size} at least four subjects keep readable text under dense One Page packing", checks);
                 Require(highlights.Length == 3 && archive.IsEffectivelyEnabled && model.NoticeRemainingCount == 2 &&
-                        archive.Content is string archiveText && archiveText.Contains("另有 2 条", StringComparison.Ordinal) &&
+                        archive.Content is string archiveText && archiveText == "全部 +2 ›" && AutomationProperties.GetName(archive) == model.NoticeArchiveLabel &&
                         ((SchoolNotice)highlights[0].CommandParameter!).Id == notices[0].Id &&
                         highlights.All(button => button.IsEffectivelyEnabled && button.Bounds.Width >= 44 &&
                             AutomationProperties.GetName(button) == ((SchoolNotice)button.CommandParameter!).DisplayTitle),
                     $"{size} three notice headlines are individually reachable, urgent comes first, and the archive advertises two more notices", checks);
-                await Snapshot(window, output, $"{size}-crowded-one-page.png");
 
                 await Invoke(highlights[0]);
                 await WaitForNotice(() => model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
@@ -130,8 +130,7 @@ internal static partial class DesktopChecks
                 Require(onePageDense.Pages.Length <= 3,
                     $"{size} overflow continues One Page packing instead of spreading twelve subjects over many full-text pages", checks);
                 if (onePageDense.Pages.Length > 1)
-                    Require(VisibleText(Named<Border>(window, "HomeworkPager")).Any(label =>
-                            Text(label) == (board.Bounds.Width < 900 ? "手动续页" : "一页放不下 · 手动续页")),
+                    Require(HasPageCounter(window, onePageDense.Pages.Length),
                         $"{size} the overflowing One Page mode explains how to continue without changing modes", checks);
 
                 await Switch("BoardModeDistance");
@@ -141,7 +140,7 @@ internal static partial class DesktopChecks
                 var largeDistance = await CheckDistancePages(26, "large");
                 await GoTo(PageOf(Plan(), homework[0].Id));
                 var longCard = CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == homework[0].Id);
-                Require(VisibleText(longCard).Any(label => Text(label).Contains("阅读全文", StringComparison.Ordinal)),
+                Require(HasReadingCue(longCard),
                     $"{size} the long assignment has its own continuation in distance mode", checks);
                 int previousPage = Plan().CurrentPage;
                 await Invoke(longCard);
@@ -222,9 +221,7 @@ internal static partial class DesktopChecks
                 {
                     var plan = Plan();
                     Require(model.BoardDistanceActive && plan.Pages.Length > 1 &&
-                            Text(Named<TextBlock>(window, "BoardPageStatus")).Contains("作业", StringComparison.Ordinal) &&
-                            VisibleText(Named<Border>(window, "HomeworkPager")).Any(label =>
-                                Text(label).Contains("手动续页", StringComparison.Ordinal)),
+                            HasPageCounter(window, plan.Pages.Length),
                         $"{size} the {preset} distance layout has a distinct manual homework pager", checks);
                     CheckCoverage(plan, $"Distance {preset}");
                     List<double> bodies = [];

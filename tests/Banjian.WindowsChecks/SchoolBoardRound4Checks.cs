@@ -132,11 +132,11 @@ internal static partial class DesktopChecks
                         {
                             int header = sideBySide ? 1 : 0;
                             Require(deadlines[1 - header].times.Length == 0 && deadlines[header].times.Contains("共同") &&
-                                deadlines[header].times.Contains(physics[header].Deadline), key + " shares one identical deadline", checks);
+                                deadlines[header].times.Contains(physics[header].BoardDeadline), key + " shares one identical deadline", checks);
                         }
                         else
                             Require(deadlines.All(item => !item.card.HasDeadline ? item.times.Length == 0 :
-                                item.times.Contains(item.card.Deadline) && (item.times.Contains(item.card.Group) ||
+                                item.times.Contains(item.card.BoardDeadline) && (item.times.Contains(item.card.Group) ||
                                 !sideBySide && item.card == physics[1])),
                                 key + " names the correct group on each deadline without changing its publication", checks);
                         Require(labels.Where(t => t.Classes.Contains("publication-index")).Select(Text).SequenceEqual(["1.", "2."]) &&
@@ -160,7 +160,7 @@ internal static partial class DesktopChecks
                         var optional = CardButtons(window).Single(b => b.CommandParameter is BoardCard { Subject: "数学" });
                         var labels = VisibleText(optional).Select(Text).ToArray();
                         Require(slots.Count(s => s.Preview) == 1 && labels.Any(t => t.Contains("选做节选")) &&
-                            labels.Single(t => t.Contains("阅读全文")) == "阅读全文 →" &&
+                            labels.Contains("全文 ›") &&
                             AutomationProperties.GetName(optional)?.EndsWith("选做节选，阅读全文", StringComparison.Ordinal) == true,
                             key + " identifies the optional excerpt with one full reading action", checks);
                     }
@@ -171,7 +171,7 @@ internal static partial class DesktopChecks
                         int remaining = body.Split('\n').Length - shown.Split('\n').Length;
                         Require(columns.Length == (w == 840 ? 1 : 2) && (i == 4 && w >= 1280 ? shown == body && slots.All(s => !s.Preview) :
                             remaining > 0 && body.StartsWith(shown + "\n", StringComparison.Ordinal) &&
-                            VisibleText(board).Any(t => Text(t) == $"另有 {remaining} 题 · 阅读全文 →") &&
+                            VisibleText(board).Any(t => Text(t) == $"另有 {remaining} 题 ›") &&
                             CardButtons(window).Any(b => AutomationProperties.GetName(b)?.Contains($"另有 {remaining} 题，阅读全文") == true)),
                             $"left then right in full question order, {remaining} remaining", checks);
                     }

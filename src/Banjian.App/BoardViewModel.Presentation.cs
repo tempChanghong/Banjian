@@ -37,17 +37,8 @@ internal sealed partial class BoardViewModel
         _followSchoolToday = _studyDate is null;
     }
 
-    private string _excerptLabel = "";
-    internal void UpdateBoardExcerpts(int count)
-    {
-        string label = count == 0 ? "" : $" · {count} 条预览";
-        if (_excerptLabel == label) return;
-        _excerptLabel = label;
-        Changed(nameof(BoardDateContext));
-    }
-
-    public string BoardDateContext => (IsStudyCompanion ? "本场自习" : !_schoolNotices ? "演示" :
-        _studyDate == _boardDate && !_followSchoolToday ? "自习指定" : BoardDateIsToday ? "今天" : "所选日期") + _excerptLabel;
+    public string BoardDateContext => IsStudyCompanion ? "本场自习" : !_schoolNotices ? "演示" :
+        _studyDate == _boardDate && !_followSchoolToday ? "自习指定" : BoardDateIsToday ? "今天" : "所选日期";
     internal DateTimeOffset SchoolNow => _schoolClock.GetUtcNow();
     private static string FormatBoardDate(DateOnly date) => $"{date.Month} 月 {date.Day} 日  {ChineseDate.GetDayName(date.DayOfWeek)}";
     public bool ShowBoardDateNavigation => !IsStudyCompanion && (!_schoolNotices || _noticeScreen is not null);

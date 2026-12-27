@@ -132,7 +132,7 @@ internal static partial class DesktopChecks
                 await RefreshWork([shortWork with { Body = massive }]);
                 var preview = CardButtons(window).Single();
                 Require(board.CaptureLayoutReplay().Pages.Single().Slots.Single().Preview &&
-                        VisibleText(preview).Any(label => Text(label).Contains("阅读全文", StringComparison.Ordinal)),
+                        HasReadingCue(preview),
                     $"{size} one oversized assignment becomes a labelled continuation instead of vanishing", checks);
                 await Invoke(preview);
                 await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
@@ -166,7 +166,8 @@ internal static partial class DesktopChecks
                 var pager = Named<Border>(window, "HomeworkPager");
                 var viewport = Named<Control>(window, "HomeworkMotionViewport");
                 Require(!display.Menu.IsOpen && model.DockLeft && model.BoardDistanceLargeActive &&
-                        Math.Abs(BoundsIn(pager, window).Left - BoundsIn(viewport, window).Left) < 1 &&
+                        (BoundsIn(Named<Control>(window, "BoardDock"), window).Contains(BoundsIn(pager, window).Center) ||
+                         Math.Abs(BoundsIn(pager, window).Left - BoundsIn(viewport, window).Left) < 1) &&
                         BoundsIn(Named<Button>(window, "PreviousBoardPage"), window).Right <
                             BoundsIn(Named<Button>(window, "NextBoardPage"), window).Left &&
                         board.CaptureLayoutReplay().CurrentPage == 1 && model.BoardDistanceActive,
@@ -227,7 +228,7 @@ internal static partial class DesktopChecks
                     var assignmentLabels = VisibleText(assignment).ToArray();
                     Rect WindowBounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
                     Require(plan.Pages is [{ Slots: [var slot] }] &&
-                            (slot.Preview ? assignmentLabels.Any(label => Text(label).Contains("阅读全文", StringComparison.Ordinal))
+                            (slot.Preview ? HasReadingCue(assignment)
                                 : IsCompleteText(assignmentLabels, homework)) &&
                             VisibleText(schoolNotice).Any(label => Text(label).Contains(action, StringComparison.Ordinal) &&
                                 label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed)) &&

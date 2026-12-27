@@ -37,7 +37,7 @@ internal static partial class DesktopChecks
                 {
                     Require(model.BoardOnePageActive, "Companion starts in one-page mode", checks);
                     Require(model.NoticeHeading == "学校通知 · 2 条" &&
-                            window.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == model.NoticeHeading),
+                            window.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == "2" && Avalonia.Automation.AutomationProperties.GetName(label) == model.NoticeHeading),
                         "Real study notices are labelled as school notices on the board", checks);
                     var home = Named<Button>(window, "ReturnToStudy");
                     var recall = Named<Button>(window, "RecallStudyDock");

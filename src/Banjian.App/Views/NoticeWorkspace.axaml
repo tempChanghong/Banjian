@@ -200,9 +200,11 @@
                   </MultiBinding>
                 </Button.IsVisible>
               </Button>
-              <Button x:Name="RefreshNoticesButton" Content="刷新通知" Classes="classroom-action quiet"
-                      IsVisible="{Binding NoticeConnectionActive}"
-                      AutomationProperties.AutomationId="RefreshNotices" Command="{Binding RefreshNoticesCommand}"/>
+              <Button x:Name="RefreshNoticesButton" Classes="classroom-action quiet" Width="48" Height="48" Padding="0"
+                      IsVisible="{Binding NoticeConnectionActive}" AutomationProperties.Name="刷新通知" ToolTip.Tip="刷新通知"
+                      AutomationProperties.AutomationId="RefreshNotices" Command="{Binding RefreshNoticesCommand}">
+                <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Refresh}" Foreground="{Binding $parent[Button].Foreground}"/>
+              </Button>
               <Button x:Name="OpenConnection" Content="连接学校" Classes="classroom-action primary"
                       IsVisible="{Binding !NoticeConnectionActive}" AutomationProperties.AutomationId="OpenNoticeConnection"
                       Command="{Binding OpenNoticeConnectionCommand}"/>

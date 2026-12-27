@@ -16,7 +16,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (card.Optional.Length > 0) hidden.Add("选做");
         if (copy.Carry == PreviewCarry.InReader) hidden.Add("需带");
         if (card.Submission.Length > 0) hidden.Add("提交");
-        return hidden.Count == 0 ? null : $"另有{string.Join("、", hidden)} · 阅读全文 →";
+        return hidden.Count == 0 ? null : $"另有{string.Join("、", hidden)} ›";
     }
 
     // Only break a run of individually numbered lines. Never infer exercises from prose.

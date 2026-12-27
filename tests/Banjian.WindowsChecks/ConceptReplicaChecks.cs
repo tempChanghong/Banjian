@@ -160,9 +160,13 @@ internal static partial class DesktopChecks
         foreach (string id in new[] { "DockNotices", "DockTools", "DockDisplay" })
         {
             var button = Named<Button>(window, id);
+            var icon = button.GetVisualDescendants().OfType<ClassroomIcon>().Single();
             Require(!string.IsNullOrEmpty(AutomationProperties.GetName(button)) &&
-                VisibleText(button).Any(text => !string.IsNullOrWhiteSpace(Text(text)) && WholeTextFits(text, button, window)),
-                $"{viewport} {id} has a readable label and accessible name", checks);
+                ToolTip.GetTip(button) is string tip && tip == AutomationProperties.GetName(button) &&
+                button.Bounds is { Width: >= 44, Height: >= 44 } &&
+                icon is { IsEffectivelyVisible: true, IsHitTestVisible: false, Focusable: false, Data: not null } &&
+                Math.Abs(BoundsIn(icon, button).Center.X - button.Bounds.Width / 2) <= 1,
+                $"{viewport} {id} has a centered icon, readable tooltip and accessible name", checks);
         }
 
         var headers = window.GetVisualDescendants().OfType<TextBlock>().Where(t =>
