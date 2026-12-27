@@ -208,6 +208,20 @@ internal static partial class DesktopChecks
             var reopenedModel = (BoardViewModel)reopened.DataContext!;
             Require(reopenedModel.AllCards.Single(card => card.SubjectId == "math").Deadline == expectedDisplay,
                 "The local card deadline survives closing and reopening the board", checks);
+            await Invoke(CardButtons(reopened).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "math"));
+            await WaitForNotice(() => reopenedModel.IsEditingBoardCard && reopenedModel.CanEditLiveDraft);
+            reopenedModel.BringText = "实验手册";
+            reopenedModel.BringDateText = "2028-02-29";
+            reopenedModel.SetCustomDueAt(new DateOnly(2028, 2, 29), 7, 30);
+            string leapDeadline = reopenedModel.DueAtText;
+            await WaitForNotice(() => reopenedModel.CanPublishLive);
+            await Invoke(Named<Button>(reopened, "LivePublish"));
+            await WaitForNotice(() => !reopenedModel.EntryOpen);
+            await Invoke(CardButtons(reopened).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "math"));
+            await WaitForNotice(() => reopenedModel.IsEditingBoardCard);
+            Require(reopenedModel.DueAtText == leapDeadline && reopenedModel.BringDateText == "2028-02-29" &&
+                    !reopenedModel.CanPublishLive,
+                "Re-editing a saved assignment keeps the exact deadline and carry date across years and leap days", checks);
             reopened.Close();
         }
 

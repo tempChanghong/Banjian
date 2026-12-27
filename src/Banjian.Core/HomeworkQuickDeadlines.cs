@@ -20,7 +20,9 @@ public static class HomeworkQuickDeadlines
         new("下周一 7:30", "07:30", DateRule: "next-weekday", Weekday: 1),
     ];
 
-    private static readonly Regex ExplicitOffset = new(@"(?:[Zz]|[+-]\d{2}:?\d{2})$", RegexOptions.CultureInvariant);
+    private static readonly Regex Timestamp = new(
+        @"^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?<offset> ?(?:[Zz]|[+-]\d{2}:?\d{2}))?$",
+        RegexOptions.CultureInvariant);
 
     public static HomeworkQuickDeadline[] Sanitize(JsonElement? raw)
     {
@@ -80,14 +82,13 @@ public static class HomeworkQuickDeadlines
         dueAt = default;
         if (string.IsNullOrWhiteSpace(value)) return false;
         string text = value.Trim();
-        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind | DateTimeStyles.AllowWhiteSpaces, out var parsed)) return false;
-        if (!ExplicitOffset.IsMatch(text))
-        {
-            // A wall-clock value without an offset belongs to the school's +08:00 clock.
-            parsed = new DateTimeOffset(DateTime.SpecifyKind(parsed.DateTime, DateTimeKind.Unspecified), SchoolOffset);
-        }
-        if (parsed.Year < 2000) return false;
+        // TryParse alone supplies missing dates from the machine's clock.
+        // Supply the school offset before parsing so invalid instants fail here.
+        var match = Timestamp.Match(text);
+        if (!match.Success) return false;
+        if (!match.Groups["offset"].Success) text += "+08:00";
+        if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
+            parsed.Year < 2000 || parsed.UtcTicks > DateTime.MaxValue.Ticks - SchoolOffset.Ticks) return false;
         dueAt = parsed;
         return true;
     }

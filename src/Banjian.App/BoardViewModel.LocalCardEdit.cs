@@ -150,7 +150,9 @@ internal sealed partial class BoardViewModel
             return;
         }
 
-        _localCardEdit = new(choice, CreateLocalCardDraft(card, choice));
+        // Board labels omit the year and seconds. Only sample cards without
+        // a saved record need to seed an editor from their display text.
+        _localCardEdit = new(choice, _localBoardEdits!.AppliedFor(choice) ?? CreateLocalCardDraft(card, choice));
         OpenEntry();
     }
 
