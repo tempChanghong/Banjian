@@ -28,7 +28,7 @@ internal sealed partial class BoardViewModel
     private CancellationTokenSource? _noticeRequest;
     private SchoolBoardSnapshot? _noticeSnapshot;
     private long _noticeReceivedAt;
-    private bool _noticeSnapshotExpired;
+    private DateOnly? _expiredBoardDate;
     private bool _noticeReadFailed;
     private NoticeRefreshSchedule _noticeRefresh = null!;
     private TimeSpan _noticeBackoff;
@@ -336,7 +336,7 @@ internal sealed partial class BoardViewModel
             }
             _noticeScreen = saved;
             _noticeSnapshot = null;
-            _noticeSnapshotExpired = false;
+            _expiredBoardDate = null;
             _noticeBackoff = default;
             _noticeRefresh.ClearRateLimit();
             _noticeRefresh.Reset();
@@ -402,7 +402,7 @@ internal sealed partial class BoardViewModel
                 if (previousNow > snapshot.ObservedAt) snapshot = snapshot with { ObservedAt = previousNow };
             }
             _noticeSnapshot = snapshot;
-            _noticeSnapshotExpired = false;
+            _expiredBoardDate = null;
             _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
             _noticeRefresh.ClearRateLimit();
@@ -427,46 +427,59 @@ internal sealed partial class BoardViewModel
             if (scopeChanged || failure is { Status: HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized })
             {
                 _noticeSnapshot = null;
-                _noticeSnapshotExpired = false;
+                _expiredBoardDate = null;
             }
             _noticeBackoff = TimeSpan.FromSeconds(Math.Clamp(_noticeBackoff.TotalSeconds * 2, 10, 60));
             bool rateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
             _noticeRefresh.Failed(_noticeBackoff, failure?.RetryAfter, rateLimited);
-            string status = _noticeSnapshotExpired ? ExpiredBoardStatus :
-                rateLimited ? RateLimitedBoardStatus :
-                _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
-                _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";
-            SetNoticeStatus(status, _noticeSnapshot is null ? "" : rateLimited ? "等待重试" : "离线缓存", readFailed: true);
+            ExpireNoticeSnapshot();
+            ShowNoticeReadFailure();
             if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally
         {
             if (_noticeRequest == request)
             {
+                _startupFirstReadPending = false;
                 UpdateBoard();
                 UpdateNoticeList();
             }
-            _startupFirstReadPending = false;
             EndNoticeRequest(request);
         }
     }
 
+    private void ShowNoticeReadFailure()
+    {
+        string status = NoticeRateLimited ? RateLimitedBoardStatus :
+            _expiredBoardDate == _boardDate ? ExpiredBoardStatus :
+            _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
+            _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";
+        SetNoticeStatus(status, _noticeSnapshot is null ? "" : NoticeRateLimited ? "等待重试" : "离线缓存", readFailed: true);
+    }
+
+    private bool ExpireNoticeSnapshot()
+    {
+        if (_noticeSnapshot is not { } snapshot ||
+            !_noticeRefresh.HasElapsed(_noticeReceivedAt, TimeSpan.FromMinutes(5))) return false;
+        // Notices may outlive a date change. Their old board's expiry is not the new board's status.
+        _expiredBoardDate = snapshot.Date;
+        _noticeSnapshot = null;
+        return true;
+    }
+
     private void UpdateNoticeList()
     {
+        if (ExpireNoticeSnapshot())
+        {
+            UpdateBoard();
+            if (_expiredBoardDate == _boardDate || _noticeReadFailed) ShowNoticeReadFailure();
+        }
         SchoolNotice[] visible;
         if (!_schoolNotices) visible = [DemoNotice];
         else if (_noticeSnapshot is { } snapshot)
         {
             TimeSpan elapsed = _schoolClock.GetElapsedTime(_noticeReceivedAt);
-            if (elapsed >= TimeSpan.FromMinutes(5))
-            {
-                _noticeSnapshot = null;
-                _noticeSnapshotExpired = true;
-                UpdateBoard();
-                SetNoticeStatus(ExpiredBoardStatus);
-                visible = [];
-            }
-            else visible = snapshot.Notices.Where(notice => notice.ExpiresAt is null || notice.ExpiresAt > snapshot.ObservedAt + elapsed).ToArray();
+            visible = snapshot.Notices.Where(notice => notice.ExpiresAt is null || notice.ExpiresAt > snapshot.ObservedAt + elapsed).ToArray();
         }
         else visible = [];
         if (Notices.SequenceEqual(visible)) return;
@@ -613,7 +626,7 @@ internal sealed partial class BoardViewModel
         StopNotices();
         _noticeScreen = null;
         _noticeSnapshot = null;
-        _noticeSnapshotExpired = false;
+        _expiredBoardDate = null;
         _schoolNotices = false;
         _boardDate = TrialBoard.Scope.Date;
         SetNoticeStatus("");
@@ -634,7 +647,7 @@ internal sealed partial class BoardViewModel
             SetConnectionFeedback("学校连接状态已变化，请重新核对。");
         }
         _noticeSnapshot = null;
-        _noticeSnapshotExpired = false;
+        _expiredBoardDate = null;
         try { _noticeProfile.Save(previous with { Session = null }); }
         catch (Exception error) when (IsNoticeStorageError(error))
         {

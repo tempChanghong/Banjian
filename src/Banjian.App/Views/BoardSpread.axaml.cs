@@ -22,6 +22,12 @@ internal sealed partial class BoardSpread : UserControl
             FitSummary();
         };
         UtilityActions.SizeChanged += (_, _) => FitSummary();
+        BoardDock.SizeChanged += (_, _) => FitReadingWing();
+        BoardActions.SizeChanged += (_, _) => FitReadingWing();
+        PreparationButton.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty) FitReadingWing();
+        };
         DataContextChanged += (_, _) => UpdateClock();
         BoardActions.PropertyChanged += (_, e) =>
         {
@@ -69,19 +75,35 @@ internal sealed partial class BoardSpread : UserControl
     private void FitActions()
     {
         double width = Bounds.Width;
-        // Keep entry and return together. The opposite corner can still fit Recall at 420 DIP
-        // unless a draft or pending receipt needs its own action.
-        double freeWidth = width - (RecoveryDockButton.IsVisible ? 110 : 0);
-        double available = freeWidth - (StudyDockReturn.IsVisible ? 92 : 0);
+        double available = width - (RecoveryDockButton.IsVisible ? 110 : 0) - (StudyDockReturn.IsVisible ? 92 : 0);
         bool small = available < 800, compact = available < 1080;
-        ReadingActions.IsVisible = DateGroup.IsVisible = !small;
+        bool moveFocus = small && (ReadingModes.IsKeyboardFocusWithin || NoticesDockButton.IsKeyboardFocusWithin || DateGroup.IsKeyboardFocusWithin);
+        ReadingModes.IsVisible = NoticesDockButton.IsVisible = DateGroup.IsVisible = !small;
         PreparationBadge.MinWidth = compact ? 22 : 44;
         PreparationUnit.Text = compact ? "" : " 条";
-        RecallDockButton.IsVisible = freeWidth >= (StudyDockReturn.IsVisible ? 410 : 380);
         CompactDates.IsVisible = small;
-        FitSummary();
         EntryIcon.IsVisible = !compact;
         BoardActions.Spacing = ReadingActions.Spacing = compact ? 4 : 8;
+        FitReadingWing();
+        if (moveFocus) ToolsDockButton.Focus();
+        FitSummary();
+    }
+
+    private void FitReadingWing()
+    {
+        // Keep both corners reachable. The pager can move to its own row, the tools cannot.
+        double room = BoardDock.Bounds.Width - BoardActions.Bounds.Width - PagerSlot.MinWidth - 2 * BoardDock.ColumnSpacing;
+        // Reserve two or four characters plus button padding; the hidden badge can have up to four digits.
+        const double shortRecall = 56, fullRecall = 88, badge = 84;
+        bool recall = room >= shortRecall;
+        bool keepBadge = PreparationButton.IsVisible && room >= shortRecall + ReadingWing.Spacing + badge;
+        bool reading = ReadingModes.IsVisible || keepBadge;
+        double captionRoom = room - (keepBadge ? ReadingWing.Spacing + badge : 0);
+        RecallCaption.Text = captionRoom < fullRecall ? "换侧" : "移到这边";
+        bool moveFocus = !recall && RecallDockButton.IsKeyboardFocusWithin || !reading && ReadingActions.IsKeyboardFocusWithin;
+        RecallDockButton.IsVisible = recall;
+        ReadingActions.IsVisible = reading;
+        if (moveFocus) ToolsDockButton.Focus();
     }
 
     private void FitSummary()
@@ -133,7 +155,6 @@ internal sealed partial class BoardSpread : UserControl
         // Move whole groups in visual and Tab order. Dates, text and icons stay LTR.
         Grid.SetColumn(BoardActions, left ? 0 : 2);
         Grid.SetColumn(ReadingWing, left ? 2 : 0);
-        PreparationSummary.HorizontalAlignment = left ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         Reverse(BoardDock);
         Reverse(BoardActions);
         Reverse(UtilityActions);

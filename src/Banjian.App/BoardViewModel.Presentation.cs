@@ -54,8 +54,8 @@ internal sealed partial class BoardViewModel
     private enum BoardSyncState { Hidden, Reading, EmptyWithNotices, Unavailable, Cached, RateLimited, Expired, Reconnect }
     private BoardSyncState BoardSync => !_schoolNotices ? BoardSyncState.Hidden
         : _noticeScreen is null ? BoardSyncState.Reconnect
-        : _noticeSnapshotExpired ? BoardSyncState.Expired
         : _noticeRefresh.RateLimited ? BoardSyncState.RateLimited
+        : _expiredBoardDate == _boardDate ? BoardSyncState.Expired
         : _noticeReadFailed ? HasBoardForSelectedDate ? BoardSyncState.Cached : BoardSyncState.Unavailable
         : !HasBoardForSelectedDate ? BoardSyncState.Reading
         : AllCards.Count == 0 && HasNotice ? BoardSyncState.EmptyWithNotices : BoardSyncState.Hidden;
@@ -202,6 +202,7 @@ internal sealed partial class BoardViewModel
         SetLiveSaveNotice("");
         UpdateLiveDate();
         ClearDetail();
+        if (_schoolNotices && ExpireNoticeSnapshot()) UpdateNoticeList();
         UpdateBoard();
         foreach (string property in new[] { nameof(BoardDateText), nameof(BoardDockDate), nameof(BoardDockTodayLabel), nameof(BoardDateIsToday), nameof(BoardEmptyText),
             nameof(ShowBoardCorrection), nameof(ShowDemoBoardNotice), nameof(BoardNoticeColumn), nameof(BoardNoticeColumnSpan) })
@@ -209,11 +210,16 @@ internal sealed partial class BoardViewModel
         if (_schoolNotices)
         {
             CancelNoticeRequest();
-            if (_noticeRefresh.RateLimited) NotifyBoardSync();
+            if (NoticeRateLimited)
+            {
+                ShowNoticeReadFailure();
+                NotifyBoardSync();
+            }
             else
             {
                 ResetNoticeNextRead();
-                SetNoticeStatus("正在读取所选日期的作业", "读取中…");
+                if (_expiredBoardDate == _boardDate || HasBoardForSelectedDate && _noticeReadFailed) ShowNoticeReadFailure();
+                else SetNoticeStatus("正在读取所选日期的作业", "读取中…");
             }
             if (CanRefreshNotices()) _ = ReadNoticesAsync();
         }

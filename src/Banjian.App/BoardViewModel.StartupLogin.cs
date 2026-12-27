@@ -140,7 +140,7 @@ internal sealed partial class BoardViewModel
     {
         _noticeScreen = null;
         _noticeSnapshot = null;
-        _noticeSnapshotExpired = false;
+        _expiredBoardDate = null;
         _schoolNotices = false;
         _boardDate = TrialBoard.Scope.Date;
         SetNoticeStatus("");
@@ -334,7 +334,7 @@ internal sealed partial class BoardViewModel
         _startupFirstReadPending = false;
         _noticeScreen = null;
         _noticeSnapshot = null;
-        _noticeSnapshotExpired = false;
+        _expiredBoardDate = null;
         _schoolNotices = false;
         _boardDate = TrialBoard.Scope.Date;
         SetNoticeStatus("");

@@ -313,10 +313,10 @@
         <Button x:Name="RecallDockButton" Classes="classroom-action dock-action quiet"
                 AutomationProperties.AutomationId="RecallDock" AutomationProperties.Name="将操作区移到这边"
                 ToolTip.Tip="将录入、日期和翻页移到这边" Click="RecallDock">
-          <TextBlock Text="移到这边"/>
+          <TextBlock x:Name="RecallCaption" Text="移到这边"/>
         </Button>
         <StackPanel x:Name="ReadingActions" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <StackPanel Orientation="Horizontal" Spacing="4">
+          <StackPanel x:Name="ReadingModes" Orientation="Horizontal" Spacing="4">
             <Button AutomationProperties.AutomationId="BoardModeOnePage" AutomationProperties.Name="{Binding BoardPrimaryTabText}"
                     Classes="classroom-action dock-action board-mode-button"
                     Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
@@ -334,7 +334,7 @@
               </Panel>
             </Button>
           </StackPanel>
-          <Button Classes="classroom-action dock-action" IsVisible="{Binding ShowPreparations}" Foreground="#B4D8C5"
+          <Button x:Name="PreparationButton" Classes="classroom-action dock-action" IsVisible="{Binding ShowPreparations}" Foreground="#B4D8C5"
                   Padding="3,0" VerticalContentAlignment="Stretch"
                   Command="{Binding OpenPreparationsCommand}"
                   AutomationProperties.AutomationId="OpenPreparations" AutomationProperties.Name="{Binding PreparationLabel}"
@@ -389,7 +389,7 @@
                     <Border Height="1" Background="{DynamicResource BoardRule}"/>
                     <StackPanel Spacing="6">
                       <Button Classes="classroom-action menu-row" Content="{Binding PreparationLabel}" IsVisible="{Binding ShowPreparations}"
-                              Click="OpenPreparationsFromTools"/>
+                              AutomationProperties.AutomationId="ToolsPreparations" Click="OpenPreparationsFromTools"/>
                       <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                         <Button Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardPrimaryTabActive}"
                                 Content="{Binding BoardPrimaryTabText}" Command="{Binding BoardPrimaryTabCommand}" Click="CloseToolsAfterCommand"/>

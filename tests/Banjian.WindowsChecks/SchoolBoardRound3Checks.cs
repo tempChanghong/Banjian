@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -79,6 +80,9 @@ internal static partial class DesktopChecks
     private sealed class MidnightClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2030, 11, 30, 15, 59, 0, TimeSpan.Zero);
+        private long _offset;
+        public override long GetTimestamp() => base.GetTimestamp() + _offset;
+        public void ExpireCache() => _offset += 300 * TimestampFrequency;
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
         public override DateTimeOffset GetUtcNow() => Now;
     }
@@ -130,7 +134,7 @@ internal static partial class DesktopChecks
                 },
                 new {
                     id = "art", type = "ASSIGNMENT", status = "PUBLISHED", boardDate = DateOnly.Parse(date).AddDays(-1).ToString("yyyy-MM-dd"),
-                    subject = new { id = "art", name = "美术" }, content = "跨日正文不可读", publishAt = clock.Now.AddMinutes(-1),
+                    subject = new { id = "art", name = "艺术与设计综合实践" }, content = "跨日正文不可读", publishAt = clock.Now.AddMinutes(-1),
                     contentJson = new { preparation = new { text = "水彩笔、画纸", date = tomorrow } },
                     targets = new[] { new { workspaceId = "art-group", workspace = new { type = "COURSE_GROUP", name = "美术走班 A 组" } } }
                 }
@@ -176,10 +180,12 @@ internal static partial class DesktopChecks
                 Require(materials.IsFocused, "the reader restores focus to the materials button", checks);
                 if (width >= 1080)
                 {
+                    var summary = BoundsIn(total, window);
                     await Recall(true);
                     CheckDockAlignment(window, checks);
                     await Snapshot(window, output, $"board-{width}-left.png");
                     await Recall(false);
+                    Require(BoundsIn(total, window) == summary, "Moving back restores the exact reminder position", checks);
                 }
 
                 async Task Recall(bool left)
@@ -193,6 +199,15 @@ internal static partial class DesktopChecks
                         Math.Abs(last.Right - dock.Bounds.Width) < 1 && first.Right + 4 <= last.Left &&
                         !model.EntryOpen && !model.NoticeCenterOpen,
                         $"{window.ClientSize.Width}: recall moves entry to the requested corner without opening it", checks);
+                    var controls = dock.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled && b.Focusable)
+                        .OrderBy(b => BoundsIn(b, dock).Left).ToArray();
+                    foreach (var (a, b) in controls.Zip(controls.Skip(1)))
+                    {
+                        var next = window.FocusManager!.FindNextElement(NavigationDirection.Next, new FindNextElementOptions { FocusedElement = a });
+                        Require(BoundsIn(a, dock).Right <= BoundsIn(b, dock).Left && next == b,
+                            $"Tab from {AutomationProperties.GetAutomationId(a)} reaches {AutomationProperties.GetAutomationId(b)} in screen order", checks);
+                    }
                 }
 
                 if (width == 840)
@@ -224,6 +239,9 @@ internal static partial class DesktopChecks
                                 .All(action => AutomationProperties.GetName(action)?.Contains(number) == true);
                     }).All(found => found), "the narrow overview distinguishes both math publications without opening them", checks);
                     var more = Named<Button>(window, "DockTools");
+                    Require(materials.IsEffectivelyVisible && BoundsIn(materials, window).Width >= 48 &&
+                            BoundsIn(materials, window).Right <= BoundsIn(more, window).Left,
+                        "420: the book bag keeps its own touch target without overlapping More", checks);
                     Require(BoundsIn(more, window).Left >= 0 && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
                         "compact actions stay on screen", checks);
                     await Recall(true);
@@ -232,6 +250,26 @@ internal static partial class DesktopChecks
                     menu.ShowAt(more);
                     await WaitForLayout();
                     var content = (Control)menu.Content!;
+                    var list = content.GetVisualDescendants().OfType<Button>()
+                        .Single(b => AutomationProperties.GetAutomationId(b) == "ToolsPreparations");
+                    await Invoke(list);
+                    await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(model.Detail == model.PreparationDetail && !menu.IsOpen, "More opens the same read-only list", checks);
+                    var reader = Named<ScrollViewer>(window, "DetailReader");
+                    reader.ScrollToEnd();
+                    await WaitForLayout();
+                    var subject = VisibleText(reader).Single(t => Text(t) == "艺术与设计综合实践");
+                    var group = VisibleText(reader).Single(t => Text(t) == "美术走班 A 组");
+                    Require(subject.TextLayout.TextLines.Count == 1 &&
+                            BoundsIn(subject, reader).Bottom <= BoundsIn(group, reader).Top &&
+                            BoundsIn(VisibleText(reader).First(t => Text(t) == "数学"), reader).Right <
+                            BoundsIn(VisibleText(reader).First(t => Text(t) == "直尺"), reader).Left,
+                        "A long subject takes one full line while short subjects keep their shared column", checks);
+                    await Snapshot(window, output, "preparations-420-left.png");
+                    model.CloseDetailCommand.Execute(null);
+                    await WaitForNotice(() => !window.IsReadingOverlayAnimating && more.IsFocused);
+                    menu.ShowAt(more);
+                    await WaitForLayout();
                     var notices = content.GetVisualDescendants().OfType<Button>()
                         .Single(b => AutomationProperties.GetAutomationId(b) == "ToolsNotices");
                     await Invoke(notices);
@@ -240,6 +278,14 @@ internal static partial class DesktopChecks
                     await WaitForNotice(() => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
                     Require(!menu.IsOpen && more.IsFocused, "Compact notices return focus to More on the chosen side", checks);
                     await Recall(false);
+                    await Invoke(materials);
+                    await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    clock.Now = clock.Now.AddMinutes(2);
+                    model.RefreshSchoolDate();
+                    await WaitForNotice(() => !model.HasDetail && !window.IsReadingOverlayAnimating && model.PreparationCount == 3);
+                    Require(more.IsFocused && model.Preparations?.DateRange == "12月1日起" && model.BoardDockDate == "12/1",
+                        "Midnight closes the old list, restores a stable dock target and loads the new carrying days", checks);
+                    clock.Now = clock.Now.AddMinutes(-2);
                     return;
                 }
                 var first = model.AllCards[0];
@@ -338,10 +384,35 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.ShowBoardSyncRetry);
                 Require(model.ShowBoardSyncInline && model.AllCards.Count == 3 && model.ShowPreparations,
                     "a truncated response preserves both parts of the last complete board", checks);
+                await Invoke(Named<Button>(window, "BoardPreviousDate"));
+                Require(model.PreparationCount is null && model.AllCards.Count == 0 && !materials.IsEffectivelyVisible,
+                    "Switching dates while offline clears the other day's list and badge", checks);
+                await Invoke(Named<Button>(window, "BoardToday"));
+                await WaitForNotice(() => model.ShowBoardSyncInline && model.PreparationCount == 3);
+                await Invoke(materials);
+                await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                clock.ExpireCache();
+                await WaitForNotice(() => model.BoardSyncTitle == "缓存已过期" && !window.IsReadingOverlayAnimating);
+                Require(!model.HasDetail && model.PreparationCount is null && !materials.IsEffectivelyVisible &&
+                        model.AllCards.Count == 0 && Named<Button>(window, "DockTools").IsFocused,
+                    "Expired reminders and homework clear together and restore focus to More", checks);
+                await Invoke(Named<Button>(window, "BoardPreviousDate"));
+                await WaitForNotice(() => feed.LastFeedDate == "2030-11-29" && model.ShowBoardSyncRetry);
+                Require(model.BoardSyncTitle == "暂未同步作业" && !model.ShowPreparations && !model.HasDetail,
+                    "An offline date with no data does not inherit another day's expired cache", checks);
+                await Snapshot(window, output, "offline-previous.png");
+                await Invoke(Named<Button>(window, "BoardToday"));
+                Require(model.BoardSyncTitle == "缓存已过期" && !model.ShowPreparations,
+                    "Returning offline to the expired date retains its warning without restoring stale content", checks);
+                await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 truncated = false;
                 await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
                 model.RefreshNoticesCommand.Execute(null);
                 await WaitForNotice(() => !model.ShowBoardSyncRetry && model.RefreshNoticesCommand.CanExecute(null));
+                Require(model.Preparations?.DateRange == "11月29日起" && model.PreparationCount == 3 &&
+                        model.AllCards.Count == 3 && !model.HasDetail, "Reconnect restores only the selected date and leaves the old list closed", checks);
+                await Invoke(Named<Button>(window, "BoardToday"));
+                await WaitForNotice(() => feed.LastFeedDate == "2030-11-30" && model.AllCards.Count == 3);
                 await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 await WaitForNotice(() => feed.LastFeedDate == "2030-11-29" && model.AllCards.Count == 3);
                 await Invoke(Named<Button>(window, "BoardNextDate"));

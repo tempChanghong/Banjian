@@ -537,6 +537,7 @@ internal sealed partial class MainWindow : Window
     {
         bool Available(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
             button.Focusable && TopLevel.GetTopLevel(button) == this;
+        bool fromPreparations = opener?.Command == Model.OpenPreparationsCommand;
         // School content belongs to its reading scope. The tools button survives disconnect.
         if (opener is not null && opener.Scope != Model.ReadingScope &&
             AutomationProperties.GetAutomationId(opener.Button) != "DockTools") opener = null;
@@ -544,6 +545,9 @@ internal sealed partial class MainWindow : Window
             SameBoardItem(source.Item, source.Button.CommandParameter) && source.Button.Focus()) return;
 
         Button[] buttons = BoardSurface.GetVisualDescendants().OfType<Button>().Where(Available).ToArray();
+        // The list may have closed on midnight rollover, expiry or a resize that hid its badge.
+        if (fromPreparations && buttons.FirstOrDefault(button =>
+                AutomationProperties.GetAutomationId(button) == "DockTools")?.Focus() == true) return;
         if (opener is { Item: not null } candidate &&
             buttons.FirstOrDefault(button => button.Command == candidate.Command &&
                 SameBoardItem(candidate.Item, button.CommandParameter))?.Focus() == true) return;
