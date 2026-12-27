@@ -35,7 +35,11 @@ public sealed record SchoolAssignment(string Id, string SubjectId, string Subjec
 }
 
 public sealed record SchoolPreparation(string PublicationId, DateOnly BoardDate, DateOnly Date,
-    string Subject, string CourseGroups, string Items);
+    string Subject, string CourseGroups, string Items)
+{
+    // Only compare known single destinations within the current screen's scope.
+    public string? SingleWorkspaceId { get; init; }
+}
 
 public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
     DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt)
@@ -171,7 +175,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     }
                     if (assignment.BringDate is { } day && day >= date && !string.IsNullOrWhiteSpace(assignment.Bring))
                         preparations.Add((new(id, sourceDate, day, assignment.Subject, assignment.CourseGroups,
-                            assignment.Bring), assignment.PublishAt));
+                            assignment.Bring) { SingleWorkspaceId = targets.Length == 1 ? targets[0] : null }, assignment.PublishAt));
                 }
             }
             string? nextCursor = result.GetProperty("nextAfterId").GetString();

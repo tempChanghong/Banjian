@@ -14,6 +14,7 @@ internal sealed record BoardCard(string SubjectId, string Subject, string Title,
     public bool HasCorrection => Correction.Length > 0;
     public DateTimeOffset? DueAt { get; init; }
     public bool HasDeadline => Deadline.Length > 0;
+    public PreparationRow[]? PreparationRows { get; init; }
     public bool IsFeatured => CourseId is null && SubjectId == "math";
     // Compact only the formatted board date. Keep the original in the reader and accessible name.
     private static string ShortDate(string date) => date.Contains(" 月 ", StringComparison.Ordinal)

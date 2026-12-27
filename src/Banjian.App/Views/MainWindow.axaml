@@ -259,10 +259,44 @@
                                                IsVisible="{Binding Detail.Deadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="FullAssignmentBody" Text="{Binding Detail.Body}"
+                                           IsVisible="{Binding Detail.PreparationRows, Converter={x:Static ObjectConverters.IsNull}}"
                                            FontSize="{Binding ReaderBodySize}"
                                            LineHeight="{Binding ReaderLineHeight}"
                                            Foreground="{DynamicResource ClassroomControlText}"
                                            TextWrapping="Wrap" />
+                                    <ItemsControl ItemsSource="{Binding Detail.PreparationRows}"
+                                                  IsVisible="{Binding Detail.PreparationRows, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                  AutomationProperties.Name="需带清单">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="9" Margin="0,0,0,12">
+                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="0,6,0,0"
+                                                          IsVisible="{Binding Day, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                        <TextBlock Text="{Binding Day}" Foreground="#B4D8C5"
+                                                                   FontSize="{Binding $parent[Window].DataContext.ReaderBodySize}"
+                                                                   FontWeight="{x:Static views:BoardTypography.Heading}"/>
+                                                        <Border Grid.Column="1" Height="1" VerticalAlignment="Center" Background="{DynamicResource BoardRule}"/>
+                                                    </Grid>
+                                                    <Grid ColumnDefinitions="*,4*" ColumnSpacing="16">
+                                                        <TextBlock Text="{Binding Course}" Foreground="#F2B56B" TextWrapping="Wrap"
+                                                                   FontSize="{Binding $parent[Window].DataContext.ReaderBodySize}"
+                                                                   LineHeight="{Binding $parent[Window].DataContext.ReaderLineHeight}"/>
+                                                        <StackPanel Grid.Column="1" Spacing="4">
+                                                            <TextBlock Text="{Binding Groups}" Foreground="#B2D3E3" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Groups, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                       FontSize="{Binding $parent[Window].DataContext.ReaderNoteSize}"/>
+                                                            <TextBlock Text="{Binding Items}" Foreground="{DynamicResource ClassroomControlText}"
+                                                                       FontSize="{Binding $parent[Window].DataContext.ReaderBodySize}"
+                                                                       LineHeight="{Binding $parent[Window].DataContext.ReaderLineHeight}" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding Source}" Foreground="#C8CEC6" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Source, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                       FontSize="{Binding $parent[Window].DataContext.ReaderNoteSize}"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                     <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailCorrection" Text="{Binding Detail.Correction, StringFormat='更正  {0}'}" TextWrapping="Wrap"
                                                Foreground="#FFAE91" IsVisible="{Binding Detail.HasCorrection}" />
                                     <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailOptional" Foreground="#F5CD92" Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"

@@ -163,6 +163,8 @@ internal static partial class DesktopChecks
                 await Invoke(confirm);
                 await WaitForNotice(() => !model.NoticeConnectionOpen && !model.NoticeCenterOpen &&
                     !model.NoticeConnectionActive && model.AllCards.Count == 6 && tools.IsFocused);
+                Require(!model.ShowPreparations && model.PreparationCount is null && model.PreparationLabel == "",
+                    $"{size}: disconnect removes the previous list without claiming there are zero reminders", checks);
                 var workspace = new SchoolEntryWorkspace(profile, scope);
                 Require(!File.Exists(sessionFile) && workspace.Drafts.Single().Body == draft &&
                     workspace.Results.Single() is { State: SchoolEntryState.Pending } result && result.RequestId == pending.RequestId &&

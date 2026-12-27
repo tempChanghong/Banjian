@@ -84,6 +84,25 @@ internal static partial class DesktopChecks
                     $"{key} keeps {rows.Length} complete assignments in order without gaps or overlaps", checks);
                 if (key == "classroom")
                 {
+                    var summary = window.GetVisualDescendants().OfType<PreparationSummaryPanel>().Single();
+                    var original = (TextBlock)summary.Children[0];
+                    var total = (TextBlock)summary.Children[1];
+                    Require(model.PreparationCount == 6 && model.PreparationLabel == "本板需带提醒 6 条" &&
+                            original.Bounds.Width > 0 && total.Bounds.Width == 0 &&
+                            Text(original).Contains("本板需带提醒") && Text(original).Contains("实验记录本") &&
+                            !Text(original).Contains('·') && Text(VisibleText(Named<Button>(window, "OpenPreparations")).Single()) == "6 条",
+                        "Identical reminders retain the limited scope and six-record badge", checks);
+                    summary.MaxWidth = original.Bounds.Width - 8;
+                    await WaitForLayout();
+                    Require(total.Bounds.Width > 0 && original.Bounds.Width == 0 && Text(total).Contains("本板有 6 条需带提醒"),
+                        "A short slot switches to a complete count instead of clipping original text", checks);
+                    summary.MaxWidth = 40;
+                    await WaitForLayout();
+                    Require(total.Bounds.Width == 0 && original.Bounds.Width == 0 && Named<Button>(window, "OpenPreparations").IsEffectivelyEnabled,
+                        "When neither summary fits the full list stays reachable", checks);
+                    summary.ClearValue(Control.MaxWidthProperty);
+                    await WaitForLayout();
+                    Require(original.Bounds.Width > 0, "Widening the slot restores the complete reminder", checks);
                     var boxes = slots.Select(s => s.Bounds).ToArray();
                     Require(boxes[0].X == boxes[3].X && boxes[3].X == boxes[4].X &&
                             boxes[0].Bottom == boxes[3].Y && boxes[3].Bottom == boxes[4].Y &&

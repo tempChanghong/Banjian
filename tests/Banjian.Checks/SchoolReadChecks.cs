@@ -1,4 +1,5 @@
 using Banjian.Core;
+using Banjian;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -13,6 +14,7 @@ internal static class SchoolReadChecks
 
     public static async Task RunAsync()
     {
+        CheckPreparationList();
         await ReadOptionalMetadataAsync();
         await ReadBoardAndPreparationsAsync();
         await RejectMismatchedDateAsync();
@@ -24,6 +26,39 @@ internal static class SchoolReadChecks
         await ReadPublicationHistoryAsync();
         await ReadRetryAfterAsync();
         await SchoolPublicationEditChecks.RunAsync();
+    }
+
+    private static void CheckPreparationList()
+    {
+        var snapshot = new SchoolBoardSnapshot(BoardDate, [], [], ServerTime, null) { IncludesPreparations = true };
+        PreparationList Show(params SchoolPreparation[] records) =>
+            PreparationList.Create(snapshot with { Preparations = records });
+        var first = new SchoolPreparation("one", BoardDate, BoardDate, "数学", "", "下雨不用带直尺") { SingleWorkspaceId = "room" };
+        var next = first with { PublicationId = "two", Subject = "物理" };
+        var grouped = next with { CourseGroups = "实验 B 班" };
+        var single = Show(grouped);
+        Require(single.Context == "11月30日  物理（实验 B 班）" && single.Original == first.Items &&
+                single.Detail.PreparationRows is [{ Course: "物理", Groups: "实验 B 班", Items: "下雨不用带直尺" }],
+            "A single reminder preserves its group and the teacher's conditional text");
+        var same = Show(first, next);
+        Require(same.Original == first.Items && same.Label == "需带提醒 2 条" &&
+                same.Detail.PreparationRows is [{ Day: "11月30日", Course: "数学" }, { Day: "", Course: "物理" }],
+            "Same-scope identical reminders share a summary but keep both records under one date");
+        foreach (var different in new[] { grouped, next with { Items = "直尺" }, next with { SingleWorkspaceId = "other" },
+                     next with { SingleWorkspaceId = null }, next with { BoardDate = BoardDate.AddDays(-1) } })
+        {
+            var list = Show(first, different);
+            Require(list.Original == "" && list.CountText == "有 2 条需带提醒" && list.DateRange == "11月30日",
+                "Different content, course groups, dates of origin or screen targets never inherit the first reminder");
+        }
+        var across = Show(first, next with { Date = new(2031, 1, 2), BoardDate = BoardDate.AddDays(-1) });
+        Require(across.DateRange == "2030年11月30日起" && across.Original == "" &&
+                across.Detail.PreparationRows is [_, { Day: "2031年1月2日", Source: "来自2030年11月29日的作业" }],
+            "Across years the list separates carrying days from source dates");
+        var local = PreparationList.Create(snapshot with { IncludesPreparations = false });
+        Require(local.Label == "本板需带提醒 0 条" && local.Detail.Body.Contains("本板暂无") &&
+                Show().Detail.Body.Contains("暂无已发布") && Show().CountText == "",
+            "Empty board-only and extended lists explain their scope without an empty summary");
     }
 
     private static async Task ReadBoardAndPreparationsAsync()
@@ -55,7 +90,8 @@ internal static class SchoolReadChecks
             board.Assignments.Single(a => a.Id == "first").CourseGroups == "实验 A 班" &&
             board.Assignments.Single(a => a.Id == "second").CourseGroups == "",
             "one publication across two targets is distinct from another publication of the same subject");
-        Require(board.Preparations is [{ PublicationId: "prior" }, { PublicationId: "first", CourseGroups: "实验 A 班" }],
+        Require(board.Preparations is [{ PublicationId: "prior", SingleWorkspaceId: "class" },
+                { PublicationId: "first", CourseGroups: "实验 A 班", SingleWorkspaceId: null }],
             "cross-day list excludes expired, unpublished and out-of-scope materials without adding homework");
         string complete = response;
         string marker = Assignment("marker", """{"kind":"NO_HOMEWORK","version":1}""")

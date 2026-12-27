@@ -132,10 +132,10 @@ internal static partial class DesktopChecks
                     id = "art", type = "ASSIGNMENT", status = "PUBLISHED", boardDate = DateOnly.Parse(date).AddDays(-1).ToString("yyyy-MM-dd"),
                     subject = new { id = "art", name = "美术" }, content = "跨日正文不可读", publishAt = clock.Now.AddMinutes(-1),
                     contentJson = new { preparation = new { text = "水彩笔、画纸", date = tomorrow } },
-                    targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } }
+                    targets = new[] { new { workspaceId = "art-group", workspace = new { type = "COURSE_GROUP", name = "美术走班 A 组" } } }
                 }
             ];
-            return new { boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room", "group" },
+            return new { boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room", "group", "art-group" },
                 nextAfterId = (string?)null, includesPreparations = true, total = 4, items };
         }
 
@@ -154,9 +154,21 @@ internal static partial class DesktopChecks
                 var initialDock = CheckDockAlignment(window, checks);
                 await Snapshot(window, output, $"board-{width}.png");
                 var materials = Named<Button>(window, "OpenPreparations");
+                var spread = window.GetVisualDescendants().OfType<BoardSpread>().Single();
+                var total = spread.FindControl<TextBlock>("PreparationTotal")!;
+                Require(model.PreparationLabel == "需带提醒 3 条" && AutomationProperties.GetName(materials) == model.PreparationLabel &&
+                        Text(total).Contains("11月30日起") && Text(total).Contains("有 3 条需带提醒") &&
+                        !Text(total).Contains('·') && (width < 1080 || total.Bounds.Width > 0),
+                    "Cross-day reminders show the earliest carrying date and a record count", checks);
                 await Invoke(materials);
-                Require(model.Detail?.Body.Contains("水彩笔、画纸") == true && !model.Detail.Body.Contains("跨日正文") &&
-                    model.PreparationLabel == "需带 · 3", "cross-day materials open in the reader without unrelated homework", checks);
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                var lines = VisibleText(Named<ScrollViewer>(window, "DetailReader")).Select(Text).ToArray();
+                Require(lines.Count(s => s == "直尺") == 2 && lines.Count(s => s == "11月30日") == 1 &&
+                        lines.Contains("12月1日") && lines.Contains("美术走班 A 组") &&
+                        lines.Contains("水彩笔、画纸") && lines.Contains("来自11月29日的作业") &&
+                        lines.All(s => !s.Contains("跨日正文")) && !model.ShowDetailHistory && !model.ShowReadingSteps,
+                    "The reader groups every original reminder by day without exposing unrelated homework", checks);
+                await Snapshot(window, output, $"preparations-{width}.png");
                 Require(!Named<Button>(window, "DetailEdit").IsEffectivelyVisible, "Materials are never an edit destination", checks);
                 model.CloseDetailCommand.Execute(null);
                 await WaitForLayout();

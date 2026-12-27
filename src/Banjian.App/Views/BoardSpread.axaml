@@ -341,7 +341,7 @@
                   ToolTip.Tip="{Binding PreparationLabel}">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.Backpack}" Foreground="{Binding $parent[Button].Foreground}"/>
-              <TextBlock Text="{Binding PreparationCount}" MinWidth="22" TextAlignment="Center" VerticalAlignment="Center"/>
+              <TextBlock x:Name="PreparationBadge" MinWidth="22" TextAlignment="Center" VerticalAlignment="Center"><Run Text="{Binding PreparationCount}"/><Run x:Name="PreparationUnit"/></TextBlock>
             </StackPanel>
           </Button>
           <Button x:Name="NoticesDockButton" Width="48" Height="48" Padding="0" Classes="classroom-action dock-action"
@@ -359,9 +359,19 @@
         </StackPanel>
       </StackPanel>
       <Grid Grid.Column="1" x:Name="PagerSlot" MinWidth="112" ClipToBounds="True">
-        <TextBlock x:Name="PreparationSummary" Text="{Binding PreparationSummary}" Margin="6,0"
-                 HorizontalAlignment="Center" Foreground="#C5DDCD" FontSize="17" VerticalAlignment="Center"
-                 TextTrimming="CharacterEllipsis" ClipToBounds="True"/>
+        <views:PreparationSummaryPanel x:Name="PreparationSummary" Margin="6,0" HorizontalAlignment="Center"
+                 VerticalAlignment="Center" ClipToBounds="True" IsHitTestVisible="False" IsVisible="{Binding ShowPreparations}">
+          <TextBlock x:Name="PreparationOriginal" Foreground="#B4D8C5" ClipToBounds="True"
+                     IsVisible="{Binding Preparations.Original, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Run Text="{Binding Preparations.Context}"/><Run Text="   "/><Run Text="{Binding Preparations.Original}"
+                 Foreground="{DynamicResource ClassroomControlText}" FontWeight="{x:Static views:BoardTypography.Emphasis}"/>
+          </TextBlock>
+          <TextBlock x:Name="PreparationTotal" Foreground="#B4D8C5" ClipToBounds="True"
+                     IsVisible="{Binding Preparations.CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Run Text="{Binding Preparations.DateRange}"/><Run Text="  "/><Run Text="{Binding Preparations.CountText}"
+                 Foreground="{DynamicResource ClassroomControlText}" FontWeight="{x:Static views:BoardTypography.Emphasis}"/>
+          </TextBlock>
+        </views:PreparationSummaryPanel>
         <StackPanel x:Name="UtilityActions" HorizontalAlignment="{Binding DockAlignment}" Orientation="Horizontal"
                     Spacing="8" VerticalAlignment="Center">
           <Button x:Name="ToolsDockButton" Width="48" Height="48" Padding="0" Classes="classroom-action dock-action"

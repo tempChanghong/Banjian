@@ -59,7 +59,7 @@ internal sealed partial class BoardSpread : UserControl
             BoardClock.FontSize = 49 * scale;
             BoardClock.LetterSpacing = -.02 * BoardClock.FontSize;
             DateContext.FontSize = Math.Max(12, 14 * scale);
-            PreparationSummary.FontSize = Math.Clamp(16 * scale, 16, 22);
+            PreparationOriginal.FontSize = PreparationTotal.FontSize = Math.Clamp(16 * scale, 16, 22);
             FitActions();
             RecoveryScroll.MaxHeight = Math.Clamp(Bounds.Height - 122, 80, 360);
             DisplayScroll.MaxHeight = MoreScroll.MaxHeight = Math.Max(115, Bounds.Height - 86);
@@ -75,6 +75,8 @@ internal sealed partial class BoardSpread : UserControl
         double available = freeWidth - (StudyDockReturn.IsVisible ? 92 : 0);
         bool small = available < 800, compact = available < 1080;
         ReadingActions.IsVisible = DateGroup.IsVisible = !small;
+        PreparationBadge.MinWidth = compact ? 22 : 44;
+        PreparationUnit.Text = compact ? "" : " 条";
         RecallDockButton.IsVisible = freeWidth >= (StudyDockReturn.IsVisible ? 410 : 380);
         CompactDates.IsVisible = small;
         FitSummary();
@@ -85,7 +87,6 @@ internal sealed partial class BoardSpread : UserControl
     private void FitSummary()
     {
         double occupied = UtilityActions.Bounds.Width;
-        PreparationSummary.IsVisible = PagerSlot.Bounds.Width - occupied >= 260;
         PreparationSummary.Margin = BoardActions.HorizontalAlignment == HorizontalAlignment.Left
             ? new Thickness(occupied + 6, 0, 6, 0) : new Thickness(6, 0, occupied + 6, 0);
     }
