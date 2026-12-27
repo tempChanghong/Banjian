@@ -67,6 +67,7 @@ internal sealed partial class MainWindow : Window
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
         DetailEdit.Click += (_, _) => _entryCardOpener = _boardOverlayOpener;
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
+        DetailReader.ScrollChanged += (_, _) => TrackPreparationPosition();
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, OnWindowGotFocus, RoutingStrategies.Bubble);
@@ -438,7 +439,9 @@ internal sealed partial class MainWindow : Window
         DiscardOutdatedReadingExit(args.PropertyName);
         if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDateText))
             PruneReaderOffsets();
-        if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
+        if (args.PropertyName == nameof(BoardViewModel.Preparations) && !Model.IsReadingPreparations)
+            _preparationAnchor = null;
+        if (args.PropertyName == nameof(BoardViewModel.Detail))
             SyncDetailScroll();
         if (args.PropertyName is nameof(BoardViewModel.SelectedHistoryRow) or nameof(BoardViewModel.HistoryLoading))
             HistoryPanel.SyncReader(Model);
@@ -464,6 +467,7 @@ internal sealed partial class MainWindow : Window
 
     private void ReadUpdatedFromStart(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
     {
+        if (Model.IsReadingPreparations) ResetPreparationPosition();
         DetailReader.Focus();
         DetailReader.ScrollToHome();
         Model.AcknowledgeDetailUpdate();
@@ -475,6 +479,7 @@ internal sealed partial class MainWindow : Window
         {
             _readerScope = Model.ReadingScope;
             _detailPositions.Clear();
+            ResetPreparationPosition();
         }
         _detailPositions.Retain(Model.AllCards.Select(c => c.RecordId));
     }
@@ -482,7 +487,10 @@ internal sealed partial class MainWindow : Window
     private void SyncDetailScroll()
     {
         PruneReaderOffsets();
-        _detailPositions.Switch(DetailReader, Model.Detail?.RecordId);
+        // A real assignment can also have the ID "preparations". Even an empty list is a separate reader.
+        bool list = Model.IsReadingPreparations;
+        _detailPositions.Switch(DetailReader, list ? null : Model.Detail?.RecordId);
+        SyncPreparationPosition(list);
     }
 
     private void UpdateBoardOverlayFocus()

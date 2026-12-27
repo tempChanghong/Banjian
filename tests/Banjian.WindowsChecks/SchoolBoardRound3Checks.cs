@@ -96,6 +96,8 @@ internal static partial class DesktopChecks
         using var stop = new CancellationTokenSource();
         var clock = new MidnightClock();
         bool truncated = false, passed = false;
+        string[] extra = [];
+        bool corrected = false;
         var feed = new EntryReceiptFeed
         {
             EditBaseline = EditFixtureBaseline.WithPreparation,
@@ -123,11 +125,18 @@ internal static partial class DesktopChecks
         object Board(string date)
         {
             var tomorrow = DateOnly.Parse(date).AddDays(1).ToString("yyyy-MM-dd");
+            object Reminder(string id) => new
+            {
+                id, type = "ASSIGNMENT", status = "PUBLISHED", boardDate = DateOnly.Parse(date).AddDays(-1).ToString("yyyy-MM-dd"),
+                subject = new { id = "art", name = "美术" }, content = "跨日正文不可读", publishAt = clock.Now.AddMinutes(-1),
+                contentJson = new { preparation = new { text = corrected && id == "3" ? "第 3 组改带水粉颜料" : $"第 {id} 组带素描本和铅笔", date = tomorrow } },
+                targets = new[] { new { workspaceId = "art-group", workspace = new { type = "COURSE_GROUP", name = "美术走班" } } }
+            };
             object[] items = truncated ? [] : [
                 feed.EditPublication(EditFixtureBaseline.WithPreparation, date),
                 feed.EditPublication(EditFixtureBaseline.WithPreparation, date, "edit-second"),
                 new {
-                    id = "physics", type = "ASSIGNMENT", status = "PUBLISHED", boardDate = date,
+                    id = "preparations", type = "ASSIGNMENT", status = "PUBLISHED", boardDate = date,
                     subject = new { id = "physics", name = "物理" }, content = "画出小车的速度与时间关系图。",
                     publishAt = clock.Now.AddMinutes(-1), dueAt = clock.Now.AddHours(9),
                     targets = new[] { new { workspaceId = "group", workspace = new { type = "COURSE_GROUP", name = "实验 A 班" } } }
@@ -137,10 +146,11 @@ internal static partial class DesktopChecks
                     subject = new { id = "art", name = "艺术与设计综合实践" }, content = "跨日正文不可读", publishAt = clock.Now.AddMinutes(-1),
                     contentJson = new { preparation = new { text = "水彩笔、画纸", date = tomorrow } },
                     targets = new[] { new { workspaceId = "art-group", workspace = new { type = "COURSE_GROUP", name = "美术走班 A 组" } } }
-                }
+                },
+                .. extra.Select(Reminder)
             ];
             return new { boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room", "group", "art-group" },
-                nextAfterId = (string?)null, includesPreparations = true, total = 4, items };
+                nextAfterId = (string?)null, includesPreparations = true, total = 4 + extra.Length, items };
         }
 
         async Task Verify(int width, int height)
@@ -256,11 +266,12 @@ internal static partial class DesktopChecks
                     await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                     Require(model.Detail == model.PreparationDetail && !menu.IsOpen, "More opens the same read-only list", checks);
                     var reader = Named<ScrollViewer>(window, "DetailReader");
+                    var day = Named<TextBlock>(window, "PreparationDay");
                     reader.ScrollToEnd();
                     await WaitForLayout();
                     var subject = VisibleText(reader).Single(t => Text(t) == "艺术与设计综合实践");
                     var group = VisibleText(reader).Single(t => Text(t) == "美术走班 A 组");
-                    Require(subject.TextLayout.TextLines.Count == 1 &&
+                    Require(!day.IsEffectivelyVisible && subject.TextLayout.TextLines.Count == 1 &&
                             BoundsIn(subject, reader).Bottom <= BoundsIn(group, reader).Top &&
                             BoundsIn(VisibleText(reader).First(t => Text(t) == "数学"), reader).Right <
                             BoundsIn(VisibleText(reader).First(t => Text(t) == "直尺"), reader).Left,
@@ -280,11 +291,84 @@ internal static partial class DesktopChecks
                     await Recall(false);
                     await Invoke(materials);
                     await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(reader.Offset.Y > 0 && Math.Abs(reader.Offset.Y + reader.Viewport.Height - reader.Extent.Height) < 1,
+                        "The book bag resumes the same list previously read through More", checks);
+                    model.CloseDetailCommand.Execute(null);
+                    await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                    await Invoke(CardButtons(window).Single(b => b.CommandParameter is BoardCard { RecordId: "preparations" }));
+                    await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(reader.Offset.Y < 1 && !day.IsEffectivelyVisible && AutomationProperties.GetName(reader) == "作业全文",
+                        "A publication named preparations never inherits the list's position or date", checks);
+                    model.CloseDetailCommand.Execute(null);
+                    await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                    await Invoke(materials);
+                    await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(reader.Offset.Y > 0 && AutomationProperties.GetName(reader) == "需带清单",
+                        "Reading an assignment with a colliding ID does not overwrite the list's position", checks);
+
+                    async Task RefreshReminders(params string[] ids)
+                    {
+                        extra = ids;
+                        model.RefreshNoticesCommand.Execute(null);
+                        await WaitForNotice(() => model.PreparationCount == ids.Length + 3 && model.RefreshNoticesCommand.CanExecute(null));
+                        await WaitForLayout();
+                    }
+
+                    await RefreshReminders("2", "3", "4", "5");
+                    await Invoke(Named<Button>(window, "ReadUpdatedFromStart"));
+                    Require(reader.Offset.Y < 1 && !day.IsEffectivelyVisible, "From start clears the saved row and floating date", checks);
+                    double ThirdGroup() => BoundsIn(VisibleText(reader).Single(t => Text(t).StartsWith("第 3 组")), reader).Top;
+                    reader.Offset = new Vector(0, ThirdGroup() - 24);
+                    await WaitForLayout();
+                    var before = ThirdGroup();
+                    double oldOffset = reader.Offset.Y;
+                    Require(day.IsEffectivelyVisible && day.Text == "12月1日" && before is > 0 and < 40,
+                        "While a day heading is above the viewport, its carrying date stays beside the title", checks);
+                    await RefreshReminders("1", "2", "3", "4", "5");
+                    Require(model.DetailUpdated && reader.Offset.Y > oldOffset && Math.Abs(ThirdGroup() - before) < 1,
+                        "Adding an earlier reminder keeps the exact publication in place within repeated subject names", checks);
+                    await Snapshot(window, output, "preparations-resumed.png");
+                    await RefreshReminders("3", "4", "5");
+                    Require(Math.Abs(ThirdGroup() - before) < 1,
+                        "Moving the day heading onto the current item does not move its body", checks);
+                    reader.Offset -= new Vector(0, 44);
+                    await WaitForLayout();
+                    Require(!day.IsEffectivelyVisible, "The inline date takes over when scrolled back into view", checks);
+                    await RefreshReminders("2", "3", "4", "5");
+                    Require(day.IsEffectivelyVisible && ThirdGroup() is > 0 and < 48,
+                        "A moved date heading does not pull the previous reminder into view", checks);
+                    reader.Offset += new Vector(0, 36);
+                    await WaitForLayout();
+                    corrected = true;
+                    await RefreshReminders("2", "3", "4", "5", "6");
+                    Require(ThirdGroup() > 0 && VisibleText(reader).Any(t => Text(t) == "第 3 组改带水粉颜料") &&
+                            day.IsEffectivelyVisible && day.Text == "12月1日",
+                        "A correction to the current reminder reveals its beginning with the right date", checks);
+                    corrected = false;
+                    await RefreshReminders("4", "5");
+                    Require(reader.Offset.Y < 1 && !day.IsEffectivelyVisible, "Withdrawing the current item returns to the dated start", checks);
+                    reader.Focus();
+                    reader.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.End });
+                    await WaitForLayout();
+                    Require(reader.Offset.Y > 0 && reader.IsFocused, "End moves within the current list without leaving the reader", checks);
+                    reader.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                    await WaitForNotice(() => !model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(materials.IsFocused, "Escape returns to the book bag after a live refresh", checks);
+                    await RefreshReminders();
+                    await Invoke(materials);
+                    await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(reader.Offset.Y < 1 && reader.IsFocused, "Changes while closed are read from the beginning on reopen", checks);
+                    reader.ScrollToEnd();
+                    await WaitForLayout();
                     clock.Now = clock.Now.AddMinutes(2);
                     model.RefreshSchoolDate();
                     await WaitForNotice(() => !model.HasDetail && !window.IsReadingOverlayAnimating && model.PreparationCount == 3);
                     Require(more.IsFocused && model.Preparations?.DateRange == "12月1日起" && model.BoardDockDate == "12/1",
                         "Midnight closes the old list, restores a stable dock target and loads the new carrying days", checks);
+                    await Invoke(materials);
+                    await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
+                    Require(reader.Offset.Y < 1 && !day.IsEffectivelyVisible, "A new board day starts at the top even with identical publication IDs", checks);
+                    model.CloseDetailCommand.Execute(null);
                     clock.Now = clock.Now.AddMinutes(-2);
                     return;
                 }

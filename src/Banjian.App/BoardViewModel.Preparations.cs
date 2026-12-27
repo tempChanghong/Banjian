@@ -2,7 +2,8 @@ using Banjian.Core;
 
 namespace Banjian;
 
-internal sealed record PreparationRow(string Day, string Course, string Groups, string Items, string Source);
+internal sealed record PreparationRow(string PublicationId, string CarryingDay, string Day, string Course,
+    string Groups, string Items, string Source);
 
 internal sealed record PreparationList(BoardCard Detail, string Label, string Context, string Original,
     string DateRange, string CountText)
@@ -38,7 +39,7 @@ internal sealed record PreparationList(BoardCard Detail, string Label, string Co
             original = first.Items;
         }
 
-        var rows = list.Select((item, i) => new PreparationRow(
+        var rows = list.Select((item, i) => new PreparationRow(item.PublicationId, Day(item.Date),
             i == 0 || item.Date != list[i - 1].Date ? Day(item.Date) : "",
             item.Subject, item.CourseGroups, item.Items,
             item.BoardDate == board.Date ? "" : $"来自{Day(item.BoardDate)}的作业")).ToArray();
@@ -56,6 +57,7 @@ internal sealed record PreparationList(BoardCard Detail, string Label, string Co
 internal sealed partial class BoardViewModel
 {
     private bool _readingPreparations;
+    internal bool IsReadingPreparations => _readingPreparations;
     private SchoolBoardSnapshot? _preparationBoard;
     public PreparationList? Preparations { get; private set; }
     public BoardCard? PreparationDetail => Preparations?.Detail;
