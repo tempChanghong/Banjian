@@ -275,7 +275,10 @@ internal sealed partial class AdaptiveHomeworkBoard
             .DistinctBy(t => t.Id).ToArray();
         var adaptive = adapt ? ColumnPlan.Create(cards, templates[0]) : null;
         var span = adaptive is null ? null : PlanSpan(cards, width, height);
-        foreach (var density in previews.Count == 0 ? GrowType(densities, width, height, cards.Count) : densities)
+        var candidates = previews.Count == 0 ? GrowType(densities, width, height, cards.Count, fillBoard: adapt).ToArray() : densities;
+        return SearchFullSizes(candidates, densities[0].Body, FitComplete);
+
+        Layout? FitComplete(Density density, bool _)
         {
             var reference = Place(cards, density, previews, width, height - reserve, referenceOnly: true);
             if (reference is not null)
@@ -300,18 +303,53 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (adaptive is not null && density.Body <= densities[0].Body &&
                 FitColumns(cards, adaptive, density, width, height, reserve) is { } variable)
                 return variable;
+            return null;
+        }
+    }
+
+    // Probe enlarged sizes two DIP apart, then check the intervening size just
+    // above the first fit. Never skip compact presets or different spacings at one size.
+    private static Layout? SearchFullSizes(Density[] sizes, double regular, Func<Density, bool, Layout?> fit)
+    {
+        bool refine = false;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            double body = sizes[i].Body;
+            bool last = i + 1 == sizes.Length || sizes[i + 1].Body != body;
+            if (!refine && body > regular && i > 0 && i + 1 < sizes.Length &&
+                sizes[i - 1].Body == body + 1 && sizes[i + 1].Body == body - 1)
+            {
+                refine = true;
+                continue;
+            }
+            if (fit(sizes[i], last) is { } page)
+                return refine ? fit(sizes[i - 1], true) ?? page : page;
+            refine = false;
         }
         return null;
     }
 
-    private static IEnumerable<Density> GrowType(Density[] baseSizes, double width, double height, int count)
+    private IEnumerable<Density> GrowType(Density[] baseSizes, double width, double height, int count,
+        bool fillBoard = false)
     {
         var regular = baseSizes[0];
         // Only offer larger sizes when both dimensions have room. Measuring each candidate
         // against the actual wrapping and padding still decides whether it can be used.
         double room = Math.Min(width / 48, height / 25);
         double cap = Math.Clamp(room, regular.Body, regular.Body + (count <= 2 ? 14 : 10));
-        for (double body = regular.Body + 2 * Math.Floor((cap - regular.Body) / 2); body > regular.Body; body -= 2)
+        int step = 2;
+        // Only refine the complete board. Repeating this search for every overflow
+        // prefix or notice size would multiply the cost of measuring long homework.
+        if (fillBoard && count is >= 3 and <= 6 && width >= 1000 && height >= 400)
+        {
+            step = 1;
+            double target = Math.Min(40, Math.Min(width / 43, height / 23));
+            if (_model!.ShowSchoolNoticeBoard)
+                target = Math.Max(target, Math.Min(36, Math.Min(width / 40, height / 16)));
+            int increase = !_model.BoardDistanceActive ? 0 : _model.BoardDistanceLargeActive ? 2 : 1;
+            cap = Math.Max(cap, target + increase);
+        }
+        for (double body = regular.Body + step * Math.Floor((cap - regular.Body) / step); body > regular.Body; body -= step)
         {
             double extra = body - regular.Body;
             yield return regular with { Body = body, Gap = regular.Gap + Math.Floor(extra / 4),

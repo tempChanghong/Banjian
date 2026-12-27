@@ -91,8 +91,8 @@ internal static partial class DesktopChecks
             foreach (var (width, height, minimumFull, minimumSize) in new[]
             {
                 (840, 600, 5, 18), (900, 600, 5, 20), (960, 600, 5, 20), (1024, 600, 4, 20),
-                (1080, 610, 6, 18), (1152, 648, 6, 20), (1366, 768, 6, 22), (1440, 900, 6, 26),
-                (1706, 1018, 6, 30), (1280, 720, 6, 22)
+                (1080, 610, 6, 18), (1152, 648, 6, 20), (1366, 768, 6, 22), (1440, 900, 6, 28),
+                (1706, 1018, 6, 33), (1280, 720, 6, 22)
             })
             {
                 await ResizeTestViewport(window, width, height, CloakWindows);
@@ -117,6 +117,37 @@ internal static partial class DesktopChecks
                             (!item.HasDeadline || deadline != null && Math.Abs(BoundsIn(deadline, window).Center.Y - center) <= 1),
                             $"{width}: {item.Subject} actions align with the title and inline deadline", checks);
                     }
+                }
+                if (width == 1706)
+                {
+                    var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                    var tails = CardButtons(window).Select(card => card.Bounds.Height -
+                        ((Control)card.Content!).DesiredSize.Height - card.Padding.Top - card.Padding.Bottom).ToArray();
+                    Require(board.CaptureLayoutReplay().Pages[0].Template == "reference-spread" &&
+                            layout.BodySizes.Length == 1 && tails.Min() >= -1 && tails.Max() <= layout.BodySizes[0] * 3.5,
+                        $"Six full subjects share a body size with at most {tails.Max():F1} DIP unused below the content", checks);
+                    window.Width += 1 / window.RenderScaling;
+                    await WaitForLayout();
+                    var wider = ReadTypography(window);
+                    Require(wider.NativeClient.Width > layout.NativeClient.Width && wider.InkFits &&
+                            wider.Pages == 1 && wider.Slots.All(s => !s.Preview) && wider.BodySizes.SequenceEqual(layout.BodySizes) &&
+                            wider.Slots.Select(s => s.Subject).SequenceEqual(layout.Slots.Select(s => s.Subject)) &&
+                            wider.Slots.Zip(layout.Slots).All(pair => Math.Abs(pair.First.Bounds.X - pair.Second.Bounds.X) <= 2 &&
+                                Math.Abs(pair.First.Bounds.Y - pair.Second.Bounds.Y) <= 2),
+                        "One extra physical pixel keeps the same type and cuts", checks);
+                    await ResizeTestViewport(window, width, height, CloakWindows);
+                    await WaitForLayout();
+                    model.BoardDistanceCommand.Execute(null);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                    var far = ReadTypography(window);
+                    Require(far.InkFits && far.Pages == 1 && far.Slots.Length == 6 && far.Slots.All(s => !s.Preview) &&
+                            far.BodySizes.Min() >= layout.BodySizes[0],
+                        $"Distance mode keeps six full assignments at {far.BodySizes.Min()} DIP", checks);
+                    CheckActionClearance(window, checks, expected: 12);
+                    model.BoardOnePageCommand.Execute(null);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
                 }
                 if (width == 840)
                 {

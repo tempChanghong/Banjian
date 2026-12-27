@@ -78,16 +78,27 @@ internal sealed partial class AdaptiveHomeworkBoard
         if (distance) cap = Math.Max(cap, (int)DistanceDensities[0].Body);
         for (int size = cap; size >= floor; size -= size == floor + 1 ? 1 : 2)
         {
+            var fit = TrySize(size);
+            if (fit is null) continue;
+            // A grouped subject must keep every publication. Refine only a full fit,
+            // never trade a question or an optional task for one more DIP.
+            if (!useList && size < cap && !fit.Cards.Any(IsShortened) &&
+                TrySize(size + 1) is { } larger && !larger.Cards.Any(IsShortened))
+                return larger;
+            return fit;
+        }
+        return null;
+
+        Layout? TrySize(int size)
+        {
             var density = new Density(size, Math.Ceiling(size * .56), Math.Ceiling(size * (useList ? .26 : .36)),
                 Math.Ceiling(size * (useList ? .16 : .22)), Math.Max(13, size * .56));
             // Preserve the largest readable size first. Spend spare height on rhythm before
             // falling back to compact spacing at that same size.
-            Layout? fit = useList ? FitQuestionSheet(cards, lists[0].Card, lists[0].Count, density, width, height, reserve, distance)
+            return useList ? FitQuestionSheet(cards, lists[0].Card, lists[0].Count, density, width, height, reserve, distance)
                 : FitGroups(groups, density with { Vertical = Math.Ceiling(size * .65), Gap = Math.Ceiling(size * .32) },
                     width, height, reserve) ?? FitGroups(groups, density, width, height, reserve);
-            if (fit is not null) return fit;
         }
-        return null;
     }
 
     private Layout? FitQuestionSheet(IReadOnlyList<BoardCard> cards, BoardCard list, int count,

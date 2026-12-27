@@ -372,36 +372,10 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             cards.FirstOrDefault(c => c.SubjectId == "english") is { } english &&
             cards.FirstOrDefault(c => c.SubjectId == "history") is { } history)
         {
-            double left = Math.Floor(rightEdge * .55);
-            double right = rightEdge - left;
-            double half = Math.Floor(left * .54);
-            var leadItem = MeasureCard(lead, density, previews.Contains(lead), left);
-            var first = MeasureCard(english, density, previews.Contains(english), half);
-            var second = MeasureCard(history, density, previews.Contains(history), left - half);
-            var other = cards.Where(c => c != lead && c != english && c != history)
+            var stack = cards.Where(c => c != lead && c != english && c != history)
                 .OrderBy(c => c.SubjectId is "physics" ? 0 : c.SubjectId is "chinese" ? 1 : 2)
-                .Select(c => MeasureCard(c, density, previews.Contains(c), right)).ToArray();
-            double leftHeight = leadItem.Height + Math.Max(first.Height, second.Height);
-            double rightHeight = other.Sum(c => c.Height);
-            if (Math.Max(leftHeight, rightHeight) > height) return null;
-
-            double leadHeight = Math.Floor(Math.Clamp(height * .651, leadItem.Height,
-                height - Math.Max(first.Height, second.Height)));
-            placed.Add(Put(leadItem, 0, 0, left, leadHeight));
-            placed.Add(Put(first, 0, leadHeight, half, height - leadHeight));
-            placed.Add(Put(second, half, leadHeight, left - half, height - leadHeight));
-            double physicsHeight = Math.Clamp(height * .443, other[0].Height, height - other[1].Height - other[2].Height);
-            double chineseHeight = Math.Clamp(height * .245, other[1].Height, height - physicsHeight - other[2].Height);
-            double[] rowHeights = [Math.Floor(physicsHeight), Math.Floor(chineseHeight)];
-            double y = 0;
-            for (int i = 0; i < other.Length; i++)
-            {
-                var item = other[i];
-                double itemHeight = i == other.Length - 1
-                    ? height - y : rowHeights[i];
-                placed.Add(Put(item, left, y, right, itemHeight));
-                y += itemHeight;
-            }
+                .ToArray();
+            return FitFeaturedSpread(lead, english, history, stack, density, previews, rightEdge, height, referenceOnly);
         }
         else
         {
@@ -433,7 +407,70 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 y += rowHeight;
             }
         }
-        return new(placed, referenceOnly ? "reference-spread" : "current");
+        return new(placed);
+    }
+
+    // Keep the lead over a pair and a stack of three alongside it. Measure at the
+    // proposed cuts: a line break or a deadline can cost more than the remaining space.
+    private Layout? FitFeaturedSpread(BoardCard lead, BoardCard first, BoardCard second, BoardCard[] stack,
+        Density density, HashSet<BoardCard> previews, double width, double height, bool referenceOnly)
+    {
+        Measured Read(BoardCard card, double room) => MeasureCard(card, density, previews.Contains(card), room);
+        Layout? best = null;
+        double bestGap = double.PositiveInfinity;
+        bool adapt = referenceOnly && previews.Count == 0 && density.Body >= 22;
+        ReadOnlySpan<double> shares = [.55, .50, .46, .60];
+        foreach (double fraction in adapt ? shares : shares[..1])
+        {
+            double left = Math.Floor(width * fraction), right = width - left;
+            var top = Read(lead, left);
+            if (top.Height >= height) continue;
+            var column = stack.Select(card => Read(card, right)).ToArray();
+            double free = height - column.Sum(item => item.Height);
+            if (free < 0) continue;
+
+            // Try one alternate cut for the lower pair when the two texts wrap unevenly.
+            double cut = Math.Floor(left * .54);
+            var a = Read(first, cut);
+            var b = Read(second, left - cut);
+            if (adapt && Math.Abs(a.Height - b.Height) >= density.Body)
+            {
+                double pivot = Math.Floor(left * (a.Height > b.Height ? .58 : .48));
+                var alternateA = Read(first, pivot);
+                var alternateB = Read(second, left - pivot);
+                if (Math.Max(alternateA.Height, alternateB.Height) < Math.Max(a.Height, b.Height))
+                    (cut, a, b) = (pivot, alternateA, alternateB);
+            }
+            double bottom = Math.Max(a.Height, b.Height);
+            double spare = height - top.Height - bottom;
+            if (spare < 0) continue;
+
+            // Equalize the largest empty tails without moving a divider past its content.
+            double imbalance = Math.Abs(a.Height - b.Height);
+            double split = top.Height + Math.Floor(Math.Min(spare, (spare + imbalance) / 2));
+            double gap = Math.Max(free / 3, Math.Max(split - top.Height, height - split - Math.Min(a.Height, b.Height)));
+            if (gap >= bestGap - 1) continue;
+            double firstRow = column[0].Height + Math.Floor(free / 3);
+            double lastRow = column[0].Height + column[1].Height + Math.Floor(2 * free / 3);
+            var candidate = new Layout([
+                Put(top, 0, 0, left, split),
+                Put(a, 0, split, cut, height - split),
+                Put(b, cut, split, left - cut, height - split),
+                Put(column[0], left, 0, right, firstRow),
+                Put(column[1], left, firstRow, right, lastRow - firstRow),
+                Put(column[2], left, lastRow, right, height - lastRow)
+            ], referenceOnly ? "reference-spread" : "current");
+            // A narrow column is not an improvement if it strands the last word
+            // or forces a deadline away from the title just to occupy the space.
+            if (adapt)
+                gap += density.Body * (CountShortSoftWraps(candidate) +
+                    candidate.Cards.Count(s => s.Button is HomeworkCardButton { StackedDeadline: true }));
+            if (gap >= bestGap - 1) continue;
+            bestGap = gap;
+            best = candidate;
+            if (!adapt || gap <= density.Body) break;
+        }
+        return best;
     }
 
     private Measured MeasureCard(BoardCard card, Density density, bool preview, double width,
