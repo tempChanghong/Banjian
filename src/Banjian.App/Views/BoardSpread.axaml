@@ -3,7 +3,7 @@
              xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.BoardSpread"
              x:CompileBindings="False"
-             Foreground="#F6F0E3" Background="#191F1D" FontFamily="MiSans Normal, Microsoft YaHei UI, Segoe UI">
+             Foreground="#F6F0E3" Background="{DynamicResource BoardPaper}" FontFamily="{x:Static views:BoardTypography.Body}">
 
   <UserControl.Resources>
     <SolidColorBrush x:Key="CorrectionBackground" Color="#282623"/>
@@ -64,7 +64,7 @@
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Padding" Value="20,10,18,10" />
+      <Setter Property="Padding" Value="16,0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -105,10 +105,10 @@
 
     <Style Selector="TextBlock.board-front-title">
       <Setter Property="Foreground" Value="{StaticResource BulletinHeadingInk}"/>
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="FontSize" Value="22" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="MaxLines" Value="2" />
+      <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
@@ -186,12 +186,14 @@
 
 <Grid x:Name="Sheet" Margin="32,4,32,5" RowDefinitions="Auto,Auto,*,Auto">
   <Grid x:Name="Mast" IsVisible="{Binding !StudyDateInTitle}" Height="65" ColumnDefinitions="*,Auto,*">
-    <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12" VerticalAlignment="Center">
+    <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10" VerticalAlignment="Center">
       <Image x:Name="BrandMark" Width="32" Height="32" Source="avares://Banjian.App/Assets/banjian-titlebar.png"/>
-      <TextBlock Grid.Column="1" x:Name="BoardBrand" Text="Banjian" FontFamily="{DynamicResource BoardNumbers}"
+      <TextBlock Grid.Column="1" x:Name="BoardBrand" Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}"
                  FontWeight="Bold" FontSize="30" VerticalAlignment="Center" />
-      <TextBlock Grid.Column="2" x:Name="BoardClass" Text="{Binding ClassName}" ToolTip.Tip="{Binding ClassName}"
-                 FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <Border Grid.Column="2" x:Name="BrandSeparator" Width="1" Height="30" Background="#66716A" Margin="11,0"
+              RenderTransform="rotate(15deg)" VerticalAlignment="Center" IsHitTestVisible="False"/>
+      <TextBlock Grid.Column="3" x:Name="BoardClass" Text="{Binding ClassName}" ToolTip.Tip="{Binding ClassName}"
+                 FontWeight="{x:Static views:BoardTypography.Heading}" FontSize="22" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </Grid>
       <Viewbox Grid.Column="1" x:Name="Flight" Width="280" Margin="24,6" Opacity=".8" IsHitTestVisible="False">
         <Canvas Width="550" Height="102">
@@ -204,17 +206,17 @@
       </Viewbox>
     <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="15" VerticalAlignment="Center">
       <StackPanel VerticalAlignment="Center">
-        <TextBlock x:Name="BoardMastheadDate" Text="{Binding BoardDateText}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+        <TextBlock x:Name="BoardMastheadDate" Text="{Binding BoardDateText}" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" HorizontalAlignment="Right"/>
         <TextBlock x:Name="DateContext" Text="{Binding BoardDateContext}" FontSize="13" HorizontalAlignment="Right"
                    Foreground="#B4C4BB" AutomationProperties.AutomationId="BoardDateContext"/>
       </StackPanel>
-      <TextBlock x:Name="BoardClock" FontFamily="{DynamicResource BoardNumbers}" FontWeight="Bold"
+      <TextBlock x:Name="BoardClock" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold"
                  FontSize="46" VerticalAlignment="Center" AutomationProperties.AutomationId="BoardClock"/>
     </StackPanel>
   </Grid>
 
     <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
-      <Border Grid.ColumnSpan="2" x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="86" BorderBrush="#33E8DECC" BorderThickness="0.67,0.67,0.67,0">
+      <Border Grid.ColumnSpan="2" x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="52" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,1">
         <Grid>
           <Grid x:Name="CompactBulletins" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="False">
             <TextBlock Margin="6,0" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"
@@ -225,18 +227,20 @@
           </Grid>
           <Grid x:Name="WideBulletins" ColumnDefinitions="55*,45*">
             <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
-              <StackPanel Margin="18,0,17,0" Spacing="3" VerticalAlignment="Center">
-                <TextBlock Text="数学 · 作业更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
-                <TextBlock Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
-              </StackPanel>
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="12,0" VerticalAlignment="Center">
+                <TextBlock Text="数学更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="17"
+                           FontWeight="{x:Static views:BoardTypography.Heading}" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
+              </Grid>
             </Border>
             <Border Grid.Column="{Binding BoardNoticeColumn}" Grid.ColumnSpan="{Binding BoardNoticeColumnSpan}"
                     BorderBrush="{StaticResource BulletinDivider}" BorderThickness="0.67,0,0,0" Background="{StaticResource NoticeBackground}">
               <Button Classes="board-notice-band-button" Command="{Binding OpenNoticesCommand}" AutomationProperties.Name="阅读通知">
-                <StackPanel Spacing="3" HorizontalAlignment="Stretch">
-                  <TextBlock Text="演示通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
-                  <TextBlock Text="{Binding NoticeTitle}" Classes="board-front-title"/>
-                </StackPanel>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                  <TextBlock Text="演示通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="17"
+                             FontWeight="{x:Static views:BoardTypography.Heading}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding NoticeTitle}" Classes="board-front-title"/>
+                </Grid>
               </Button>
             </Border>
           </Grid>
@@ -324,7 +328,7 @@
         </StackPanel>
       </StackPanel>
       <TextBlock Grid.Column="1" x:Name="PreparationSummary" Text="{Binding PreparationSummary}" Margin="6,0"
-                 HorizontalAlignment="Left" Foreground="#B4D8C5" FontSize="16" VerticalAlignment="Center"
+                 HorizontalAlignment="Center" Foreground="#C5DDCD" FontSize="17" VerticalAlignment="Center"
                  TextTrimming="CharacterEllipsis" ClipToBounds="True"/>
       <StackPanel x:Name="BoardActions" HorizontalAlignment="{Binding DockAlignment}" Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
         <Button x:Name="ToolsDockButton" Classes="classroom-action dock-action"

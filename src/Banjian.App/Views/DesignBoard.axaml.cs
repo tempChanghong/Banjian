@@ -7,7 +7,6 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.VisualTree;
-using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Banjian.Views;
 
@@ -22,7 +21,7 @@ internal sealed partial class DesignBoard : UserControl
     private static readonly IBrush Mint = Brush.Parse("#AAD5BE");
     private static readonly IBrush Blue = Brush.Parse("#AFD4E1");
     private static readonly IBrush Coral = Brush.Parse("#FFAE91");
-    private static readonly FontFamily Numbers = new("Century Gothic, Segoe UI, Microsoft YaHei UI");
+    private static readonly FontFamily Numbers = BoardTypography.Numbers;
     private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
     private bool _stack;
     private double _size;
@@ -205,8 +204,8 @@ internal sealed partial class DesignBoard : UserControl
     private TextBlock Label(string text, double factor, IBrush? color = null, FontWeight weight = FontWeight.Normal) =>
         new()
         {
-            Text = text, FontSize = Math.Max(14, _size * factor), Foreground = color ?? PaperInk,
-            FontWeight = weight, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+            Text = text, FontFamily = BoardTypography.Body, FontSize = Math.Max(14, _size * factor), Foreground = color ?? PaperInk,
+            FontWeight = BoardTypography.TextWeight(weight), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
 
     private Control Heading(BoardCard[] entries)
@@ -217,8 +216,8 @@ internal sealed partial class DesignBoard : UserControl
             ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = _size * .29,
             MinHeight = !_stack && first.Subject is "化学" or "语文" ? 44 : 0
         };
-        header.Children.Add(Sketch(first.Subject, _size));
-        var subject = Label(first.Subject, 1.03, weight: FontWeight.Bold);
+        header.Children.Add(SubjectSketch.Create(first.Subject, _size));
+        var subject = Label(first.Subject, 1.04, weight: FontWeight.SemiBold);
         Grid.SetColumn(subject, 1);
         header.Children.Add(subject);
         var times = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -316,30 +315,5 @@ internal sealed partial class DesignBoard : UserControl
         AutomationProperties.SetAutomationId(edit, "Edit-" + card.SubjectId);
         ToolTip.SetTip(edit, "修改 " + name);
         return edit;
-    }
-
-    internal static Control Sketch(string name, double size)
-    {
-        var canvas = new Canvas { Width = 46, Height = 44 };
-        var (ink, path) = name switch
-        {
-            "数学" => (Amber, "M6 35L16 8 41 32 6 35Z M14 16l7 2-2 5-7-2 M16 8l12 26M29 8l3-5m1 10 6-3 M11 32l3-7m0 7 3-6m0 6 2-4"),
-            "语文" => (Brush.Parse("#EFB195"), "M8 7q12 1 16 6 6-6 16-6l2 25q-13 0-17 5-9-5-19-4L4 13M8 7l1 22q10 0 16 8l-1-24M40 7l-2 22q-9 1-13 8 M13 14l6 2m-6 4 6 2m10-5 5-2m-5 8 5-2"),
-            "化学" => (Brush.Parse("#D1B6DF"), "M14 6l14-1m-11 2 1 11-10 17q-2 4 6 4l22-2q5-1 0-7L25 17l-1-10 M14 25q4-3 9-1t8-1 M15 34l4-6m1 6 4-6m1 6 2-3"),
-            _ => (Brush.Parse("#A0CFD2"), "")
-        };
-        if (path.Length > 0)
-            canvas.Children.Add(new Path { Data = Geometry.Parse(path), Stroke = ink, StrokeThickness = 2.2 });
-        else foreach (int angle in new[] { -32, 32, 87 })
-        {
-            var orbit = new Avalonia.Controls.Shapes.Ellipse
-            {
-                Stroke = ink, StrokeThickness = 2.2, Width = 40, Height = 15, RenderTransform = new RotateTransform(angle)
-            };
-            Canvas.SetLeft(orbit, 3);
-            Canvas.SetTop(orbit, 14.5);
-            canvas.Children.Add(orbit);
-        }
-        return new Viewbox { Width = size * 1.1, Height = size * 1.1, Child = canvas };
     }
 }

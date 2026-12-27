@@ -30,7 +30,7 @@
       <Border BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,0,0,1" Padding="0,0,0,4">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="Banjian" FontFamily="{DynamicResource BoardNumbers}" FontWeight="Bold" FontSize="20"/>
+            <TextBlock Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" FontSize="20"/>
             <TextBlock Text="自习 · 只读" FontSize="13" Foreground="{DynamicResource ClassroomPrimaryFill}"/>
           </StackPanel>
           <StackPanel Grid.Column="1" VerticalAlignment="Center">

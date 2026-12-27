@@ -1,7 +1,7 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="using:Banjian.Views">
   <!-- Opt-in at the window, including its real composer and reading surface. -->
   <Styles.Resources>
-    <SolidColorBrush x:Key="BoardPaper" Color="#191F1D"/>
+    <SolidColorBrush x:Key="BoardPaper" Color="#181E1C"/>
     <SolidColorBrush x:Key="BoardRule" Color="#49504A"/>
     <SolidColorBrush x:Key="ClassroomControlSurface" Color="#232A27"/>
     <SolidColorBrush x:Key="ClassroomControlOutline" Color="#53605A"/>
@@ -11,18 +11,19 @@
     <SolidColorBrush x:Key="ClassroomControlMuted" Color="#C5C9BF"/>
     <SolidColorBrush x:Key="ClassroomPrimaryFill" Color="#F2B56B"/>
     <SolidColorBrush x:Key="ClassroomPrimaryText" Color="#251B0F"/>
-    <FontFamily x:Key="BoardSans">MiSans Normal, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif</FontFamily>
-    <FontFamily x:Key="BoardNumbers">Century Gothic, Segoe UI, MiSans, Microsoft YaHei UI</FontFamily>
   </Styles.Resources>
 
   <Style Selector="TextBlock">
-    <Setter Property="FontFamily" Value="{DynamicResource BoardSans}"/>
+    <Setter Property="FontFamily" Value="{x:Static views:BoardTypography.Body}"/>
+    <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}"/>
   </Style>
   <Style Selector="TextBox.classroom-field">
-    <Setter Property="FontFamily" Value="{DynamicResource BoardSans}"/>
+    <Setter Property="FontFamily" Value="{x:Static views:BoardTypography.Body}"/>
+    <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}"/>
   </Style>
   <Style Selector="Button.classroom-action">
-    <Setter Property="FontFamily" Value="{DynamicResource BoardSans}"/>
+    <Setter Property="FontFamily" Value="{x:Static views:BoardTypography.Body}"/>
+    <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}"/>
     <Setter Property="FontSize" Value="17"/>
     <Setter Property="CornerRadius" Value="9"/>
   </Style>

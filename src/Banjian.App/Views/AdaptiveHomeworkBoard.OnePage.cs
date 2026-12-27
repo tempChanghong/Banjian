@@ -18,12 +18,12 @@ internal sealed partial class AdaptiveHomeworkBoard
         new(18, 9, 6, 3, 12), new(18, 8, 4, 2, 12)
     ];
 
-    private Layout? FindOnePage(IReadOnlyList<BoardCard> cards, double width, double height, double reserve, bool sharesWithNotice = false)
+    private Layout? FindOnePage(IReadOnlyList<BoardCard> cards, double width, double height, double reserve, bool sharesWithNotice = false, bool preserveOrder = false)
     {
         // A readable subject heading needs at least 18 DIP, even before its margin or deadline.
         if (height < 64 || width < 120 || cards.Count > 3 * Math.Floor(height / 18)) return null;
         bool distance = _model!.BoardDistanceActive;
-        if (ComposeSubjects(cards, width, height, reserve, distance) is { } composed)
+        if (!preserveOrder && ComposeSubjects(cards, width, height, reserve, distance) is { } composed)
         {
             _onePageOutcome = composed.Cards.Any(IsShortened) ? "preview" : "full";
             return composed;
@@ -176,7 +176,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         double leftWidth = Math.Floor(width * leftPercent / 100);
         double[] widths = [leftWidth, width - leftWidth];
         double available = height - reserve;
-        var full = cards.Select((card, i) => MeasureCompleteSlot(card, density, widths[i % 2], false,
+        var full = cards.Select((card, i) => MeasureCompleteSlot(card, density, widths[i % 2],
             double.PositiveInfinity, available)).ToArray();
         var previews = detail == OnePageDetail.Full ? [] : cards.Select((card, i) =>
             MeasureCard(card, density, true, widths[i % 2], previewLines: (int)detail)).ToArray();
@@ -253,7 +253,6 @@ internal sealed partial class AdaptiveHomeworkBoard
         int count = 0;
         foreach (var slot in layout.Cards)
         {
-            // The wider-row comparison is only used for multi-subject cards, which have no vertical subject rail.
             if (slot.Button.Content is not StackPanel content) continue;
             foreach (var paragraph in content.Children.OfType<TextBlock>())
             {
@@ -282,13 +281,12 @@ internal sealed partial class AdaptiveHomeworkBoard
             double slotWidth = Math.Floor(width / columns);
             double SlotWidth(int index) => index == columns - 1 ? width - index * slotWidth : slotWidth;
             var row = cards.Skip(offset).Take(columns).ToArray();
-            bool rail = cards.Count == 1 && cards[0].IsFeatured && width >= 690;
             double maxWidth = columns == 1 ? readingWidth : double.PositiveInfinity;
-            var complete = row.Select((c, i) => MeasureCompleteSlot(c, density, SlotWidth(i), rail, maxWidth,
+            var complete = row.Select((c, i) => MeasureCompleteSlot(c, density, SlotWidth(i), maxWidth,
                 Math.Min(height - reserve, maximumCardHeight))).ToArray();
             if (detail == OnePageDetail.Full && complete.Any(c => !c.HasValue)) return null;
             var shorter = detail == OnePageDetail.Full ? [] : row.Select((c, i) =>
-                MeasureCard(c, density, true, SlotWidth(i), rail, maxWidth, previewLines)).ToArray();
+                MeasureCard(c, density, true, SlotWidth(i), maxWidth, previewLines)).ToArray();
             var measure = complete.Select((c, i) => new OnePageMeasure(c?.Height ?? double.PositiveInfinity,
                 shorter.Length > 0 ? shorter[i].Height : double.PositiveInfinity)).ToArray();
             fullRows.Add(complete);
@@ -316,19 +314,18 @@ internal sealed partial class AdaptiveHomeworkBoard
         selected.Layout with { Cards = selected.Layout.Cards.Select((slot, i) =>
         {
             if (!selected.Shortened[i]) return slot;
-            bool rail = cards.Count == 1 && cards[0].IsFeatured && slot.Bounds.Width >= 690;
-            return FitPreviewInSlot(cards[i], selected.Density, slot, rail, reserve);
+            return FitPreviewInSlot(cards[i], selected.Density, slot, reserve);
         }).ToArray() };
 
-    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, bool rail, double reserve)
+    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, double reserve)
     {
         double width = Math.Floor(slot.Bounds.Width);
         double height = slot.Bounds.Height - reserve;
-        if (MeasureCompleteSlot(card, density, width, rail, double.PositiveInfinity, height) is { } complete)
+        if (MeasureCompleteSlot(card, density, width, double.PositiveInfinity, height) is { } complete)
             return slot with { Button = complete.Button };
 
         var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items);
-        Measured Measure(FittedPreview preview) => MeasureCard(card, density, true, width, rail, fittedPreview: preview);
+        Measured Measure(FittedPreview preview) => MeasureCard(card, density, true, width, fittedPreview: preview);
         Measured minimum = Measure(copy);
         if (minimum.Height > height && copy.Carry == PreviewCarry.Items)
         {
@@ -348,14 +345,14 @@ internal sealed partial class AdaptiveHomeworkBoard
             }
         }
 
-        double bodySize = density.Body * (rail ? 1.06 : 1);
+        double bodySize = density.Body;
         double lineHeight = Math.Ceiling(bodySize * 1.34);
         double bodyHeight = height - minimum.Height - density.Gap;
         if (bodyHeight < lineHeight || string.IsNullOrWhiteSpace(card.Body))
             return slot with { Button = minimum.Button };
 
         // Spend the assigned height once, after the choice of template and density is final.
-        double bodyWidth = Math.Max(20, width - density.Inset * 2 - (rail ? 54 : 4));
+        double bodyWidth = Math.Max(20, width - density.Inset * 2 - 4);
         string source = FirstTextElements(card.Body, 4096);
         var ends = MeasurePreviewLineEnds(source, bodySize, bodyWidth, bodyHeight, density.Gap);
 
@@ -419,7 +416,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         static bool ClosesSentence(char value) => value is '”' or '’' or '」' or '』' or '）' or '】' or '"' or ')';
     }
 
-    private Measured? MeasureCompleteSlot(BoardCard card, Density density, double width, bool rail,
+    private Measured? MeasureCompleteSlot(BoardCard card, Density density, double width,
         double readingWidth, double availableHeight)
     {
         if (card.Body.Length > 4096)
@@ -428,11 +425,11 @@ internal sealed partial class AdaptiveHomeworkBoard
             // Leave two lines of slack because the final line can reflow when the suffix is added.
             string prefix = FirstTextElements(card.Body, 4096);
             if (prefix.Length < card.Body.Length &&
-                MeasureCard(card with { Body = prefix }, density, false, width, rail, readingWidth).Height >
+                MeasureCard(card with { Body = prefix }, density, false, width, readingWidth).Height >
                     availableHeight + 2 * Math.Ceiling(density.Body * 1.42))
                 return null;
         }
-        var complete = MeasureCard(card, density, false, width, rail, readingWidth);
+        var complete = MeasureCard(card, density, false, width, readingWidth);
         return complete.Height <= availableHeight ? complete : null;
     }
 

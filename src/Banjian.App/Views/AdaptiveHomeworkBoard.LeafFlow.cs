@@ -167,7 +167,9 @@ internal sealed partial class AdaptiveHomeworkBoard
             int count = Math.Min(cards.Count - start, MaximumPagedCards);
             for (; count > 0; count--)
             {
-                page = FindOnePage(cards.Skip(start).Take(count).ToArray(), width, pageHeight, reserve);
+                // A partial page must not regroup publications around a subject that continues
+                // on the next page. Preserve the feed order and the reader's page anchor.
+                page = FindOnePage(cards.Skip(start).Take(count).ToArray(), width, pageHeight, reserve, preserveOrder: true);
                 if (page is not null) break;
             }
             if (page is null) return null;
@@ -300,7 +302,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             double slotWidth = Math.Floor(width / columns);
             var measured = cards.Skip(offset).Take(columns).Select(card => MeasureCard(card, density, previews.Contains(card),
-                slotWidth, featureRail: cards.Count == 1 && card.IsFeatured && width >= 690,
+                slotWidth,
                 readingWidth: columns == 1 ? 810 : double.PositiveInfinity)).ToArray();
             rows.Add((measured, measured.Max(m => m.Height)));
             offset += columns;
@@ -351,16 +353,16 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private readonly record struct ReplayKey(IReadOnlyList<BoardCard> Cards, double Width, double Height, double Scale,
         bool Distance, bool OnePage, string? NoticeId, bool LargeDistanceText, bool UnknownDay);
-    private readonly record struct MeasureKey(BoardCard Card, Density Density, bool Preview, double Width, bool Rail,
+    private readonly record struct MeasureKey(BoardCard Card, Density Density, bool Preview, double Width,
         double ReadingWidth, int PreviewLines);
     private sealed class ReferenceMeasurementComparer : IEqualityComparer<MeasureKey>
     {
         public static ReferenceMeasurementComparer Instance { get; } = new();
         public bool Equals(MeasureKey x, MeasureKey y) => ReferenceEquals(x.Card, y.Card) &&
-            x.Density == y.Density && x.Preview == y.Preview && x.Width == y.Width && x.Rail == y.Rail &&
+            x.Density == y.Density && x.Preview == y.Preview && x.Width == y.Width &&
             x.ReadingWidth == y.ReadingWidth && x.PreviewLines == y.PreviewLines;
         public int GetHashCode(MeasureKey key) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Card),
-            key.Density, key.Preview, key.Width, key.Rail, key.ReadingWidth, key.PreviewLines);
+            key.Density, key.Preview, key.Width, key.ReadingWidth, key.PreviewLines);
     }
 }
 

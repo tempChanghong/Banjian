@@ -1,11 +1,11 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns:views="using:Banjian.Views" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Banjian.Views.DesignBoard" x:CompileBindings="False"
              Background="{DynamicResource BoardPaper}" Foreground="{DynamicResource ClassroomControlText}">
   <Grid x:Name="Sheet" RowDefinitions="Auto,Auto,*,Auto">
     <Grid x:Name="Mast" ColumnDefinitions="Auto,*,Auto">
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14">
         <Image x:Name="Mark" Source="avares://Banjian.App/Assets/banjian-titlebar.png" />
-        <TextBlock x:Name="Brand" Text="Banjian" FontFamily="{DynamicResource BoardNumbers}" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBlock x:Name="Brand" Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" VerticalAlignment="Center"/>
         <TextBlock x:Name="Room" FontWeight="SemiBold" Text="{Binding ClassName}" VerticalAlignment="Center"/>
       </StackPanel>
       <Viewbox Grid.Column="1" x:Name="Flight" MaxWidth="390" Margin="24,6" Opacity=".8" IsHitTestVisible="False">
@@ -19,7 +19,7 @@
       </Viewbox>
       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="20">
         <TextBlock x:Name="Day" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center" />
-        <TextBlock x:Name="Clock" Text="19:42" FontWeight="Bold" FontFamily="{DynamicResource BoardNumbers}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="Clock" Text="19:42" FontWeight="Bold" FontFamily="{x:Static views:BoardTypography.Numbers}" VerticalAlignment="Center"/>
       </StackPanel>
     </Grid>
     <Border Grid.Row="1" x:Name="NoticeBand" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,1">

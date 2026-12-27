@@ -88,6 +88,26 @@ internal static partial class DesktopChecks
                             VisibleText(board).Any(t => Text(t).Contains("第 7 题改为第 8 题")) &&
                             VisibleText(board).Any(t => Text(t) == "实验 A 班") && VisibleText(board).Any(t => Text(t) == "实验 B 班"),
                             "one heading per course with separate tasks and groups", checks);
+                    if (i == 0)
+                    {
+                        var a = slots.Single(s => s.Subject == "p").Bounds;
+                        var b = slots.Single(s => s.Subject == "q").Bounds;
+                        var labels = VisibleText(board).ToArray();
+                        bool sideBySide = a.Right <= b.Left && Math.Abs(a.Top - b.Top) < 1;
+                        Require(w >= 1280 ? sideBySide : a.Bottom <= b.Top,
+                            key + " switches between two columns and stacked groups at the same body size", checks);
+                        if (sideBySide)
+                            Require(Math.Abs(BoundsIn(labels.Single(t => Text(t) == "实验 A 班"), board).Y -
+                                BoundsIn(labels.Single(t => Text(t) == "实验 B 班"), board).Y) <= 1,
+                                key + " aligns both group labels even when only one has a deadline", checks);
+                        else
+                            Require(labels.Any(t => Text(t) == "实验 A 班" && t.Parent is StackPanel panel &&
+                                    panel.Classes.Contains("board-deadline")),
+                                key + " identifies the group due when the classes share a column", checks);
+                        Require(labels.Where(t => t.Classes.Contains("publication-index")).Select(Text).SequenceEqual(["1.", "2."]) &&
+                            labels.Any(t => Text(t) == "第1条") && !labels.Any(t => Text(t) == "第 2 项"),
+                            key + " numbers both math tasks and identifies which is due", checks);
+                    }
                     if (i == 2)
                         Require(model.AllCards.Single(c => c.NoHomework).ConflictingHomework &&
                             VisibleText(board).Any(t => Text(t).Contains("请核对")), "overlapping no-work and homework remain visible", checks);

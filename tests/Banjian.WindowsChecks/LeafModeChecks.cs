@@ -17,7 +17,12 @@ internal static partial class DesktopChecks
         await CheckPreviewTierPriority(profile, output, checks);
 
         var subjects = LayoutSamples().Single(s => s.Name == "multi-long-readable").Cards;
-        var longAssignment = subjects[0] with { BringDate = "12 月 1 日" };
+        // Four paragraphs now fit on one page. Make the first record the longest to exercise the excerpt.
+        var longAssignment = subjects[0] with
+        {
+            Body = LayoutSamples().Single(s => s.Name == "multi-long-page-turn").Cards[0].Body,
+            BringDate = "12 月 1 日"
+        };
         subjects[0] = longAssignment;
         var (window, model) = await Open(Path.Combine(profile, "mode-switch"), 1280, 720, BoardPresentation.Spread,
             trialCards: subjects, startReplay: true, layoutModes: true);
@@ -253,8 +258,9 @@ internal static partial class DesktopChecks
                 if (scenario == "composition-short-1" && width == 1280)
                 {
                     var button = buttons.Single();
-                    var deadline = VisibleText(button).Single(text => text.Text == cards[0].Deadline);
-                    Record(button.Content is StackPanel column && column.Bounds.Width is > 640 and <= 691 &&
+                    var deadline = button.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("board-deadline"));
+                    Record(VisibleText(deadline).Any(t => t.Text == cards[0].Deadline) &&
+                            button.Content is StackPanel column && column.Bounds.Width is > 640 and <= 691 &&
                             deadline.TranslatePoint(default, column) is { } position &&
                             Math.Abs(position.X + deadline.Bounds.Width - column.Bounds.Width) <= 2,
                         "The single-subject deadline aligns to the bounded reading column");

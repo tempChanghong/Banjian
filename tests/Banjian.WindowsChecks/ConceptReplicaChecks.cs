@@ -84,14 +84,29 @@ internal static partial class DesktopChecks
             var subjectName = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "历史");
             bool clockFont = Font(clock, "Century Gothic", "Segoe UI", FontWeight.Bold);
             bool brandFont = Font(brand, "Century Gothic", "Segoe UI", FontWeight.Bold);
-            bool subjectFont = Font(subjectName, "MiSans", "Microsoft YaHei", FontWeight.Bold);
-            Require(clockFont && clock.FontStyle == FontStyle.Normal && brandFont && brand.FontStyle == FontStyle.Normal && subjectFont,
+            var body = VisibleText(view).First(t => t.Classes.Contains("homework-paragraph"));
+            bool bodyFont = Font(body, "MiSans", "Microsoft YaHei", Banjian.Views.BoardTypography.Reading);
+            bool subjectFont = Font(subjectName, "MiSans", "Microsoft YaHei", Banjian.Views.BoardTypography.Heading);
+            Require(clockFont && clock.FontStyle == FontStyle.Normal && brandFont && brand.FontStyle == FontStyle.Normal && subjectFont && bodyFont,
                 "Reference typography selects the available primary faces or readable Windows fallbacks", checks);
+            var fallback = new TextBlock
+            {
+                Text = "完成练习册", FontFamily = new FontFamily("Banjian Missing Face, Microsoft YaHei UI"),
+                FontWeight = FontWeight.Normal, FontSize = body.FontSize
+            };
+            fallback.Measure(Size.Infinity);
+            var fallbackRuns = fallback.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
+            Require(fallbackRuns.Length > 0 && fallbackRuns.All(run => run.GlyphRun.GlyphTypeface.FamilyName
+                    .StartsWith("Microsoft YaHei", StringComparison.OrdinalIgnoreCase)),
+                "An unavailable primary face falls back to legible Windows Chinese text", checks);
             var canvas = Named<Canvas>(sample.Window, "HomeworkCanvas");
             var canvasStart = canvas.TranslatePoint(new Point(), view)!.Value;
-            Require(Math.Abs(canvasStart.X - 32) <= 2 && Math.Abs(canvasStart.Y - 156) <= 6 && CoversCanvas(sample.Window),
+            Require(Math.Abs(canvasStart.X - 32) <= 2 && Math.Abs(canvasStart.Y - 122) <= 6 && CoversCanvas(sample.Window),
                 "At reference size the shared board starts on the concept inset and below its joined banner", checks);
-            CheckMathRailInk(sample.Window, checks, "At reference size");
+            var math = CardButtons(sample.Window).Single(button => button.CommandParameter is BoardCard { IsFeatured: true });
+            var title = VisibleText(math).Single(text => text.Text == "数学");
+            Require(title.TextLayout.TextLines.Count == 1 && WholeTextFits(title, math, sample.Window),
+                "The local board shares the horizontal subject heading with the classroom board", checks);
             CheckPolishedDockAndBulletins(sample.Window, checks, "At reference size");
 
             var previousTime = clock.Text;
@@ -115,28 +130,6 @@ internal static partial class DesktopChecks
             CheckPolishedDockAndBulletins(narrow.Window, checks, "At minimum desktop width with window borders");
         }
         finally { narrow.Window.Close(); }
-    }
-
-    private static void CheckMathRailInk(Window window, List<string> checks, string viewport)
-    {
-        var glyphs = window.GetVisualDescendants().OfType<TextBlock>().Where(text =>
-            text.IsEffectivelyVisible && text.Classes.Contains("math-rail-glyph")).ToArray();
-        Require(glyphs.Select(text => text.Text).SequenceEqual(new[] { "数", "学" }),
-            $"{viewport} the math rail uses two separate glyph slots", checks);
-        var rail = glyphs[0].GetVisualAncestors().OfType<Border>().First();
-        double previousBottom = 0;
-        bool fullInk = true;
-        foreach (var glyph in glyphs)
-        {
-            var origin = glyph.TranslatePoint(new Point(), rail)!.Value;
-            var line = glyph.TextLayout.TextLines.Single();
-            double inkBottom = origin.Y + line.Height + line.OverhangAfter;
-            double inkTop = inkBottom - line.Extent;
-            fullInk &= !line.HasOverflowed && !line.HasCollapsed && line.Extent > 0 &&
-                inkTop >= previousBottom && inkBottom <= rail.Bounds.Height && inkBottom <= origin.Y + glyph.Bounds.Height;
-            previousBottom = inkBottom;
-        }
-        Require(fullInk, $"{viewport} both math glyphs have measured ink entirely within the rail", checks);
     }
 
     private static void CheckPolishedDockAndBulletins(Window window, List<string> checks, string viewport)
@@ -299,9 +292,11 @@ internal static partial class DesktopChecks
         Console.WriteLine($"{text.Name ?? text.Text}: {string.Join(", ", faces.Select(face => $"{face.FamilyName} {face.Weight}"))}");
         // Validate the family list used for this script, then check the actual Windows glyphs.
         // Some Century Gothic installations expose the bold face as DemiBold.
+        bool primaryAvailable = FontManager.Current.SystemFonts.Any(font =>
+            string.Equals(font.Name, family, StringComparison.OrdinalIgnoreCase));
         return text.FontFamily.Name.StartsWith(family, StringComparison.OrdinalIgnoreCase) &&
             faces.All(face => (face.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) ||
-                face.FamilyName.StartsWith(fallback, StringComparison.OrdinalIgnoreCase)) &&
-                (int)face.Weight >= (int)FontWeight.SemiBold);
+                !primaryAvailable && face.FamilyName.StartsWith(fallback, StringComparison.OrdinalIgnoreCase)) &&
+                (weight == Banjian.Views.BoardTypography.Reading ? (int)face.Weight is >= 305 and <= 450 : (int)face.Weight >= 500));
     }
 }

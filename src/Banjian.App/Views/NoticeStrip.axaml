@@ -26,6 +26,19 @@
       <Setter Property="Foreground" Value="#C8C4BC" />
       <Setter Property="FontSize" Value="14" />
     </Style>
+    <Style Selector="Button.archive">
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="views|NoticeStrip.wide TextBlock.notice-title">
+      <Setter Property="FontSize" Value="19" />
+      <Setter Property="Foreground" Value="#F6F0E3" />
+    </Style>
+    <Style Selector="views|NoticeStrip.wide TextBlock.notice-band-state">
+      <Setter Property="FontSize" Value="17" />
+    </Style>
+    <Style Selector="views|NoticeStrip.wide Button.archive">
+      <Setter Property="FontSize" Value="17" />
+    </Style>
     <Style Selector="TextBlock.notice-priority">
       <Setter Property="IsVisible" Value="False" />
     </Style>
@@ -55,11 +68,17 @@
       <Setter Property="BorderThickness" Value="2,0,0,0"/>
     </Style>
   </UserControl.Styles>
-  <Border Background="#191F1D" BorderBrush="#49504A" BorderThickness="0,1">
+  <Border Background="{DynamicResource BoardPaper}" BorderBrush="#49504A" BorderThickness="0,1">
     <Grid ColumnDefinitions="Auto,*,Auto" Height="44">
-      <Border Background="#191F1D" Padding="12,0" VerticalAlignment="Stretch">
+      <Border Background="{DynamicResource BoardPaper}" Padding="12,0" VerticalAlignment="Stretch">
         <StackPanel Spacing="1" VerticalAlignment="Center">
-          <TextBlock Text="{Binding NoticeHeading}" Foreground="#F2B56B" FontSize="13" FontWeight="Bold" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Path x:Name="NoticeSymbol" Data="M2 9 H8 L21 3 V21 L8 15 H2 Z M8 9 V15 M4 15 L6 21 H10 L8 15"
+                  Stroke="#F2B56B" StrokeThickness="1.8" StrokeJoin="Round" Width="22" Height="22"
+                  VerticalAlignment="Center" IsHitTestVisible="False"/>
+            <TextBlock x:Name="Heading" Text="{Binding NoticeHeading}" Foreground="#F2B56B" FontSize="13"
+                       VerticalAlignment="Center" FontWeight="{x:Static views:BoardTypography.Heading}"/>
+          </StackPanel>
           <TextBlock Text="{Binding NoticeBandStatus}" IsVisible="{Binding ShowNoticeBandStatus}"
                      Foreground="#FFAE91" FontSize="11" FontWeight="SemiBold"
                      AutomationProperties.Name="{Binding NoticeStatus}" ToolTip.Tip="{Binding NoticeStatus}" />
@@ -90,11 +109,11 @@
       <TextBlock Grid.Column="1" Classes="notice-band-state" Classes.has-status="{Binding HasNoticeStatus}"
                  Text="{Binding NoticeBandEmptyText}" IsVisible="{Binding !HasNotice}"
                  ToolTip.Tip="{Binding NoticeStatus}" Margin="12,0"
-                 FontSize="14" VerticalAlignment="Center" TextWrapping="NoWrap"
+                 VerticalAlignment="Center" TextWrapping="NoWrap"
                  TextTrimming="CharacterEllipsis" />
       <Border Grid.Column="2" BorderBrush="#14FFFFFF" BorderThickness="1,0,0,0">
-        <Button Classes="notice-band-action" Content="{Binding NoticeArchiveLabel}" Command="{Binding OpenNoticesCommand}"
-                FontSize="13" AutomationProperties.AutomationId="OpenNotices" AutomationProperties.Name="{Binding NoticeArchiveLabel}" />
+        <Button Classes="notice-band-action archive" Content="{Binding NoticeArchiveLabel}" Command="{Binding OpenNoticesCommand}"
+                AutomationProperties.AutomationId="OpenNotices" AutomationProperties.Name="{Binding NoticeArchiveLabel}" />
       </Border>
     </Grid>
   </Border>

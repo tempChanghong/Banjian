@@ -80,8 +80,11 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             var density = new Density(size, Math.Ceiling(size * .56), Math.Ceiling(size * (useList ? .26 : .36)),
                 Math.Ceiling(size * (useList ? .16 : .22)), Math.Max(13, size * .56));
+            // Preserve the largest readable size first. Spend spare height on rhythm before
+            // falling back to compact spacing at that same size.
             Layout? fit = useList ? FitQuestionSheet(cards, lists[0].Card, lists[0].Count, density, width, height, reserve, distance)
-                : FitGroups(groups, density, width, height, reserve);
+                : FitGroups(groups, density with { Vertical = Math.Ceiling(size * .65), Gap = Math.Ceiling(size * .32) },
+                    width, height, reserve) ?? FitGroups(groups, density, width, height, reserve);
             if (fit is not null) return fit;
         }
         return null;
@@ -128,6 +131,11 @@ internal sealed partial class AdaptiveHomeworkBoard
         return new(slots, single ? "question-list" : "question-columns");
     }
 
+    private sealed record GroupPair(Measured Left, Measured Right, double LeftWidth)
+    {
+        public double Height => Math.Max(Left.Height, Right.Height);
+    }
+
     private Layout? FitGroups(BoardCard[][] groups, Density density, double width, double height, double reserve)
     {
         // Measure each group at its actual column width. Pack the longest group beside
@@ -136,19 +144,65 @@ internal sealed partial class AdaptiveHomeworkBoard
             25 + c.Body.Length + c.Title.Length + Math.Min(c.Optional.Length, 60) + c.Bring.Length +
             c.Submission.Length + c.Correction.Length + c.Group.Length)).ToArray();
         var slots = new List<Placement>();
-        Measured[] Measure(BoardCard[] group, double w) => group.Select((c, i) => MeasureCard(c,
-            density with { Entry = group.Length > 1 ? i + 1 : 0, ShortOptional = c.Optional.Length > MeasurementLimit },
-            false, Math.Floor(w))).ToArray();
+        Measured[] Measure(BoardCard[] group, double w)
+        {
+            bool numbered = group.Length > 1 && group.All(c => string.IsNullOrWhiteSpace(c.Group));
+            return group.Select((c, i) => MeasureCard(c, density with
+            {
+                Entry = group.Length > 1 ? i + 1 : 0, Numbered = numbered,
+                ShortOptional = c.Optional.Length > MeasurementLimit
+            }, false, Math.Floor(w))).ToArray();
+        }
+
+        // Keep both publications as independent hit targets. Only split when each group is identifiable
+        // and both columns fit at the current body size, including dates, notes and teacher actions.
+        GroupPair? Across(BoardCard[] group, double w)
+        {
+            if (group.Length != 2 || string.IsNullOrWhiteSpace(group[0].Group) ||
+                string.IsNullOrWhiteSpace(group[1].Group) || group[0].Group.Trim() == group[1].Group.Trim() ||
+                w < Math.Max(560, density.Body * 20)) return null;
+            Measured Column(int index, double width, double header = 0) => MeasureCard(group[index], density with
+            {
+                Entry = index + 1, Across = true, HeaderHeight = header,
+                ShortOptional = group[index].Optional.Length > MeasurementLimit
+            }, false, Math.Floor(width));
+            static double Header(Measured item) => ((StackPanel)item.Button.Content!).Children[0].DesiredSize.Height;
+            GroupPair Pair(double left)
+            {
+                var a = Column(0, left);
+                var b = Column(1, w - left);
+                // Either deadline can wrap under the subject. Align both class names below the taller header.
+                if (Header(a) < Header(b)) a = Column(0, left, Header(b));
+                else if (Header(b) < Header(a)) b = Column(1, w - left, Header(a));
+                return new(a, b, left);
+            }
+            GroupPair? best = null;
+            foreach (double ratio in new[] { .5, .55, .45 })
+            {
+                double left = Math.Floor(w * ratio);
+                var candidate = Pair(left);
+                if (best is null || candidate.Height < best.Height) best = candidate;
+            }
+            return best;
+        }
 
         double Minimum(Measured[] items) => items.Sum(m => m.Height + reserve);
-        bool PlaceGroup(Measured[] items, Rect area)
+        bool PlaceGroup(Measured[] items, Rect area, GroupPair? pair = null)
         {
+            if (pair is not null && pair.Height + reserve <= area.Height)
+            {
+                double half = pair.LeftWidth;
+                slots.Add(Put(pair.Left, area.X, area.Y, half, area.Height) with { JoinRight = true });
+                slots.Add(Put(pair.Right, area.X + half, area.Y, area.Width - half, area.Height));
+                return true;
+            }
             if (Minimum(items) > area.Height) return false;
+            double extra = Math.Min(density.Body * .42, (area.Height - Minimum(items)) / items.Length);
             double y = area.Top;
             for (int i = 0; i < items.Length; i++)
             {
                 bool join = i + 1 < items.Length;
-                double h = join ? items[i].Height + reserve : area.Bottom - y;
+                double h = join ? items[i].Height + reserve + Math.Floor(extra) : area.Bottom - y;
                 slots.Add(Put(items[i], area.X, y, area.Width, h) with { JoinBelow = join });
                 y += h;
             }
@@ -157,7 +211,7 @@ internal sealed partial class AdaptiveHomeworkBoard
 
         if (groups.Length == 4 && width >= 780)
         {
-            foreach (double share in new[] { .36, .4, .33 })
+            foreach (double share in new[] { .38, .36, .4, .33 })
             {
                 double left = Math.Floor(width * share), right = width - left, half = Math.Floor(right / 2);
                 var lead = Measure(ordered[0], left);
@@ -166,10 +220,13 @@ internal sealed partial class AdaptiveHomeworkBoard
                 var lowerA = Measure(ordered[2], half);
                 var lowerB = Measure(ordered[3], right - half);
                 double bottom = Math.Max(Minimum(lowerA), Minimum(lowerB));
-                if (Minimum(upper) > height - bottom) continue;
-                double split = Math.Clamp(Math.Floor(height * .61), Minimum(upper), height - bottom);
+                var pair = Across(ordered[1], right);
+                double top = pair is not null && pair.Height + reserve <= height - bottom
+                    ? pair.Height + reserve : Minimum(upper);
+                if (top > height - bottom) continue;
+                double split = Math.Clamp(Math.Floor(height * .60), top, height - bottom);
                 if (!PlaceGroup(lead, new(0, 0, left, height)) ||
-                    !PlaceGroup(upper, new(left, 0, right, split)) ||
+                    !PlaceGroup(upper, new(left, 0, right, split), pair) ||
                     !PlaceGroup(lowerA, new(left, split, half, height - split)) ||
                     !PlaceGroup(lowerB, new(left + half, split, right - half, height - split)))
                 {
@@ -190,14 +247,20 @@ internal sealed partial class AdaptiveHomeworkBoard
             {
                 int end = ordered.Length * (col + 1) / columns;
                 double w = col == columns - 1 ? width - x : Math.Floor(width * share);
-                var stack = ordered[start..end].Select(group => Measure(group, w)).ToArray();
-                double spare = height - stack.Sum(Minimum);
+                var stack = ordered[start..end].Select(group =>
+                {
+                    var items = Measure(group, w);
+                    var pair = Across(group, w);
+                    double min = pair is null ? Minimum(items) : Math.Min(Minimum(items), pair.Height + reserve);
+                    return (Items: items, Pair: pair, Minimum: min);
+                }).ToArray();
+                double spare = height - stack.Sum(group => group.Minimum);
                 if (spare < 0) break;
                 double y = 0;
                 foreach (var group in stack)
                 {
-                    double h = group == stack[^1] ? height - y : Minimum(group) + Math.Floor(spare / stack.Length);
-                    if (!PlaceGroup(group, new(x, y, w, h))) return null;
+                    double h = group == stack[^1] ? height - y : group.Minimum + Math.Floor(spare / stack.Length);
+                    if (!PlaceGroup(group.Items, new(x, y, w, h), group.Pair)) return null;
                     y += h;
                 }
                 x += w;
