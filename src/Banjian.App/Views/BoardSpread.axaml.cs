@@ -22,6 +22,7 @@ internal sealed partial class BoardSpread : UserControl
         _clock.Tick += (_, _) => UpdateClock();
         AttachedToVisualTree += (_, _) => { UpdateClock(); _clock.Start(); };
         DetachedFromVisualTree += (_, _) => _clock.Stop();
+        StudyDockReturn.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) FitActions(); };
         RecoveryDockButton.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) FitActions(); };
         SizeChanged += (_, _) =>
         {
@@ -56,16 +57,25 @@ internal sealed partial class BoardSpread : UserControl
     private void FitActions()
     {
         double width = Bounds.Width;
-        int extras = RecoveryDockButton.IsVisible ? 1 : 0;
-        // Reserve an extra slot for recovery before collapsing the secondary actions.
-        double available = width - extras * 110;
+        // Keep entry and return together. The opposite corner can still fit Recall at 420 DIP
+        // unless a draft or pending receipt needs its own action.
+        double freeWidth = width - (RecoveryDockButton.IsVisible ? 110 : 0);
+        double available = freeWidth - (StudyDockReturn.IsVisible ? 92 : 0);
         bool small = available < 800, compact = available < 1080;
         ReadingActions.IsVisible = DateGroup.IsVisible = !small;
-        RecallDockButton.IsVisible = available >= 380;
+        RecallDockButton.IsVisible = freeWidth >= (StudyDockReturn.IsVisible ? 410 : 380);
         CompactDates.IsVisible = small;
         PreparationSummary.IsVisible = available >= 1210;
         BellIcon.IsVisible = DisplayIcon.IsVisible = ToolboxIcon.IsVisible = EntryIcon.IsVisible = !compact;
         BoardActions.Spacing = ReadingActions.Spacing = compact ? 4 : 8;
+    }
+
+    private void ReturnToStudy(object? sender, RoutedEventArgs args)
+    {
+        // Same user-initiated close as the title bar, including the draft flush and cancellation.
+        if (DataContext is BoardViewModel { IsStudyEdit: true, EntryOpen: false } &&
+            TopLevel.GetTopLevel(this) is MainWindow window)
+            window.Close();
     }
 
     private void DockOnLeft(object? sender, RoutedEventArgs args) => SelectDock(true);

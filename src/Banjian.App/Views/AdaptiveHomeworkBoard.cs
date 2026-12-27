@@ -43,7 +43,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private readonly TextBlock _pageStatus = new()
     {
         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Ink,
-        FontFamily = Sans, FontSize = 14, FontWeight = BoardTypography.Heading, MinWidth = 96, Margin = new(8, 0),
+        FontFamily = Sans, FontSize = 14, FontWeight = BoardTypography.Heading, MinWidth = 76, Margin = new(6, 0),
         TextAlignment = TextAlignment.Center
     };
     private readonly Button _previous = PageButton(true, "PreviousBoardPage");
@@ -66,7 +66,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         var viewport = new Grid { ClipToBounds = true, Children = { _motionPlane } };
         AutomationProperties.SetAutomationId(_motionPlane, "HomeworkMotionPlane");
         AutomationProperties.SetAutomationId(viewport, "HomeworkMotionViewport");
-        var pageControls = new Grid { ColumnDefinitions = new("48,Auto,48"), VerticalAlignment = VerticalAlignment.Center };
+        var pageControls = new Grid { ColumnDefinitions = new("Auto,Auto,Auto"), VerticalAlignment = VerticalAlignment.Center };
         SetColumn(_pageStatus, 1);
         SetColumn(_next, 2);
         pageControls.Children.Add(_previous);
@@ -734,17 +734,14 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private static Button PageButton(bool previous, string id)
     {
         string name = previous ? "上一页作业" : "下一页作业";
-        var chevron = new ClassroomIcon
-        {
-            Data = previous ? ClassroomIcon.Previous : ClassroomIcon.Next
-        };
+        // The date controls immediately below use chevrons. Keep the page action explicit.
         var button = new Button
         {
-            Content = chevron,
-            Width = 48, Height = 48, Padding = new(0), VerticalAlignment = VerticalAlignment.Center,
+            Content = previous ? "上页" : "下页",
+            MinWidth = 60, Height = 48, Padding = new(8, 0), VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = Sans, FontSize = 16, FontWeight = BoardTypography.Emphasis,
             Classes = { "classroom-action", "board-pager-button" }
         };
-        chevron.Bind(ClassroomIcon.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, name);
         AutomationProperties.SetAutomationId(button, id);

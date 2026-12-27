@@ -487,6 +487,9 @@
             </Button>
           </StackPanel>
         </Border>
+        <Button x:Name="StudyDockReturn" Classes="classroom-action dock-action"
+                IsVisible="{Binding IsStudyEdit}" Content="返回自习" Click="ReturnToStudy"
+                AutomationProperties.AutomationId="StudyDockReturn"/>
         <Button x:Name="RecoveryDockButton" Classes="classroom-action dock-action" Height="48" Padding="8,0" Foreground="#F2B56B"
                 IsVisible="{Binding ShowBoardRecovery}" IsEnabled="{Binding CanOpenBoardRecovery}"
                 Content="{Binding BoardRecoveryLabel}" ToolTip.Tip="继续写草稿或查询原回执"

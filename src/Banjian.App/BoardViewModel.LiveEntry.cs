@@ -119,7 +119,11 @@ internal sealed partial class BoardViewModel
         get
         {
             if ((CardEditChoice ?? _liveSelected?.LiveChoice) is { } choice)
-                return LiveComposerCompact ? LiveSaveDestination : $"{choice.Subject} · {choice.Target}";
+            {
+                if (NarrowKeyboardFooter && HasLiveDraftStorageError && !HasFeedback)
+                    return $"{choice.Subject}\n{choice.Target}";
+                return LiveComposerCompact && !HasLiveDraftStorageError ? LiveSaveDestination : $"{choice.Subject} · {choice.Target}";
+            }
             string subject = LiveSubjects.FirstOrDefault(s => s.IsSelected)?.Name ?? "请选择科目";
             return LiveComposerCompact ? $"{subject} · {LiveEntryDateText}" : subject;
         }
@@ -173,7 +177,7 @@ internal sealed partial class BoardViewModel
     public bool ShowLiveChooseTargetHint => _schoolNotices && !IsEditingBoardCard && _liveContext is { SupportsPublication: true } &&
         ShowLiveTargetPicker && _liveSelected is null && !HasLiveJob && !HasLiveDraftStorageError;
     public string LiveTargetHint => LiveDestinationNeedsConfirmation ? "重选教学班" : "先选教学班";
-    public bool ShowLiveFooterStatus => HasFeedback || !ShowLiveRecovery &&
+    public bool ShowLiveFooterStatus => HasFeedback || !HasLiveDraftStorageError && !ShowLiveRecovery &&
         !ShowLiveBringDateLink && !ShowLiveBodyLink && !ShowLiveDeadlineLink && !ShowLiveChooseTargetHint;
     public IReadOnlyList<EntryRow> LiveChoices { get; private set; } = [];
     public ICommand SelectLiveChoiceCommand { get; private set; } = null!;
@@ -681,6 +685,7 @@ internal sealed partial class BoardViewModel
         _liveDraftStorageError = message;
         if (HasLiveDraftStorageError) SetPickingExisting(false);
         Changed(nameof(LiveDraftStorageError));
+        Changed(nameof(LiveFooterDestination));
         Changed(nameof(HasLiveDraftStorageError));
         Changed(nameof(ShowExistingAction));
         Changed(nameof(ShowLiveChooseTargetHint));

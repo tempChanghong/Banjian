@@ -143,6 +143,7 @@ internal sealed partial class BoardViewModel : ViewState
     public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) *
         (LiveComposerInset > 0 || ((IsDesignBoard || IsStudyEdit) && _height < 450) ? 1 : .88);
     public bool LiveComposerCompact => (LiveComposerInset > 0 || IsDesignBoard || IsStudyEdit) && LiveComposerMaxHeight <= 340;
+    public bool NarrowKeyboardFooter => LiveComposerWidth < 550 && LiveComposerMaxHeight < 160;
     public bool StackLiveFooter => LiveComposerWidth < 550 && LiveComposerMaxHeight >= 160;
     public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
@@ -269,6 +270,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(LiveComposerMaxHeight));
         Changed(nameof(LiveComposerCompact));
         Changed(nameof(StackLiveFooter));
+        Changed(nameof(NarrowKeyboardFooter));
         Changed(nameof(ShowExistingAction));
         Changed(nameof(LiveFooterDestination));
         Changed(nameof(ShowLiveKeyboardClose));
@@ -473,7 +475,7 @@ internal sealed partial class BoardViewModel : ViewState
         if (PickingExisting && LiveComposerCompact) SetPickingExisting(false);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(ShowExistingAction), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose), nameof(CanPublishLive),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(NarrowKeyboardFooter), nameof(ShowExistingAction), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose), nameof(CanPublishLive),
             nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight), nameof(LiveEditorVerticalScrollBarVisibility),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns), nameof(LiveWordColumns) })
             Changed(property);
@@ -484,6 +486,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         _feedback = message;
         Changed(nameof(Feedback));
+        Changed(nameof(LiveFooterDestination));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(HasFeedback));
         Changed(nameof(ShowLiveChooseTargetHint));

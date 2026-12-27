@@ -173,6 +173,7 @@ internal static partial class DesktopChecks
                             pagerBounds.Top >= initialViewport.Bottom - 1 &&
                             pagerBounds.Bottom <= firstDock.Top + 1 &&
                             pagerBounds.Left > initialViewport.Left + initialViewport.Width / 2 &&
+                            previous.Content is "上页" && next.Content is "下页" &&
                             next.Bounds.Width >= 44 && next.Bounds.Height >= 44 &&
                             previous.Bounds.Width >= 44 && previous.Bounds.Height >= 44 &&
                             status.Text == $"作业 1 / {PageCount()}",
@@ -196,6 +197,25 @@ internal static partial class DesktopChecks
                             model.BoardDateText != originalDate && VisibleCard().SubjectId == model.AllCards[0].SubjectId &&
                             switchedDate.Any(frame => frame.Date != originalDate) && switchedDate.Where(frame => frame.Date != originalDate).All(IsStatic),
                         $"{size}: a date change interrupts motion and goes directly to page one", checks);
+
+                    window.AnimationPreference = () => false;
+                    await Invoke(Named<Button>(window, "RecallDock"));
+                    string selectedDate = model.BoardDateText;
+                    for (int page = 2; page <= 4; page++)
+                    {
+                        await TriggerBoardButton(next);
+                        Require(PageNumber() == page && model.BoardDateText == selectedDate,
+                            $"{size}: left page button advances only homework to page {page}", checks);
+                    }
+                    Require(model.DockLeft && Math.Abs(BoundsInWindow(pager).Left - BoundsInWindow(viewport).Left) <= 1 &&
+                        BoundsInWindow(previous).Right < BoundsInWindow(next).Left,
+                        $"{size}: left pagination keeps page actions in reading order", checks);
+                    await Snapshot(window, output, $"{size}-homework-pager-left.png");
+                    await Invoke(Named<Button>(window, "BoardToday"));
+                    await WaitForNotice(() => model.BoardDateText == originalDate && model.AllCards.Count == cardCount &&
+                        model.AllCards[0].Title == originalTitle && !previous.IsEnabled);
+                    await Invoke(Named<Button>(window, "RecallDock"));
+                    window.AnimationPreference = () => true;
 
                     var refreshed = await Record("feed-refresh", async () =>
                     {
@@ -262,7 +282,7 @@ internal static partial class DesktopChecks
                     }
                     var focusedArrow = width == 840 ? next : previous;
                     Require(focusedArrow.Focus(NavigationMethod.Tab) && focusedArrow.IsFocused,
-                        $"{size}: a paging arrow holds keyboard focus before the school feed shrinks", checks);
+                        $"{size}: a paging button holds keyboard focus before the school feed shrinks", checks);
                     double multiPageHeight = BoundsInWindow(viewport).Height;
                     double pageBarHeight = BoundsInWindow(pager).Height;
                     feed.Remove(model.AllCards.Skip(1).Select(card => card.SubjectId).ToArray());

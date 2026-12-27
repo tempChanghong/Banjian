@@ -162,6 +162,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         _keyboardFocus = null;
         ObserveKeyboardCaret(null);
         ResetFloatingKeyboardSpace();
+        DestinationButton.Flyout?.Hide();
         BringCalendarButton.Flyout?.Hide();
         CustomDeadlineButton.Flyout?.Hide();
         LiveRecordButton.Flyout?.Hide();
