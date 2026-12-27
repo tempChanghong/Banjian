@@ -31,8 +31,8 @@ internal sealed partial class AdaptiveHomeworkBoard
         int longest = LongestIndex(cards);
         string? previous = _lastReplayKey is { OnePage: true } key && key.Distance == distance &&
             _lastReplayPages is { Count: 1 } previousPages ? previousPages[0].Template : null;
-        var templates = LeafTemplates.Get(cards.Count, width, longest)
-            .Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previous))
+        var grids = LeafTemplates.Get(cards.Count, width, longest).ToArray();
+        var templates = grids.Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previous))
             .DistinctBy(t => t.Id)
             .OrderBy(t => t.Id != previous)
             .ToArray();
@@ -81,8 +81,12 @@ internal sealed partial class AdaptiveHomeworkBoard
         bool leadColumn = schoolSpread && cards.Count is 4 or 5 && longest == 0 &&
             !cards.Any(IsOverMeasureBudget) &&
             FindSingleOutlier(cards, Math.Floor(width / 2), densities[0]) is not null;
-        foreach (var density in fullSizes)
+        // Do not multiply the search for each notice size or each emergency overflow prefix.
+        var adaptive = sharesWithNotice || preserveOrder ? null : ColumnPlan.Create(cards, grids[0]);
+        var candidates = fullSizes.Distinct().ToArray();
+        for (int index = 0; index < candidates.Length; index++)
         {
+            var density = candidates[index];
             if (leadColumn && TryLeadColumn(cards, density, width, height, reserve) is { } split)
             {
                 _onePageOutcome = "full";
@@ -121,6 +125,13 @@ internal sealed partial class AdaptiveHomeworkBoard
             {
                 _onePageOutcome = "full";
                 return full.Layout;
+            }
+            // Keep equal widths if tighter padding can still preserve the same type size.
+            if (adaptive is not null && (index + 1 == candidates.Length || candidates[index + 1].Body != density.Body) &&
+                FitColumns(cards, adaptive, density, width, height, reserve) is { } variable)
+            {
+                _onePageOutcome = "full";
+                return variable;
             }
         }
 

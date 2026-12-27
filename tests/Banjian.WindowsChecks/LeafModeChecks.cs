@@ -17,12 +17,29 @@ internal static partial class DesktopChecks
         await CheckPreviewTierPriority(profile, output, checks);
 
         var subjects = LayoutSamples().Single(s => s.Name == "multi-long-readable").Cards;
-        // Four paragraphs now fit on one page. Make the first record the longest to exercise the excerpt.
+        // A wider first column now fits five paragraphs beside two four-paragraph assignments.
         var longAssignment = subjects[0] with
         {
             Body = LayoutSamples().Single(s => s.Name == "multi-long-page-turn").Cards[0].Body,
             BringDate = "12 月 1 日"
         };
+        subjects[0] = longAssignment;
+        var formerLimit = await Open(Path.Combine(profile, "variable-boundary"), 1280, 720, BoardPresentation.Spread,
+            trialCards: subjects, startReplay: true, layoutModes: true);
+        try
+        {
+            var plan = formerLimit.Window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().CaptureLayoutReplay();
+            await Snapshot(formerLimit.Window, output, "variable-boundary.png");
+            Require(plan.OnePageOutcome == "full" && plan.Pages is [{ Slots.Length: 6 }] &&
+                    plan.Pages[0].Slots.All(s => !s.Preview) && CoversCanvas(formerLimit.Window) &&
+                    UnexpectedBodyBreaks(formerLimit.Window) == 0,
+                "The former preview boundary shows all five paragraphs and the neighboring subjects", checks);
+        }
+        finally { formerLimit.Window.Close(); }
+
+        // Keep a genuinely longer entry for excerpt and reader focus coverage.
+        subjects = subjects.ToArray();
+        longAssignment = longAssignment with { Body = longAssignment.Body + "\n\n" + longAssignment.Body.Split("\n\n")[0] };
         subjects[0] = longAssignment;
         var (window, model) = await Open(Path.Combine(profile, "mode-switch"), 1280, 720, BoardPresentation.Spread,
             trialCards: subjects, startReplay: true, layoutModes: true);

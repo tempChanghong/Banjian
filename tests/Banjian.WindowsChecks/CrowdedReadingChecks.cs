@@ -24,6 +24,19 @@ internal static partial class DesktopChecks
         {
             try
             {
+                const string seed = "完成练习册第八十二页的基础题并写出解题过程核对错题后整理笔记明天带上练习册交给组长";
+                var mixed = new[] { 18, 80, 120, 24, 38, 200, 40 }
+                    .Select(n => string.Concat(Enumerable.Repeat(seed, 6))[..n]).ToArray();
+                await CheckUnevenWork("uneven", mixed[..6], 22);
+                await CheckUnevenWork("seven", mixed, 18);
+                await CheckUnevenWork("classroom", [
+                    "背诵《赤壁赋》第三段，明早默写。",
+                    "完成练习册第 82–83 页基础题，第 8 题写出两种解法。整理本周错题，标出第一步出错的位置，写清原因。周一早读前交给组长，选做最后一道探究题。",
+                    "复习第三单元词汇，重点区分 affect 和 effect。完成阅读理解第二篇，在原文中划出每道题对应的依据，订正时说明其他选项为什么不合适。\n选做：以学校社团活动为题，写一封邀请信，交代活动时间、地点和报名方式。",
+                    "画出小车的速度与时间关系图，标明单位和坐标原点。",
+                    "订正实验报告，补充误差分析。预习下一节，写出配制溶液的主要操作步骤。",
+                    "阅读教材中关于工业革命的两则材料，完成一份城市生活变化的对照表。分别从工作时间、家庭分工、居住条件三个角度，各找一处能说明变化的细节，注明材料出处。\n思考：假如你是当时的一名工人，你会怎样看待工厂制度？请选择一个角度，结合两条史实写一段短评。注意区分材料中的事实和自己的判断，不要只抄教材结论。\n下节课小组交流，每组推选一人发言，其他同学各准备一个问题。",
+                ], 20);
                 await CheckSize(840, 600);
                 await CheckSize(1280, 720);
             }
@@ -44,6 +57,83 @@ internal static partial class DesktopChecks
         });
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
+
+        async Task CheckUnevenWork(string key, string[] bodies, double floor)
+        {
+            string profile = Path.Combine(output, $"{key}-{Guid.NewGuid():N}");
+            new SchoolNoticeProfile(profile).Save(new("https://127.0.0.1/", "SYNTHETIC", "capacity",
+                new("fixture", "binding", "school", "高二 4 班")));
+            string[] subjects = ["语文", "数学", "英语", "物理", "化学", "历史", "生物"];
+            var rows = bodies.Select((body, i) => new NoticeReadingFeed.HomeworkRow($"item-{i}", subjects[i], body,
+                WithPreparation: true)).ToArray();
+            using var feed = new NoticeReadingFeed { Rows = [new("one", "值日安排", "明天请值日生提前到校。", "NORMAL")], Homework = rows };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (window, model) = await Open(profile, 1280, 720, BoardPresentation.Spread, new SchoolNoticeClient(http));
+            try
+            {
+                await WaitForNotice(() => model.AllCards.Count == rows.Length);
+                await WaitForLayout();
+                var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                var plan = board.CaptureLayoutReplay();
+                await Snapshot(window, output, key + ".png");
+                var slots = plan.Pages[0].Slots;
+                var buttons = CardButtons(window).ToArray();
+                Require(plan.OnePageOutcome == "full" && plan.Pages.Length == 1 && slots.All(s => !s.Preview) &&
+                        slots.Select(s => s.Subject).SequenceEqual(rows.Select(r => r.Id)) &&
+                        buttons.Length == rows.Length && CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
+                    $"{key} keeps {rows.Length} complete assignments in order without gaps or overlaps", checks);
+                if (key == "classroom")
+                    Require(slots.Take(3).Select(s => s.Bounds.X).SequenceEqual(slots.Skip(3).Select(s => s.Bounds.X)),
+                        "The classroom example keeps both rows on shared dividers", checks);
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    var button = buttons[i];
+                    var card = (BoardCard)button.CommandParameter!;
+                    var labels = VisibleText(button).ToArray();
+                    var paragraphs = labels.Where(t => t.Classes.Contains("homework-paragraph")).ToArray();
+                    Require(card.RecordId == rows[i].Id && string.Join("\n\n", paragraphs.Select(Text)) == bodies[i] &&
+                            paragraphs.All(t => t.FontSize >= floor) && card.HasDeadline && card.Bring.Length > 0 &&
+                            IsCompleteText(labels, card.BoardDeadline) &&
+                            IsCompleteText(labels, card.BoardBring) && labels.All(t =>
+                                t.TextLayout.Height <= t.Bounds.Height + 1 && t.TextLayout.TextLines.All(l => !l.HasCollapsed && !l.HasOverflowed) &&
+                                t.TranslatePoint(default, button) is { } p && p.Y >= -1 && p.Y + t.Bounds.Height <= button.Bounds.Height + 1 &&
+                                p.X >= -1 && p.X + t.Bounds.Width <= button.Bounds.Width + 1),
+                        $"{key} {card.Subject} retains the original paragraphs at {floor} DIP or larger, deadline and carry item", checks);
+                }
+                windows.Add(new { key, plan.PlanMilliseconds, slots = slots.Select(s => s.Bounds.ToString()) });
+                window.Width += 1 / window.RenderScaling;
+                await WaitForLayout();
+                var resized = board.CaptureLayoutReplay();
+                Require(resized.Pages.Length == 1 && resized.Pages[0].Template == plan.Pages[0].Template &&
+                        resized.Pages[0].Slots.Select(s => (s.Subject, s.Preview)).SequenceEqual(slots.Select(s => (s.Subject, s.Preview))) &&
+                        CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
+                    $"{key} stays complete and in order after a one-pixel resize", checks);
+                if (key == "uneven")
+                {
+                    window.Width = 1536;
+                    window.Height = 864;
+                    await WaitForLayout();
+                    await Invoke(Named<Button>(window, "BoardModeDistance"));
+                    CheckDistance(23);
+                    model.UseLargeBoardDistanceTextCommand.Execute(null);
+                    await WaitForLayout();
+                    CheckDistance(26);
+                    await Snapshot(window, output, "uneven-distance-large.png");
+                }
+
+                void CheckDistance(int minimum)
+                {
+                    var distance = board.CaptureLayoutReplay();
+                    var current = CardButtons(window).ToArray();
+                    Require(model.BoardDistanceActive && distance.Pages.Length == 1 &&
+                            distance.Pages[0].Slots.All(s => !s.Preview) && CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0 &&
+                            current.Select(b => ((BoardCard)b.CommandParameter!).RecordId).SequenceEqual(rows.Select(r => r.Id)) &&
+                            current.All(b => VisibleText(b).Any(t => t.Classes.Contains("homework-paragraph") && t.FontSize >= minimum)),
+                        $"The uneven assignments fit one distance page at {minimum} DIP or larger", checks);
+                }
+            }
+            finally { window.Close(); }
+        }
 
         async Task CheckSize(int width, int height)
         {

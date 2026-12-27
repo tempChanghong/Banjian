@@ -196,7 +196,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         if (_model!.BoardDistanceActive && ComposeSubjects(cards, width, height, reserve, distance: true) is { } grouped)
             return [grouped];
-        var full = FindLeafLayout(cards, width, height, reserve, densities, []);
+        var full = FindLeafLayout(cards, width, height, reserve, densities, [], adapt: _model.BoardDistanceActive);
         if (full is not null) return [full];
 
         double pageHeight = Math.Max(0, height - PageBarHeight);
@@ -264,7 +264,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private Layout? FindLeafLayout(IReadOnlyList<BoardCard> cards, double width, double height, double reserve,
-        Density[] densities, HashSet<BoardCard> previews)
+        Density[] densities, HashSet<BoardCard> previews, bool adapt = false)
     {
         if (height < 64 || width < 120 || cards.Count > MaximumPagedCards ||
             cards.Any(card => IsOverMeasureBudget(card) && !previews.Contains(card))) return null;
@@ -273,6 +273,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         var templates = LeafTemplates.Get(cards.Count, width, longest)
             .Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previousTemplate))
             .DistinctBy(t => t.Id).ToArray();
+        var adaptive = adapt ? ColumnPlan.Create(cards, templates[0]) : null;
         foreach (var density in previews.Count == 0 ? GrowType(densities, width, height, cards.Count) : densities)
         {
             var reference = Place(cards, density, previews, width, height - reserve, referenceOnly: true);
@@ -292,6 +293,9 @@ internal sealed partial class AdaptiveHomeworkBoard
                 if (template.Id != previousTemplate &&
                     PlaceLeafRows(cards, template, density, previews, width, height, reserve) is { } fitted)
                     return fitted;
+            if (adaptive is not null && density.Body <= densities[0].Body &&
+                FitColumns(cards, adaptive, density, width, height, reserve) is { } variable)
+                return variable;
         }
         return null;
     }
@@ -334,7 +338,7 @@ internal sealed partial class AdaptiveHomeworkBoard
     }
 
     private static Layout? ArrangeLeafRows(List<(Measured[] Items, double Minimum)> rows,
-        LeafTemplate template, int count, double width, double height, double reserve)
+        LeafTemplate template, int count, double width, double height, double reserve, double[][]? widths = null)
     {
         double spare = height - rows.Sum(row => row.Minimum);
         if (spare < reserve) return null;
@@ -349,10 +353,12 @@ internal sealed partial class AdaptiveHomeworkBoard
                 ? Math.Clamp(height * template.PreferredFirstRow - row.Minimum, 0, spare) : spare / (rows.Count - j);
             double rowHeight = j == rows.Count - 1 ? height - y : row.Minimum + Math.Floor(bonus);
             double slotWidth = Math.Floor(width / columns);
+            double x = 0;
             for (int i = 0; i < columns; i++)
             {
-                double x = i * slotWidth;
-                slots.Add(Put(row.Items[i], x, y, i == columns - 1 ? width - x : slotWidth, rowHeight));
+                double cell = i == columns - 1 ? width - x : widths?[j][i] ?? slotWidth;
+                slots.Add(Put(row.Items[i], x, y, cell, rowHeight));
+                x += cell;
             }
             spare -= rowHeight - row.Minimum;
             y += rowHeight;
