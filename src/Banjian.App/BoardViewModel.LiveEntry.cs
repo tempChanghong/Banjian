@@ -5,12 +5,19 @@ using Banjian.Core;
 
 namespace Banjian;
 
-internal sealed class LiveEntrySubject(string id, string name) : ViewState
+internal sealed class LiveEntrySubject(string id, string name, int targets) : ViewState
 {
     public string Id { get; } = id;
     public string Name { get; } = name;
     public bool IsSelected { get; private set; }
     public bool HasDraft { get; private set; }
+    public string Note => (targets > 1, HasDraft) switch
+    {
+        (true, true) => $"{targets} 个班 · 草稿",
+        (true, false) => $"{targets} 个班",
+        _ => HasDraft ? "有草稿" : ""
+    };
+    public bool HasNote => targets > 1 || HasDraft;
 
     public void Update(bool selected, bool hasDraft)
     {
@@ -23,6 +30,8 @@ internal sealed class LiveEntrySubject(string id, string name) : ViewState
         {
             HasDraft = hasDraft;
             Changed(nameof(HasDraft));
+            Changed(nameof(Note));
+            Changed(nameof(HasNote));
         }
     }
 }
@@ -39,6 +48,7 @@ internal sealed partial class BoardViewModel
     private EntryRow? _liveSelected;
     private SchoolEntryChoice? _liveDestinationToReview;
     private string? _liveSubjectId;
+    private bool _choosingDestination;
     private (SchoolEntryScope Scope, string SubjectId, string TargetId)? _lastClosedLiveDraft;
     private bool _liveReachable;
     private long _liveNextContextReadAt;
@@ -60,6 +70,20 @@ internal sealed partial class BoardViewModel
             ? context.Choices.Length > 0 || LiveDestinationNeedsConfirmation || workspace.HasUnresolved
             : workspace.Results.Any(item => item.State == SchoolEntryState.Pending));
     public int LiveSubjectColumns => LiveGridColumns(LiveSubjects.Count, 120);
+    public string SwitchDestinationLabel => HasMultipleLiveTargets ? "换班级" : "换科目";
+    public bool ShowLiveQuickKeys => CanEditLiveDraft && !ShowSchoolEditReview && !SchoolEditDiscardConfirmationOpen;
+    public int LiveWordColumns => LiveComposerWidth < 510 ? 3 : LiveComposerWidth < 870 ? 6 : 12;
+    public bool ShowLiveWriting => IsEditingBoardCard || LiveDestinationNeedsConfirmation ||
+        (_liveSelected is not null && !_choosingDestination);
+    public bool CanSwitchLiveDestination => EditableLiveSelection is not null &&
+        (LiveSubjects.Count > 1 || HasMultipleLiveTargets) && !HasLiveJob;
+
+    internal void ChooseLiveDestination()
+    {
+        if (!CanSwitchLiveDestination || !FlushDrafts()) return;
+        _choosingDestination = true;
+        UpdateLiveEntry();
+    }
     public int LiveTargetColumns => LiveGridColumns(LiveTargets.Count, 190);
     public string LiveSaveNotice => _liveSaveNotice;
     public bool ShowLiveSaveNotice => !EntryOpen && _liveSaveNotice.Length > 0;
@@ -70,7 +94,7 @@ internal sealed partial class BoardViewModel
     public bool HasLiveJob => _liveJob is not null;
     private bool IsPublishingLive => _liveJob is not null && _liveLookup is null;
     private bool LiveEditLocked => HasLiveJob && _liveWorkspace == _liveJobWorkspace && _liveLookup is null;
-    public bool CanEditLiveDraft => Editing && (IsSchoolCardEditing ? CanEditSchoolCardDraft : IsEditingBoardCard
+    public bool CanEditLiveDraft => !_choosingDestination && Editing && (IsSchoolCardEditing ? CanEditSchoolCardDraft : IsEditingBoardCard
         ? !_schoolNotices && _localBoardEdits is not null && _boardDate == TrialBoard.Scope.Date
         : CanEditQuickEntryDraft);
     private bool CanEditQuickEntryDraft => !LiveEditLocked && _liveContext is { SupportsPublication: true } &&
@@ -121,8 +145,8 @@ internal sealed partial class BoardViewModel
     public bool ShowSingleLiveTarget => IsSchoolCardEditing ? CurrentSchoolEditScope :
         IsEditingBoardCard || HasSingleLiveTarget && !LiveDestinationNeedsConfirmation;
     public bool ShowLiveTargetPicker => !IsEditingBoardCard && (HasMultipleLiveTargets || HasSingleLiveTarget && LiveDestinationNeedsConfirmation);
-    public int LiveTargetMinHeight => LiveDestinationNeedsConfirmation ? 48 : 72;
-    public string LiveDestinationPickerLabel => LiveDestinationNeedsConfirmation ? "重新选择发布到" : "发布到";
+    public int LiveTargetMinHeight => LiveDestinationNeedsConfirmation ? 52 : 60;
+    public string LiveDestinationPickerLabel => LiveDestinationNeedsConfirmation ? "重新选择教学班" : "选择教学班";
     public string LiveBodyHeading => IsEditingBoardCard ? "作业内容" : LiveDestinationNeedsConfirmation ? "原作业草稿" : "输入作业";
     public string LiveDestinationReview => _liveDestinationToReview is { } previous
         ? $"原去向 · {previous.Subject} · {previous.Target}" : "";
@@ -145,7 +169,7 @@ internal sealed partial class BoardViewModel
         HasLiveValidationText ? LiveValidationText :
         !_schoolNotices ? "草稿保存在本机" :
         _liveReachable && !HasNoticeStatus ? "大屏保存后会同步到作业板" : "离线可继续编辑";
-    public string LiveFooterStatus => LiveStatus;
+    public string LiveFooterStatus => _choosingDestination && !HasFeedback ? "选择科目或班级后继续填写" : LiveStatus;
     public bool ShowLiveChooseTargetHint => _schoolNotices && !IsEditingBoardCard && _liveContext is { SupportsPublication: true } &&
         ShowLiveTargetPicker && _liveSelected is null && !HasLiveJob && !HasLiveDraftStorageError;
     public string LiveTargetHint => LiveDestinationNeedsConfirmation ? "重选教学班" : "先选教学班";
@@ -314,11 +338,16 @@ internal sealed partial class BoardViewModel
         SelectLiveSubjectCommand = Command(value =>
         {
             var subject = (LiveEntrySubject)value!;
-            if (subject.Id == _liveSubjectId || !FlushDrafts()) return;
-            SetFeedback("");
-            _confirmRetry = null;
-            _selectedLiveRecovery = null;
-            SetLiveSubject(subject.Id);
+            if (subject.Id == _liveSubjectId && (!_choosingDestination || HasMultipleLiveTargets)) return;
+            if (!FlushDrafts()) return;
+            _choosingDestination = false;
+            if (subject.Id != _liveSubjectId)
+            {
+                SetFeedback("");
+                _confirmRetry = null;
+                _selectedLiveRecovery = null;
+                SetLiveSubject(subject.Id);
+            }
             UpdateLiveEntry();
             LiveSelectionChangedByUser?.Invoke();
         }, value => Editing && !IsEditingBoardCard && !LiveEditLocked && value is LiveEntrySubject subject && LiveSubjects.Contains(subject));
@@ -326,14 +355,18 @@ internal sealed partial class BoardViewModel
         {
             if (!FlushDrafts()) return;
             var row = (EntryRow)value!;
-            bool changed = _liveSelected != row;
-            if (changed) _confirmRetry = null;
-            SetFeedback("");
-            _selectedLiveRecovery = null;
-            _liveDestinationToReview = null;
-            _liveSelected = row;
+            if (_liveSelected == row && !_choosingDestination) return;
+            _choosingDestination = false;
+            if (_liveSelected != row)
+            {
+                _confirmRetry = null;
+                SetFeedback("");
+                _selectedLiveRecovery = null;
+                _liveDestinationToReview = null;
+                _liveSelected = row;
+            }
             UpdateLiveEntry();
-            if (changed) LiveSelectionChangedByUser?.Invoke();
+            LiveSelectionChangedByUser?.Invoke();
         }, value => Editing && !IsEditingBoardCard && !LiveEditLocked && value is EntryRow row && LiveTargets.Contains(row));
         PublishLiveCommand = Command(_ =>
         {
@@ -574,7 +607,7 @@ internal sealed partial class BoardViewModel
         var selected = _liveSelected?.LiveChoice;
         LiveChoices = (_liveContext?.Choices ?? []).Select(NewLiveRow).ToArray();
         LiveSubjects = LiveChoices.GroupBy(row => row.SubjectInfo.Id, StringComparer.Ordinal)
-            .Select(group => new LiveEntrySubject(group.Key, group.First().Subject)).ToArray();
+            .Select(group => new LiveEntrySubject(group.Key, group.First().Subject, group.Count())).ToArray();
         if (_liveWorkspace is { } workspace && selected is not null &&
             (Editing || _lastClosedLiveDraft == (workspace.Scope, selected.SubjectId, selected.TargetId)) &&
             !LiveChoices.Any(row => SameLiveDestination(row.LiveChoice!, selected)))
@@ -794,11 +827,19 @@ internal sealed partial class BoardViewModel
 
     private void UpdateLiveEntry()
     {
+        if (!Editing || IsEditingBoardCard || LiveDestinationNeedsConfirmation || _liveSelected is null ||
+            _liveContext is not { SupportsPublication: true })
+            _choosingDestination = false;
         foreach (var row in LiveChoices)
-            row.UpdateLive(DraftFor(row.LiveChoice!), row == _liveSelected);
+        {
+            var choice = row.LiveChoice!;
+            var held = _liveWorkspace?.Results.FirstOrDefault(item =>
+                item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent && SameLiveDestination(item.Choice, choice));
+            row.UpdateLive(DraftFor(choice), row == _liveSelected, held);
+        }
         foreach (var subject in LiveSubjects)
             subject.Update(subject.Id == _liveSubjectId, LiveChoices.Any(row =>
-                row.SubjectInfo.Id == subject.Id && DraftFor(row.LiveChoice!) is not null));
+                row.SubjectInfo.Id == subject.Id && row.HasLiveDraft));
         _editorText = IsSchoolCardEditing ? ReadableSchoolCardDraft?.Body ?? "" : LocalCardDraft?.Body ?? _liveSelected?.Body ?? ReviewedLiveDraft?.Body ?? "";
         _lastDueBeforeNow = IsNewSchoolEntryDueBeforeNow;
         LiveRecovery = FindLiveRecovery();
@@ -807,6 +848,8 @@ internal sealed partial class BoardViewModel
             nameof(LiveQuickDeadlines), nameof(DueAtText), nameof(LiveDueAtDisplay), nameof(HasLiveDueAt), nameof(HasLiveDeadlineInput),
             nameof(LiveDueAtWarning), nameof(HasLiveDueAtWarning), nameof(CanEditLiveDraft), nameof(CanPublishLive),
             nameof(CanReadLiveBody), nameof(CanReadLiveDraftFields), nameof(ShowLiveDraftReview), nameof(ShowLiveFieldActions), nameof(ReviewedDeadline), nameof(LiveDestinationNeedsConfirmation), nameof(LiveDestinationReview),
+            nameof(ShowLiveQuickKeys), nameof(ShowLiveWriting), nameof(CanSwitchLiveDestination), nameof(SwitchDestinationLabel),
+            nameof(LiveComposerWidth), nameof(LiveSubjectColumns), nameof(LiveTargetColumns), nameof(LiveWordColumns),
             nameof(IsEditingBoardCard), nameof(ShowLiveSubjectPicker), nameof(LiveComposerHeading),
             nameof(ShowSingleLiveTarget), nameof(ShowLiveTargetPicker), nameof(LiveTargetMinHeight), nameof(SingleLiveTargetPrefix),
             nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription),

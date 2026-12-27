@@ -35,6 +35,8 @@ internal sealed class EntryRow(Subject subject) : ViewState
     public string RetryLabel { get; private set; } = "";
     public string Scope => SubjectInfo.TargetName;
     public string Body { get; private set; } = "";
+    public bool HasLiveDraft { get; private set; }
+    public string DestinationStatus => LiveOperation is not null ? Status : HasLiveDraft ? "有草稿" : "";
     public bool HasBody => !string.IsNullOrWhiteSpace(Body);
     public bool IsSelected { get; private set; }
     public bool HasPending => LiveOperation?.State == SchoolEntryState.Pending;
@@ -50,6 +52,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
 
     public void UpdateLive(SchoolEntryDraft? draft, bool selected, SchoolEntryOperation? operation = null, bool mayRetry = false, bool confirmRetry = false)
     {
+        HasLiveDraft = operation is null && draft?.HasInput == true;
         Body = draft?.Body ?? "";
         Optional = draft?.Optional ?? "";
         Bring = draft?.Bring ?? "";
@@ -128,8 +131,12 @@ internal sealed partial class BoardViewModel : ViewState
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
     public double LiveComposerWidth => ComposerWidthFor(_width);
-    internal double ComposerWidthFor(double width) =>
-        (IsDesignBoard || IsStudyEdit) ? Math.Max(GetLiveComposerWidth(width), Math.Min(700, width - 8)) : GetLiveComposerWidth(width);
+    internal double ComposerWidthFor(double width)
+    {
+        double normal = GetLiveComposerWidth(width);
+        if (IsDesignBoard || IsStudyEdit) return Math.Max(normal, Math.Min(700, width - 8));
+        return ShowLiveComposer && !ShowLiveWriting ? Math.Min(600, normal) : normal;
+    }
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     private double LiveComposerAvailableHeight => _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset;
@@ -286,6 +293,7 @@ internal sealed partial class BoardViewModel : ViewState
     private void CloseEntry()
     {
         if (!FlushDrafts()) return;
+        _choosingDestination = false;
         if (!IsEditingBoardCard) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
         LiveEntryClosingByUser?.Invoke();
@@ -438,7 +446,7 @@ internal sealed partial class BoardViewModel : ViewState
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
             nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose),
             nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight), nameof(LiveEditorVerticalScrollBarVisibility),
-            nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
+            nameof(LiveSubjectColumns), nameof(LiveTargetColumns), nameof(LiveWordColumns) })
             Changed(property);
         RaiseCommandStates();
     }

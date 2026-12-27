@@ -164,14 +164,15 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 var quick = Named<ItemsControl>(window, "LiveQuickInput");
                 Require(quick.GetVisualDescendants().OfType<Button>().Count() == 12,
-                    "All four original quick-input groups provide their twelve actions", checks);
+                    "The quick input toolbar retains all twelve actions", checks);
                 Named<Button>(window, "LiveCloseEditor").Focus();
                 form.ScrollToHome();
                 await WaitForLayout();
-                Require(quick.GetVisualDescendants().OfType<Button>().Take(5).All(button =>
-                    button.TranslatePoint(new(0, button.Bounds.Height), form) is { Y: var bottom } &&
-                    bottom <= form.Viewport.Height + 1),
-                    "Wide view shows the full first row of quick words above the footer", checks);
+                Require(quick.GetVisualDescendants().OfType<Button>().All(button =>
+                    BoundsIn(button, window).Top >= BoundsIn(form, window).Bottom - 1 &&
+                    BoundsIn(button, window).Bottom <= BoundsIn(footer, window).Top + 1 &&
+                    button.Bounds is { Width: >= 48, Height: >= 48 }),
+                    "Wide view keeps all twelve quick words between form and footer", checks);
                 await Snapshot(window, output, "01-entry-wide.png");
 
                 window.Width = 840;

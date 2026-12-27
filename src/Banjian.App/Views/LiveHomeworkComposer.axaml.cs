@@ -12,8 +12,8 @@ namespace Banjian.Views;
 internal sealed partial class LiveHomeworkComposer : UserControl
 {
     private sealed record QuickWord(string Label, string Text, string AutomationId = "");
-    private sealed record QuickGroup(string Name, QuickWord[] Words);
     private int _openFocusVersion;
+    private int _quickLayoutVersion;
     private TextPresenter? _quickInputPreedit;
     private bool _syncCarryCalendar;
     private int _deadlineHour = 18;
@@ -33,17 +33,62 @@ internal sealed partial class LiveHomeworkComposer : UserControl
             ClearQuickInputHint();
             QueueKeyboardReveal();
         }, RoutingStrategies.Bubble);
-        QuickInputGroups.ItemsSource = new QuickGroup[]
+        QuickInputGroups.ItemsSource = new QuickWord[]
         {
-            new("动作", [new("完成", "完成", "LivePhraseComplete"), new("预习", "预习"), new("复习", "复习"), new("背诵", "背诵"), new("订正", "订正")]),
-            new("材料", [new("课本", "课本"), new("练习册", "练习册")]),
-            new("范围", [new("第", "第"), new("至", "至"), new("页", "页"), new("题", "题")]),
-            new("排版", [new("↵ 换行", Environment.NewLine)]),
+            new("完成", "完成", "LivePhraseComplete"), new("预习", "预习"), new("复习", "复习"),
+            new("背诵", "背诵"), new("订正", "订正"), new("↵ 换行", Environment.NewLine, "LivePhraseNewline"),
+            new("课本", "课本"), new("练习册", "练习册"), new("第", "第"), new("至", "至"),
+            new("页", "页"), new("题", "题")
         };
+        PropertyChanged += (_, args) =>
+        {
+            if (args.Property == MaxHeightProperty || args.Property == WidthProperty ||
+                args.Property == HorizontalAlignmentProperty) PlaceQuickKeys();
+        };
+    }
+
+    private void PlaceQuickKeys()
+    {
+        // A single set of buttons keeps the same focus, commands and IME guards in both layouts.
+        DockPanel.SetDock(SwitchDestination, HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Left
+            ? Dock.Left : Dock.Right);
+        var host = MaxHeight >= 520 && Width >= 550 ? DockedKeys : InlineKeys;
+        if (QuickKeys.Parent == host) return;
+        int version = ++_quickLayoutVersion;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        var previous = QuickKeys.IsKeyboardFocusWithin ? focus?.GetFocusedElement() as Button : null;
+        var word = previous?.DataContext as QuickWord;
+        (QuickKeys.Parent as Panel)?.Children.Remove(QuickKeys);
+        host.Children.Add(QuickKeys);
+        if (previous is null) return;
+
+        // Reattaching an ItemsControl may recreate its buttons. Match the word, not a stale visual.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _quickLayoutVersion || !QuickKeys.IsEffectivelyVisible ||
+                focus?.GetFocusedElement() is { } current && current != previous && current != FormScroll) return;
+            var target = previous == SwitchDestination ? SwitchDestination :
+                QuickInputGroups.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.DataContext, word));
+            if (target?.Focus(NavigationMethod.Tab) == true) target.BringIntoView();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void SwitchLiveDestination(object? sender, RoutedEventArgs args)
+    {
+        GuardDestinationChange(sender, args);
+        if (args.Handled || DataContext is not BoardViewModel model) return;
+        CancelBodyReveal();
+        model.ChooseLiveDestination();
+        if (model.ShowLiveWriting) return;
+        FormScroll.ScrollToHome();
+        var choices = model.HasMultipleLiveTargets ? TargetChoices : SubjectChoices;
+        var current = choices.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("selected"));
+        current?.Focus(NavigationMethod.Tab);
     }
 
     internal void Open(bool focusRecovery = false)
     {
+        PlaceQuickKeys();
         CancelBodyReveal();
         ClearQuickInputHint();
         FormScroll.ScrollToHome();
@@ -91,7 +136,8 @@ internal sealed partial class LiveHomeworkComposer : UserControl
     private void GuardQuickWordPointer(object? sender, PointerEventArgs args)
     {
         if (args.Source is not Visual source || GetActivePreedit() is not { } presenter ||
-            !source.GetSelfAndVisualAncestors().OfType<Button>().Any(button => button.Classes.Contains("form-word")))
+            !source.GetSelfAndVisualAncestors().OfType<Button>().Any(button =>
+                button == SwitchDestination || button.Classes.Contains("form-word") || button.Classes.Contains("picker")))
             return;
 
         // Avalonia can assign focus on mouse-down or touch-up, before the button's Click.
@@ -99,18 +145,43 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         args.Handled = true;
     }
 
+    private void GuardDestinationChange(object? sender, RoutedEventArgs args)
+    {
+        if (GetActivePreedit() is not { } presenter) return;
+        ShowQuickInputHint(presenter);
+        args.Handled = true;
+    }
+
     private void GuardComposingEditor(object? sender, KeyEventArgs args)
     {
-        if (args.Key is not (Key.Escape or Key.Tab) || args.Source is not TextBox editor ||
-            GetPreedit(editor) is not { } presenter) return;
+        if (args.Key is not (Key.Escape or Key.Tab)) return;
+        if (args.Source is TextBox editor && GetPreedit(editor) is { } presenter)
+        {
+            if (args.Key == Key.Tab) ShowQuickInputHint(presenter);
+            args.Handled = true;
+            return;
+        }
+        // Keep one Tab order even while the toolbar is physically below the other fields.
+        // Its buttons opt out of the default tab sequence so they are not visited twice.
+        if (args.Key != Key.Tab || args.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) ||
+            !QuickKeys.IsEffectivelyVisible || args.Source is not Control current ||
+            (current != LiveAssignmentEditor && current != OptionalEditor && !QuickKeys.IsKeyboardFocusWithin)) return;
 
-        if (args.Key == Key.Tab && editor == LiveAssignmentEditor) ShowQuickInputHint(presenter);
-        args.Handled = true;
+        var sequence = new List<Control> { LiveAssignmentEditor };
+        sequence.AddRange(QuickInputGroups.GetVisualDescendants().OfType<Button>());
+        if (SwitchDestination.IsEffectivelyVisible) sequence.Add(SwitchDestination);
+        sequence.Add(OptionalEditor);
+        int index = sequence.IndexOf(current);
+        if (index < 0) return;
+        int next = index + (args.KeyModifiers == KeyModifiers.Shift ? -1 : 1);
+        if (next >= 0 && next < sequence.Count)
+            args.Handled = sequence[next].Focus(NavigationMethod.Tab);
     }
 
     private void InsertWord(object? sender, RoutedEventArgs args)
     {
-        if (!LiveAssignmentEditor.IsEffectivelyEnabled || sender is not Button { Tag: string word }) return;
+        if (DataContext is not BoardViewModel { CanEditLiveDraft: true } || !LiveAssignmentEditor.IsEffectivelyEnabled ||
+            LiveAssignmentEditor.IsReadOnly || sender is not Button { Tag: string word }) return;
         if (GetActivePreedit() is { } presenter)
         {
             ShowQuickInputHint(presenter);

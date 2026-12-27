@@ -100,7 +100,7 @@ internal static partial class DesktopChecks
                     }
 
                     var opened = await Record("open", () => Tap(dock));
-                    var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+                    var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
                     Require(opened.Any(frame => frame.EntryOpen && frame.EditorVisible && frame.OffsetY > .1) &&
                             sheet.IsEffectivelyVisible && !board.IsEffectivelyEnabled && Math.Abs(OffsetY()) < .1,
                         $"{size}: opening moves the live sheet into its settled position", checks);

@@ -47,7 +47,7 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.LiveTargets.Count == 2);
                 await Invoke(Named<Button>(window, "OpenEntry"));
 
-                var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+                var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
                 var save = Named<Button>(window, "LivePublish");
                 var footer = Named<Border>(window, "LiveFooter");
                 var groupB = DestinationButton("b");
@@ -55,7 +55,7 @@ internal static partial class DesktopChecks
                 Require(DestinationButton("a").IsFocused && model.EditableLiveSelection is null,
                     "The footer focuses the first teaching group without choosing it", checks);
                 Require(model.LiveTargets.All(target => !target.IsSelected) && model.EditableLiveSelection is null &&
-                        !editor.IsEffectivelyEnabled && !save.IsEffectivelyEnabled &&
+                        !editor.IsEffectivelyVisible && !editor.IsEffectivelyEnabled && !save.IsEffectivelyEnabled &&
                         !model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,
                     "With multiple teaching groups, nothing is selected or publishable before an explicit choice", checks);
                 await Snapshot(window, output, "00-awaiting-teaching-group-840x600.png");
@@ -83,7 +83,19 @@ internal static partial class DesktopChecks
                         model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,
                     "Only a valid B draft enables Save and choosing the group sends nothing", checks);
                 await Snapshot(window, output, "00-teaching-group-b-save-ready.png");
+                await Invoke(Named<Button>(window, "LiveSwitchDestination"));
+                Require(!editor.IsEffectivelyVisible && !save.IsEffectivelyEnabled &&
+                        !model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0 &&
+                        DestinationButton("b").IsFocused && VisibleText(DestinationButton("b")).Any(t => Text(t) == "有草稿") &&
+                        !VisibleText(DestinationButton("a")).Any(t => Text(t) == "有草稿"),
+                    "The low picker shows the saved draft on B only and blocks publishing until the choice is confirmed", checks);
+                await Snapshot(window, output, "00-switch-group.png");
+                await Invoke(DestinationButton("b"));
+                Require(editor.IsEffectivelyVisible && editor.Text == draftB && save.IsEffectivelyEnabled,
+                    "Choosing the current group resumes its draft", checks);
+                await Invoke(Named<Button>(window, "LiveSwitchDestination"));
                 await Invoke(DestinationButton("a"));
+                Require(editor.Text == "" && !save.IsEffectivelyEnabled, "Switching from B to A starts with A's own empty body", checks);
                 editor.Text = draftA;
                 model.OptionalText = "选读第三节";
                 model.BringText = "直尺";

@@ -177,8 +177,10 @@ internal static partial class DesktopChecks
                 Require(first.Model.ShowLiveComposer && Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
                     Named<Border>(window, "LiveEntrySurface").Bounds.Width < window.ClientSize.Width,
                     "Wide quick entry opens the shared composer over the same board", checks);
-                var editor = Named<TextBox>(window, "LiveAssignmentEditor");
-                Require(!editor.IsFocused, "Opening entry does not focus the text field", checks);
+                var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
+                Require(!editor.IsFocused && !editor.IsEffectivelyVisible &&
+                        BoundsIn(Named<Border>(window, "LiveEntrySurface"), window).Top >= window.ClientSize.Height * .45,
+                    "An unselected subject opens a low picker without the editor or input focus", checks);
                 const string mathDraft = "完成圆锥曲线第 5 题。";
                 const string physicsDraft = "第 41 页电容器第 4 题，提交到走班 A 组。";
                 await Invoke(SubjectButton(window, "数学"));

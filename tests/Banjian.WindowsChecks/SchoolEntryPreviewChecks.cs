@@ -3,8 +3,12 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Presenters;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -83,6 +87,15 @@ internal static partial class DesktopChecks
                 var appWindow = desktop.MainWindow as MainWindow ??
                     throw new InvalidOperationException("App did not prepare the classroom window.");
                 var wide = await OpenPreview(1280, 720, appWindow);
+                if (preview)
+                {
+                    await Snapshot(wide, output, "00-pick-subject.png");
+                    await Invoke(SubjectButton(wide, "物理"));
+                    Require(!Named<Button>(wide, "LivePublish").IsEffectivelyEnabled &&
+                            ((BoardViewModel)wide.DataContext!).LiveTargets.All(t => !t.IsSelected),
+                        "A multi-group subject opens the low chooser without selecting a group", checks);
+                    await Snapshot(wide, output, "00-pick-group.png");
+                }
                 await Invoke(SubjectButton(wide, "数学"));
                 var model = (BoardViewModel)wide.DataContext!;
                 Require(model.HasSingleLiveTarget && model.SingleLiveTargetDescription == "行政班" &&
@@ -94,6 +107,76 @@ internal static partial class DesktopChecks
                         model.AllCards.Single(card => card.SubjectId == "chinese").Body.EndsWith(legacyPublication, StringComparison.Ordinal) &&
                         model.AllCards.Single(card => card.SubjectId == "physics").Body.EndsWith(legacyLostResponse, StringComparison.Ordinal),
                         "The shared composer imports the legacy draft and keeps old publications including a verified lost response", checks);
+                if (preview)
+                {
+                    var keys = Named<ItemsControl>(wide, "LiveQuickInput");
+                    var words = keys.GetVisualDescendants().OfType<Button>().ToArray();
+                    var switcher = Named<Button>(wide, "LiveSwitchDestination");
+                    var formScroll = Named<ScrollViewer>(wide, "LiveFormScroll");
+                    var bounds = BoundsIn(keys, wide);
+                    Require(words.Length == 12 && words.All(w => w.Bounds.Width >= 48 && w.Bounds.Height >= 48 &&
+                            bounds.Inflate(1).Contains(BoundsIn(w, wide))) &&
+                            bounds.Top >= BoundsIn(formScroll, wide).Bottom - 1 &&
+                            bounds.Right <= BoundsIn(switcher, wide).Left && bounds.Bottom <= BoundsIn(Named<Border>(wide, "LiveFooter"), wide).Top + 1,
+                        "All twelve words are touch sized in the bottom row with switching on the right", checks);
+                    formScroll.ScrollToEnd();
+                    await WaitForLayout();
+                    Require(formScroll.Offset.Y > 0 && BoundsIn(keys, wide) == bounds,
+                        "Quick words stay in reach when scrolling the form", checks);
+                    editor.Text = "甲乙丙丁";
+                    editor.Focus();
+                    var presenter = editor.GetVisualDescendants().OfType<TextPresenter>().First();
+                    presenter.PreeditText = "nihao";
+                    presenter.PreeditTextCursorPosition = 2;
+                    // The preedit guard intentionally handles Click before the ordinary Invoke helper's listener.
+                    foreach (var guarded in new[] { switcher, SubjectButton(wide, "物理") })
+                    {
+                        ((IInvokeProvider)new ButtonAutomationPeer(guarded)).Invoke();
+                        await WaitForLayout();
+                    }
+                    await Invoke(Named<Button>(wide, "LivePhraseComplete"));
+                    Require(editor.IsFocused && presenter.PreeditText == "nihao" && editor.Text == "甲乙丙丁" &&
+                            model.CanEditLiveDraft && model.ActiveSubject == "数学" &&
+                            Named<TextBlock>(wide, "LiveQuickInputHint").IsEffectivelyVisible,
+                        "Pending composition blocks switching, selecting a subject and inserting words", checks);
+                    presenter.PreeditText = null;
+                    presenter.PreeditTextCursorPosition = null;
+                    editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                    var firstWord = Named<Button>(wide, "LivePhraseComplete");
+                    Require(firstWord.IsFocused, "Tab moves from the body to the first quick word", checks);
+                    var optionalField = Named<TextBox>(wide, "LiveOptional");
+                    Control[] order = [editor, .. words, switcher, optionalField];
+                    foreach (var control in order[1..^1])
+                        control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                    Require(optionalField.IsFocused, "Tab continues through the words and switch to optional work", checks);
+                    foreach (var control in order[2..].Reverse())
+                        control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab, KeyModifiers = KeyModifiers.Shift });
+                    Require(firstWord.IsFocused, "Shift+Tab follows the same path in reverse", checks);
+                    model.Resize(1280, 720, true, 240);
+                    await WaitForLayout();
+                    firstWord = Named<Button>(wide, "LivePhraseComplete");
+                    Require(firstWord.IsFocused && firstWord.GetVisualAncestors().Contains(formScroll),
+                        "A shorter viewport moves quick words into the form without losing keyboard focus", checks);
+                    model.Resize(1280, 720, false, 0);
+                    await WaitForLayout();
+                    firstWord = Named<Button>(wide, "LivePhraseComplete");
+                    Require(firstWord.IsFocused && !firstWord.GetVisualAncestors().Contains(formScroll),
+                        "Full height restores the focused quick word above the footer", checks);
+                    editor.Focus();
+                    editor.SelectionStart = 3;
+                    editor.SelectionEnd = 1;
+                    await Invoke(Named<Button>(wide, "LivePhraseComplete"));
+                    Require(editor.Text == "甲完成丁" && editor.CaretIndex == 3 && editor.IsFocused,
+                        "Quick input replaces a reversed selection and leaves the caret after the word", checks);
+                    await Invoke(Named<Button>(wide, "LivePhraseNewline"));
+                    Require(editor.Text?.Replace("\r\n", "\n") == "甲完成\n丁", "Newline inserts at the active caret", checks);
+                    await Invoke(switcher);
+                    Require(!model.CanPublishLive && !editor.IsEffectivelyVisible && SubjectButton(wide, "数学").IsFocused,
+                        "Switching reopens the low subject picker without submitting", checks);
+                    await Invoke(SubjectButton(wide, "数学"));
+                    Require(editor.IsEffectivelyVisible && editor.Text?.Replace("\r\n", "\n") == "甲完成\n丁",
+                        "Re-selecting the subject restores all text", checks);
+                }
                 editor.Text = draft;
                 await WaitForLayout();
                 Require(model.EditorText == draft && !model.CanPublishLive &&

@@ -266,6 +266,17 @@ internal static partial class DesktopChecks
                     new[] { save, close, keyboard }.All(rect => rect.Width >= 48 && rect.Height >= 48),
                 "On the left, save stays in the corner, separated from close and keyboard", checks);
             await Snapshot(window, output, "entry-left-840x600.png");
+            await Invoke(SubjectButton(window, "数学"));
+            var change = Named<Button>(window, "LiveSwitchDestination");
+            var words = Named<ItemsControl>(window, "LiveQuickInput");
+            words.BringIntoView();
+            await WaitForLayout();
+            var visibleForm = BoundsIn(Named<ScrollViewer>(window, "LiveFormScroll"), window).Inflate(1);
+            Require(BoundsIn(change, window).Right <= BoundsIn(words, window).Left &&
+                    visibleForm.Contains(BoundsIn(words, window)) && visibleForm.Contains(BoundsIn(change, window)) &&
+                    words.GetVisualDescendants().OfType<Button>().Count(b => b.Bounds is { Width: >= 48, Height: >= 48 }) == 12,
+                "Both rows of quick words fit together with the switch on the left in the narrow form", checks);
+            await Snapshot(window, output, "quick-words-left.png");
             model.Back();
             await WaitForNotice(() => !model.EntryOpen && !window.IsQuickEntryAnimating);
             display = await Open("DockDisplay", "display-left-840x600.png");
