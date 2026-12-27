@@ -8,7 +8,11 @@ public enum SchoolEntryState { Unsent, Pending, Saved, Rejected }
 public sealed record SchoolEntryOperation(Guid RequestId, SchoolEntryDraft Draft, SchoolEntryChoice Choice, SchoolEntryState State,
     bool Recovered = false, string Error = "");
 
-public sealed record SchoolEntryStateFile(SchoolEntryScope Scope, SchoolEntryDraft[] Drafts, SchoolEntryOperation[] Results);
+public sealed record SchoolEntryStateFile(SchoolEntryScope Scope, SchoolEntryDraft[] Drafts, SchoolEntryOperation[] Results)
+{
+    // Older files have IDs only. Names are for recovery display, never for routing a submission.
+    public SchoolEntryChoice[] DraftLabels { get; init; } = [];
+}
 
 public sealed class SchoolEntryWorkspace
 {
@@ -19,6 +23,7 @@ public sealed class SchoolEntryWorkspace
     public SchoolEntryScope Scope => _state.Scope;
     public IReadOnlyList<SchoolEntryDraft> Drafts => _state.Drafts;
     public IReadOnlyList<SchoolEntryOperation> Results => _state.Results;
+    public IReadOnlyList<SchoolEntryChoice> DraftLabels => _state.DraftLabels;
     public bool HasUnresolved => _state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
     public bool HasUnresolvedFor(SchoolEntryChoice choice) => HasUnresolvedFor(choice.SubjectId, choice.TargetId);
     public bool HasUnresolvedFor(string subjectId, string targetId) =>
@@ -27,27 +32,67 @@ public sealed class SchoolEntryWorkspace
 
     public SchoolEntryWorkspace(string profile, SchoolEntryScope scope, IReadOnlyList<SchoolEntryDraft>? initialDrafts = null)
     {
-        string key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)));
-        _file = new(Path.Combine(profile, "school-homework", key + ".json"));
+        _file = new(Path.Combine(profile, "school-homework", FileName(scope)));
         var initial = new SchoolEntryStateFile(scope, initialDrafts?.ToArray() ?? [], []);
         _state = _file.Read(() => initial);
-        if (_state.Scope != scope || _state.Drafts is null || _state.Results is null ||
-            _state.Drafts.Any(draft => !IsDraft(draft)) ||
-            _state.Drafts.Select(draft => (draft.SubjectId, draft.TargetId)).Distinct().Count() != _state.Drafts.Length ||
-            _state.Results.Any(item => item is null || item.RequestId == Guid.Empty || !IsDraft(item.Draft) ||
-                !item.Draft.IsValid || item.Choice is null || item.Choice.SubjectId != item.Draft.SubjectId ||
-                item.Choice.TargetId != item.Draft.TargetId || !Enum.IsDefined(item.State)) ||
-            _state.Results.Select(item => item.RequestId).Distinct().Count() != _state.Results.Length)
-            throw new InvalidDataException("本机作业草稿或原编号记录不完整。");
+        Validate(_state, scope);
         // An existing empty file also counts as migrated, so clearing a draft is permanent.
         if (ReferenceEquals(_state, initial) && initial.Drafts.Length > 0)
             Save(initial);
     }
 
-    public void Stage(SchoolEntryDraft draft)
+    private static string FileName(SchoolEntryScope scope) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope))) + ".json";
+
+    private static void Validate(SchoolEntryStateFile state, SchoolEntryScope scope)
+    {
+        if (state.Scope != scope || state.Drafts is null || state.Results is null ||
+            state.DraftLabels is null || state.DraftLabels.Any(choice => choice is null) ||
+            state.Drafts.Any(draft => !IsDraft(draft)) ||
+            state.Drafts.Select(draft => (draft.SubjectId, draft.TargetId)).Distinct().Count() != state.Drafts.Length ||
+            state.Results.Any(item => item is null || item.RequestId == Guid.Empty || !IsDraft(item.Draft) ||
+                !item.Draft.IsValid || item.Choice is null || item.Choice.SubjectId != item.Draft.SubjectId ||
+                item.Choice.TargetId != item.Draft.TargetId || !Enum.IsDefined(item.State)) ||
+            state.Results.Select(item => item.RequestId).Distinct().Count() != state.Results.Length)
+            throw new InvalidDataException("本机作业草稿或原编号记录不完整。");
+    }
+
+    public static IEnumerable<SchoolEntryStateFile> DiscoverOtherDates(string profile, SchoolEntryScope scope)
+    {
+        string directory = Path.Combine(profile, "school-homework");
+        if (!Directory.Exists(directory)) yield break;
+        string current = FileName(scope);
+        foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            string name = Path.GetFileName(path);
+            if (name == current || name.Length != 69 || !name[..64].All(Uri.IsHexDigit)) continue;
+            SchoolEntryStateFile? state;
+            try
+            {
+                state = new LocalJsonFile<SchoolEntryStateFile>(path).ReadExisting();
+                if (state?.Scope is not { } stored || (stored with { Date = scope.Date }) != scope ||
+                    name != FileName(stored)) continue;
+                Validate(state, stored);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+            {
+                // A hash alone cannot identify the school or date of an unreadable file.
+                continue;
+            }
+            if (state.Drafts.Length > 0 || state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent))
+                yield return state;
+        }
+    }
+
+    public void Stage(SchoolEntryDraft draft, SchoolEntryChoice? choice = null)
     {
         var other = _state.Drafts.Where(item => !SameTarget(item, draft)).ToArray();
-        _state = _state with { Drafts = draft.HasInput ? [..other, draft] : other };
+        var labels = _state.DraftLabels.Where(item => !IsTarget(draft, item)).ToArray();
+        _state = _state with
+        {
+            Drafts = draft.HasInput ? [..other, draft] : other,
+            DraftLabels = draft.HasInput && choice is not null && IsTarget(draft, choice) ? [..labels, choice] : labels
+        };
         _dirty = true;
     }
 
@@ -94,6 +139,7 @@ public sealed class SchoolEntryWorkspace
 
     private void Save(SchoolEntryStateFile next)
     {
+        next = next with { DraftLabels = next.DraftLabels.Where(label => next.Drafts.Any(d => IsTarget(d, label))).ToArray() };
         _file.Write(next);
         _state = next;
         _dirty = false;

@@ -6,7 +6,6 @@ namespace Banjian.Views;
 
 internal sealed class DockFlyout : Flyout
 {
-    private const int EntranceMilliseconds = 110;
     private const double IncomingOpacity = .78;
 
     private MotionProgress? _entrance;
@@ -22,7 +21,7 @@ internal sealed class DockFlyout : Flyout
         base.OnOpening(args);
         _openingVersion++;
         FinishEntrance();
-        if (args.Cancel || Popup.Child is not { } presenter || !AllowsAnimation()) return;
+        if (args.Cancel || Popup.Child is not { } presenter || !ClassroomMotion.Allows(Target)) return;
 
         _entrance ??= new MotionProgress(progress =>
             presenter.Opacity = IncomingOpacity + (1 - IncomingOpacity) * progress);
@@ -41,7 +40,8 @@ internal sealed class DockFlyout : Flyout
         {
             if (!IsOpen || !_entrancePending || _openingVersion != version) return;
             _entrancePending = false;
-            _ = _entrance!.MoveAsync(1, EntranceMilliseconds);
+            if (ClassroomMotion.Allows(Target)) _ = _entrance!.MoveAsync(1, ClassroomMotion.Menu);
+            else FinishEntrance();
         }, DispatcherPriority.Loaded);
     }
 
@@ -66,8 +66,4 @@ internal sealed class DockFlyout : Flyout
         _entrancePending = false;
         _entrance?.Snap(1);
     }
-
-    private bool AllowsAnimation() => TopLevel.GetTopLevel(Target) is MainWindow window
-        ? window.AnimationPreference()
-        : MainWindow.SystemAllowsClientAnimations();
 }

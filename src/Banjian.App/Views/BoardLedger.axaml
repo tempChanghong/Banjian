@@ -155,6 +155,7 @@
                                        FontWeight="SemiBold"
                                        Foreground="#EEF0EC"
                                        TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="本机演示 · 仅保存在本机" FontSize="14" Foreground="#F2B56B"/>
                             <TextBlock Text="{Binding BoardDateCaption}"
                                        FontSize="14"
                                        FontWeight="Medium"

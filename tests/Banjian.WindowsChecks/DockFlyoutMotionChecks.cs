@@ -88,7 +88,7 @@ internal static partial class DesktopChecks
                     Require(toolsFrames.Last() is { ToolsOpen: false, Tools: null } && !model.NoticeCenterOpen,
                         $"{size}: touching the board outside tools never activates a menu row", checks);
 
-                    var school = ((Panel)toolsContent).Children.OfType<Button>()
+                    var school = toolsContent.GetVisualDescendants().OfType<Button>()
                         .Single(button => AutomationProperties.GetAutomationId(button) == "DockSchoolConnection");
                     var largeText = displayContent.GetVisualDescendants().OfType<Button>()
                         .Single(button => AutomationProperties.GetAutomationId(button) == "DockDistanceTextLarge");

@@ -1,0 +1,99 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="using:Banjian.Views">
+  <!-- Opt-in at the window, including its real composer and reading surface. -->
+  <Styles.Resources>
+    <SolidColorBrush x:Key="BoardPaper" Color="#181E1C"/>
+    <SolidColorBrush x:Key="BoardRule" Color="#49504A"/>
+    <SolidColorBrush x:Key="ClassroomControlSurface" Color="#232A27"/>
+    <SolidColorBrush x:Key="ClassroomControlOutline" Color="#53605A"/>
+    <SolidColorBrush x:Key="ClassroomFieldSurface" Color="#181E1C"/>
+    <SolidColorBrush x:Key="ClassroomFieldOutline" Color="#808C84"/>
+    <SolidColorBrush x:Key="ClassroomControlText" Color="#F6F0E3"/>
+    <SolidColorBrush x:Key="ClassroomControlMuted" Color="#C5C9BF"/>
+    <SolidColorBrush x:Key="ClassroomPrimaryFill" Color="#F2B56B"/>
+    <SolidColorBrush x:Key="ClassroomPrimaryText" Color="#251B0F"/>
+  </Styles.Resources>
+
+  <Style Selector="TextBlock">
+    <Setter Property="FontFamily" Value="{x:Static views:BoardTypography.Body}"/>
+    <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}"/>
+  </Style>
+  <Style Selector="TextBox.classroom-field">
+    <Setter Property="FontFamily" Value="{x:Static views:BoardTypography.Body}"/>
+    <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}"/>
+  </Style>
+  <Style Selector="Button.classroom-action">
+    <Setter Property="FontFamily" Value="{x:Static views:BoardTypography.Body}"/>
+    <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}"/>
+    <Setter Property="FontSize" Value="17"/>
+    <Setter Property="CornerRadius" Value="9"/>
+  </Style>
+  <Style Selector="Button.classroom-action.choice">
+    <Setter Property="Background" Value="#27302C"/>
+    <Setter Property="BorderBrush" Value="#66766D"/>
+  </Style>
+  <Style Selector="Button.classroom-action.choice.selected">
+    <Setter Property="Background" Value="#483723"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
+  </Style>
+  <Style Selector="Button.classroom-action.segment">
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="BorderThickness" Value="0,0,0,2"/>
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomControlMuted}"/>
+  </Style>
+  <Style Selector="Button.classroom-action.segment.selected">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
+    <Setter Property="AutomationProperties.ItemStatus" Value="当前模式"/>
+  </Style>
+  <Style Selector="Button.classroom-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderThickness" Value="2"/>
+    <Setter Property="BorderBrush" Value="#FFDAA0"/>
+  </Style>
+  <Style Selector="TextBox.classroom-field:focus-within /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="#1D2420"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
+  </Style>
+  <Style Selector="Button.board-read">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="ReadTarget" Background="Transparent" BorderBrush="Transparent"
+                BorderThickness="2" CornerRadius="7">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            VerticalContentAlignment="Center" HorizontalContentAlignment="Stretch"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Button.board-read:pointerover /template/ Border#ReadTarget">
+    <Setter Property="Background" Value="#0CF6F0E3"/>
+  </Style>
+  <Style Selector="Button.board-read:pressed /template/ Border#ReadTarget">
+    <Setter Property="Background" Value="#20F2B56B"/>
+  </Style>
+  <Style Selector="Button.board-read:focus-visible /template/ Border#ReadTarget">
+    <Setter Property="BorderBrush" Value="#F2B56B"/>
+  </Style>
+  <Style Selector="ScrollViewer#DetailReader TextBlock">
+    <Setter Property="FontSize" Value="19"/>
+  </Style>
+  <Style Selector="Border.reader-bar">
+    <Setter Property="Background" Value="{DynamicResource BoardPaper}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource BoardRule}"/>
+    <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    <Setter Property="Padding" Value="12,6"/>
+    <Setter Property="CornerRadius" Value="0,0,12,12"/>
+  </Style>
+  <Style Selector="views|ReaderDock Button.classroom-action">
+    <Setter Property="MinHeight" Value="48"/>
+    <Setter Property="MinWidth" Value="48"/>
+    <Setter Property="Padding" Value="10,0"/>
+  </Style>
+  <Style Selector="views|ReaderDock.compact Button.classroom-action">
+    <Setter Property="Padding" Value="6,0"/>
+    <Setter Property="FontSize" Value="15"/>
+  </Style>
+</Styles>

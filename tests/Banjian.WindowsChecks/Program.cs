@@ -17,12 +17,20 @@ internal static partial class DesktopChecks
     [STAThread]
     public static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows() && args is [var designOutput, "--preview-04"])
+            return CheckDesignBoard(designOutput);
+        if (OperatingSystem.IsWindows() && args is [var reviewOutput, "--review-round2"])
+            return CaptureReviewBaseline(reviewOutput, verify: true);
+        if (OperatingSystem.IsWindows() && args is [var baselineOutput, "--review-baseline"])
+            return CaptureReviewBaseline(baselineOutput);
         if (OperatingSystem.IsWindows() && args is [var boardLayoutOutput, "--board-layout-round1"])
             return CheckBoardLayoutRoundOne(boardLayoutOutput);
         if (OperatingSystem.IsWindows() && args is [var replayOutput, "--leaf-flow"])
             return RunLeafReplay(replayOutput);
         if (OperatingSystem.IsWindows() && args is [var modeOutput, "--leaf-modes"])
             return RunLeafReplay(modeOutput, compareModes: true);
+        if (OperatingSystem.IsWindows() && args is [var studyEditOutput, "--study-edit-window"])
+            return CheckStudyEditWindow(studyEditOutput);
         if (OperatingSystem.IsWindows() && args is [var studyReadingOutput, "--study-companion-reading"])
             return CheckStudyCompanionReading(studyReadingOutput);
         if (OperatingSystem.IsWindows() && args is [var displaySettingsOutput, "--display-settings"])
@@ -32,6 +40,10 @@ internal static partial class DesktopChecks
         if (OperatingSystem.IsWindows() && args is [var nativeDisplayOutput, var nativeDisplayPhase] &&
             nativeDisplayPhase is "--native-display-write" or "--native-display-restart")
             return CheckNativeDisplay(nativeDisplayOutput, restart: nativeDisplayPhase == "--native-display-restart");
+        if (OperatingSystem.IsWindows() && args is [var boardOutput4, "--review-round4"])
+            return ReviewLeafBoard(boardOutput4);
+        if (OperatingSystem.IsWindows() && args is [var boardOutput3, "--review-round3" or "--review-round3-touch"])
+            return ReviewSchoolBoard(boardOutput3, touch: args[1] == "--review-round3-touch");
         if (OperatingSystem.IsWindows() && args is [var readingOutput, "--board-reading-ux"])
             return RunBoardReadingUx(readingOutput);
         if (OperatingSystem.IsWindows() && args is [var anchorOutput, "--board-reading-anchor"])
@@ -91,7 +103,7 @@ internal static partial class DesktopChecks
         if (!OperatingSystem.IsWindows() || args.Length is < 1 or > 2 ||
             (args.Length == 2 && args[1] is not ("spread" or "ledger")))
         {
-            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--entry-deadlines|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--touch-keyboard-trigger|--entry-scroll-perf|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect|--startup-login|--startup-preset|--startup-disconnect-and-recovery]");
+            Console.Error.WriteLine("Usage on an interactive Windows desktop: Banjian.WindowsChecks <evidence-directory> [spread|ledger|--board-layout-round1|--leaf-flow|--leaf-modes|--display-settings|--study-companion-reading|--study-edit-window|--crowded-reading|--entry-preview|--entry-local|--entry-destination-refresh|--entry-receipt-scope|--entry-deadlines|--receipt-process <fixture> <seed|recover>|--entry-motion|--entry-reveal-motion|--entry-keyboard-geometry|--touch-keyboard-trigger|--entry-scroll-perf|--reading-motion|--board-motion|--press-motion|--dock-motion|--overlay-focus|--review-round3|--review-round3-touch|--review-round4|--board-reading-ux|--board-reading-anchor|--notice-reading-interaction|--notice-disconnect|--startup-login|--startup-preset|--startup-disconnect-and-recovery]");
             return 2;
         }
         string output = Path.GetFullPath(args[0]);
@@ -165,8 +177,10 @@ internal static partial class DesktopChecks
                 Require(first.Model.ShowLiveComposer && Named<ContentControl>(window, "BoardSurface").IsEffectivelyVisible &&
                     Named<Border>(window, "LiveEntrySurface").Bounds.Width < window.ClientSize.Width,
                     "Wide quick entry opens the shared composer over the same board", checks);
-                var editor = Named<TextBox>(window, "LiveAssignmentEditor");
-                Require(!editor.IsFocused, "Opening entry does not focus the text field", checks);
+                var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
+                Require(!editor.IsFocused && !editor.IsEffectivelyVisible &&
+                        BoundsIn(Named<Border>(window, "LiveEntrySurface"), window).Top >= window.ClientSize.Height * .45,
+                    "An unselected subject opens a low picker without the editor or input focus", checks);
                 const string mathDraft = "完成圆锥曲线第 5 题。";
                 const string physicsDraft = "第 41 页电容器第 4 题，提交到走班 A 组。";
                 await Invoke(SubjectButton(window, "数学"));

@@ -13,6 +13,24 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    private static async Task SimulateInputPane(MainWindow window, Rect? area, InputPaneState? state = null)
+    {
+        typeof(MainWindow).GetMethod("InputPaneChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window, [null, new InputPaneStateEventArgs(state ?? (area is null ? InputPaneState.Closed : InputPaneState.Open),
+                null, area ?? default)]);
+        await WaitForLayout();
+    }
+
+    private static bool KeyboardActionsFit(MainWindow window, double top)
+    {
+        var buttons = new[] { "LiveShowDestination", "LiveGoToBringDate", "LiveRetryDraftWrite",
+            "LiveToggleKeyboard", "LiveCloseEditor", "LivePublish" }
+            .Select(id => BoundsIn(Named<Button>(window, id), window)).OrderBy(b => b.Left).ToArray();
+        return buttons.All(b => b.Width >= 43.9 && b.Height >= 43.9 && b.Left >= 0 && b.Top >= 0 &&
+            b.Right <= window.ClientSize.Width + 1 && b.Bottom <= top + 1) &&
+            buttons.Zip(buttons.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left + 1);
+    }
+
     [SupportedOSPlatform("windows")]
     private static int CheckEntryKeyboardGeometry(string output)
     {
@@ -40,6 +58,18 @@ internal static partial class DesktopChecks
                 Require(DwmGetWindowAttribute(handle, DwmCloaked, out uint cloaked, sizeof(uint)) >= 0 && cloaked != 0,
                     "The Win32 test window is cloaked", checks);
 
+                window.AnimationPreference = () => true;
+                await InputPane(new Rect(0, 400, 200, 200));
+                await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(model.EntryOpen && !window.CanAnimate && !window.IsQuickEntryAnimating,
+                    "The editor opens directly while a visible keyboard occupies the window", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                Require(!window.IsQuickEntryAnimating && Named<Image>(window, "QuickEntryExit").Source is null &&
+                    !Named<Border>(window, "QuickEntryScrim").IsHitTestVisible,
+                    "Closing with the keyboard up leaves no exit image or pointer shield", checks);
+                await InputPane(null);
+                Require(window.CanAnimate, "Closing the keyboard restores the window animation preference", checks);
+                window.AnimationPreference = () => false;
                 await Invoke(Named<Button>(window, "OpenEntry"));
                 await Invoke(SubjectButton(window, "数学"));
                 var editor = Named<TextBox>(window, "LiveAssignmentEditor");
@@ -55,10 +85,10 @@ internal static partial class DesktopChecks
 
                 Rect caret = Caret();
                 var baseline = new { form.Offset, form.Viewport };
-                var corner = new Rect(window.ClientSize.Width - 32, window.ClientSize.Height - 320, 32, 320);
+                var corner = new Rect(0, window.ClientSize.Height - 320, 32, 320);
                 await InputPane(corner);
                 Require(model.LiveComposerMargin.Bottom == 0 && form.Viewport == baseline.Viewport && form.Offset == baseline.Offset,
-                    "A bottom-aligned keyboard outside the centered entry sheet leaves its viewport and offset alone", checks);
+                    "A bottom-aligned keyboard outside the right-docked entry sheet leaves its viewport and offset alone", checks);
 
                 var floating = new Rect(caret.X - 6, caret.Y - 9, 240, caret.Height + 54);
                 Require(floating.Bottom < window.ClientSize.Height - 1 && floating.Intersects(caret),
@@ -111,7 +141,8 @@ internal static partial class DesktopChecks
                 presenter.PreeditTextCursorPosition = null;
                 editor.Text = draft;
 
-                Rect docked = new(0, window.ClientSize.Height - 240, window.ClientSize.Width, 240);
+                double entryWidth = model.LiveComposerWidth;
+                Rect docked = new(window.ClientSize.Width - entryWidth, window.ClientSize.Height - 240, entryWidth, 240);
                 await InputPane(docked);
                 Point? footerBottom = footer.TranslatePoint(new(0, footer.Bounds.Height), window);
                 Require(model.LiveComposerMargin.Bottom == 240 && footerBottom is { } point && Math.Abs(point.Y - docked.Top) <= 2 &&
@@ -145,6 +176,15 @@ internal static partial class DesktopChecks
                 Require(Caret().Top >= widePane.Bottom && CaretInsideForm() && editor.IsFocused &&
                         model.LiveComposerMargin.Bottom == 0 && form.Extent.Height > originalExtent.Height,
                     "A covered row at the top gains only the extra space it needs to clear the floating keyboard", checks);
+                double fullHeight = form.Viewport.Height;
+                footer.MinHeight = footer.Bounds.Height + 42;
+                await WaitForLayout();
+                Require(form.Viewport.Height < fullHeight - 30, "A taller footer shortens the floating keyboard viewport", checks);
+                footer.ClearValue(Control.MinHeightProperty);
+                await WaitForLayout();
+                Require(Math.Abs(form.Viewport.Height - fullHeight) <= 1 && CaretInsideForm() &&
+                        !widePane.Intersects(Caret()) && editor.IsFocused,
+                    "A shrinking footer releases the viewport while the same floating keyboard and caret stay active", checks);
                 var optional = Named<TextBox>(window, "LiveOptional");
                 Require(optional.Focus(), "Focus can move from the body to the optional text", checks);
                 await WaitForLayout();
@@ -220,6 +260,7 @@ internal static partial class DesktopChecks
                             control.IsEffectivelyVisible && control.IsEffectivelyEnabled &&
                             control.Bounds.Height >= 44 - .001 && Bottom(control) <= tallDocked.Top + 1),
                         "The two issue actions and close are individually reachable above the tall docked pane", checks);
+                    RequireTarget("数学 · 高二 4 班");
                     await Snapshot(window, output, "keyboard-two-warnings-simulated-occlusion.png");
                     await Invoke(retryDraft);
                     Require(model.HasLiveDraftStorageError && model.LiveNeedsBringDate && model.EntryOpen &&
@@ -250,10 +291,25 @@ internal static partial class DesktopChecks
                         Bottom(normalPublish) <= tallDocked.Top + 1,
                     "Once both issues clear, the ordinary docked save and close controls and full body line still fit", checks);
 
+                var half = new Rect(window.ClientSize.Width - 230, window.ClientSize.Height - 205, 230, 205);
+                await InputPane(half);
+                Require(Bottom(normalPublish) <= half.Top + 1 && Bottom(normalClose) <= half.Top + 1 &&
+                        editor.IsFocused && editor.Text == draft, "A partial bottom keyboard clears the actions on the right", checks);
+                var floatingFooter = new Rect(half.X, half.Y, 190, 180);
+                await InputPane(floatingFooter);
+                Require(Bottom(normalPublish) <= floatingFooter.Top + 1 && editor.IsFocused,
+                    "A floating keyboard touching only the footer still leaves Save accessible", checks);
+                var sidePane = new Rect(175, 56, window.ClientSize.Width - 175, window.ClientSize.Height - 56);
+                await InputPane(sidePane);
+                var emergencyClose = Named<Button>(window, "KeyboardCloseEntry");
+                Require(emergencyClose.IsEffectivelyVisible && BoundsIn(emergencyClose, window).Right < sidePane.Left &&
+                    Bottom(emergencyClose) > window.ClientSize.Height - 16, "An extreme side keyboard leaves Close in the free bottom corner", checks);
+                await Snapshot(window, output, "12-close-beside-pane.png");
                 Rect almostCovered = new(0, 50, window.ClientSize.Width, window.ClientSize.Height - 50);
                 await InputPane(almostCovered);
-                var emergencyClose = Named<Button>(window, "KeyboardCloseEntry");
                 Require(emergencyClose.IsEffectivelyVisible && emergencyClose.Bounds.Height >= 44 &&
+                        BoundsIn(emergencyClose, window).Left > window.ClientSize.Width / 2 &&
+                        BoundsIn(emergencyClose, window).Right < BoundsIn(Named<Button>(window, "WindowMinimize"), window).Left &&
                         Bottom(emergencyClose) <= almostCovered.Top && !normalPublish.IsEffectivelyVisible && editor.IsFocused,
                     "With room only at the top, a full touch-size close control remains and the draft focus is not stolen", checks);
                 await Snapshot(window, output, "keyboard-close-simulated-occlusion.png");
@@ -269,7 +325,17 @@ internal static partial class DesktopChecks
                 await Invoke(emergencyClose);
                 Require(!model.EntryOpen && !emergencyClose.IsEffectivelyVisible, "The emergency close uses the normal protected draft-close action", checks);
                 await InputPane(null);
+                await Invoke(Named<Button>(window, "RecallDock"));
+                var leftPane = new Rect(0, window.ClientSize.Height - 240, model.LiveComposerWidth, 240);
+                await InputPane(leftPane);
                 await Invoke(Named<Button>(window, "OpenEntry"));
+                Require(model.DockLeft && model.LiveComposerMargin.Bottom == 240 &&
+                        Math.Abs(Bottom(footer) - leftPane.Top) <= 2 && BoundsIn(footer, window).Left <= 4,
+                    "Opening on the left rechecks a keyboard already docked over that side", checks);
+                await InputPane(almostCovered);
+                Require(BoundsIn(emergencyClose, window).Left < 12 && Bottom(emergencyClose) <= almostCovered.Top,
+                    "With no lower space the close action follows the chosen left side", checks);
+                await InputPane(null);
                 Require(editor.Text == draft && model.BringText == materials && model.BringDateText == carryDate &&
                         !editor.IsFocused && GetForegroundWindow() == foreground,
                     "Reopening retains the body, carry items and date without opening input or changing the foreground", checks);
@@ -290,6 +356,52 @@ internal static partial class DesktopChecks
                         GetForegroundWindow() == foreground,
                     "A newly constructed window and workspace load the repaired draft from disk with both issues resolved", checks);
 
+                // Exercise both rows of the same course under the real draft-file lock.
+                foreach (string group in new[] { "A", "B" })
+                {
+                    await Invoke(Named<Button>(window, "LiveSwitchDestination"));
+                    if (!reopenedModel.ShowLiveTargetPicker || reopenedModel.ActiveSubject != "物理")
+                        await Invoke(SubjectButton(window, "物理"));
+                    await Invoke(Target(window, reopenedModel.LiveTargets.Single(t => t.Scope.Contains(group)).Scope));
+                    var physics = Named<TextBox>(window, "LiveAssignmentEditor");
+                    physics.Text = $"物理 {group} 组作业";
+                    physics.Focus();
+                    await InputPane(tallDocked);
+                    using (File.Open(draftFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        reopenedModel.BringText = materials;
+                        Require(!reopenedModel.FlushDrafts() && reopenedModel.LiveNeedsBringDate,
+                            $"Group {group} has two independent warning actions", checks);
+                        await WaitForLayout();
+                        string expected = $"物理 · 物理 {group} 组";
+                        RequireTarget(expected);
+                        var trigger = Named<Button>(window, "LiveShowDestination");
+                        await Snapshot(window, output, $"keyboard-group-{group}.png");
+                        await Invoke(trigger);
+                        var flyout = (Flyout)trigger.Flyout!;
+                        var full = VisibleText((Control)flyout.Content!).Single();
+                        Require(flyout.IsOpen && Text(full) == reopenedModel.LiveSaveDestination &&
+                            Text(full).Contains(expected) && Text(full).Contains(reopenedModel.LiveEntryDateText) &&
+                            Bottom(full) <= tallDocked.Top && reopenedModel.EditorText == physics.Text,
+                            $"Group {group} reveals its complete destination and date above the keyboard", checks);
+                        await Snapshot(window, output, $"keyboard-target-{group}.png");
+                        flyout.Hide();
+                    }
+                    await Invoke(Named<Button>(window, "LiveRetryDraftWrite"));
+                    await InputPane(null);
+                    Require(reopenedModel.LiveSaveDestination.Contains(reopenedModel.LiveEntryDateText) &&
+                        !reopenedModel.HasLiveDraftStorageError && reopenedModel.LiveNeedsBringDate,
+                        "Closing the keyboard and retrying keeps the date and outstanding field warning", checks);
+                }
+
+                void RequireTarget(string expected)
+                {
+                    var label = Named<TextBlock>(window, "LiveDestination");
+                    Require(Text(label) == expected && !label.TextLayout.TextLines.Any(line => line.HasCollapsed) &&
+                        KeyboardActionsFit(window, tallDocked.Top),
+                        $"{expected} and all five actions fit without overlap or trimming", checks);
+                }
+
                 failure = null;
 
                 Rect Caret() => TextCaret(presenter);
@@ -309,13 +421,7 @@ internal static partial class DesktopChecks
                 bool CaretInsideForm() => FormViewport().Inflate(1).Contains(Caret());
                 double Bottom(Control control) => control.TranslatePoint(new(0, control.Bounds.Height), window)!.Value.Y;
 
-                async Task InputPane(Rect? area, InputPaneState? state = null)
-                {
-                    typeof(MainWindow).GetMethod("InputPaneChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(window, [null, new InputPaneStateEventArgs(state ?? (area is null ? InputPaneState.Closed : InputPaneState.Open),
-                            null, area ?? default)]);
-                    await WaitForLayout();
-                }
+                Task InputPane(Rect? area, InputPaneState? state = null) => SimulateInputPane(window, area, state);
             }
             catch (Exception exception)
             {

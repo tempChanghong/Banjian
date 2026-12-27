@@ -139,10 +139,23 @@ internal static partial class DesktopChecks
 
                 foreach (var presentation in new[] { BoardPresentation.Spread, BoardPresentation.Ledger })
                 {
-                    var wide = await Open(Path.Combine(profile, presentation.ToString()), 1280, 720, presentation);
+                    // A fully visible, editable trial card opens the composer on the spread.
+                    // Use a different group's read-only publication to exercise the reader as well.
+                    var cards = TrialBoard.Cards.Select(c => c.SubjectId == "physics" ? c with { Group = "（走班 B 组）" } : c).ToArray();
+                    var wide = await Open(Path.Combine(profile, presentation.ToString()), 1280, 720, presentation, trialCards: cards);
                     window = wide.Window;
                     await Activate();
                     windows.Add(WindowSize(window));
+                    if (presentation == BoardPresentation.Spread)
+                    {
+                        var editable = CardButtons(window).First(b => b.Command == wide.Model.OpenCardCommand);
+                        await Tap(editable);
+                        await WaitForNotice(() => wide.Model.ShowLiveComposer && !window.IsQuickEntryAnimating);
+                        Require(wide.Model.EditorText == ((BoardCard)editable.CommandParameter!).Body,
+                            "Spread: a complete editable trial assignment opens its own original text", checks);
+                        await Tap(Named<Button>(window, "LiveCloseEditor"));
+                        await WaitForNotice(() => !wide.Model.EntryOpen && !window.IsQuickEntryAnimating);
+                    }
                     var card = await CheckDetail(wide.Model, $"{presentation} 1280×720",
                         $"03-detail-focus-{presentation.ToString().ToLowerInvariant()}.png");
 
@@ -218,10 +231,10 @@ internal static partial class DesktopChecks
                 var back = Named<Button>(activeWindow, "ReturnFromAssignmentDetail");
                 Require(model.HasDetail && ReferenceEquals(model.Detail, card.CommandParameter) && Within(detail),
                     $"{scenario}: touching the physics card enters that homework detail", checks);
-                Require(new[] { close, back }.All(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
-                    button.Classes.Contains("classroom-action") && button.Classes.Contains("quiet") &&
-                    button.Bounds.Width >= 44 && button.Bounds.Height >= 44),
-                    $"{scenario}: both return controls share the control style and touch size", checks);
+                Require(close.Classes.Contains("quiet") && back.Classes.Contains("choice") &&
+                    new[] { close, back }.All(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
+                    button.Classes.Contains("classroom-action") && button.Bounds.Width >= 48 && button.Bounds.Height >= 48),
+                    $"{scenario}: both return controls keep their intended style and 48 DIP touch targets", checks);
                 await Cycle(detail, $"{scenario} homework detail");
                 Require(Named<ScrollViewer>(activeWindow, "DetailReader").Focus(),
                     $"{scenario}: body reader takes keyboard focus", checks);
@@ -279,23 +292,32 @@ internal static partial class DesktopChecks
                 window?.TryGetPlatformHandle() is { Handle: var handle } && handle != 0 && GetForegroundWindow() == handle
                     ? handle : throw new InvalidOperationException("Isolated test window is not foreground.");
 
-            async Task Tap(Control target)
-            {
-                target.BringIntoView();
-                await WaitForLayout();
-                nint handle = EnsureForeground();
-                PixelPoint pixel = target.PointToScreen(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2));
-                var point = new TouchPoint { X = pixel.X, Y = pixel.Y };
-                if (WindowFromPoint(point) != handle)
-                    throw new InvalidOperationException("Touch target is outside the foreground test window.");
-                SendTouch(0x10006, point);
-                await Task.Delay(40);
-                SendTouch(0x40000, point);
-                await WaitForLayout();
-            }
+            Task Tap(Control target) => TapReaderControl(window!, target);
         });
         Dispatcher.UIThread.MainLoop(done.Token);
         return completed ? 0 : 1;
+    }
+
+    private static async Task TapReaderControl(Window window, Control target)
+    {
+        target.BringIntoView();
+        await WaitForLayout();
+        if (!target.IsEffectivelyVisible || !target.IsEffectivelyEnabled || TopLevel.GetTopLevel(target) != window ||
+            window.TryGetPlatformHandle() is not { Handle: var handle } || handle == 0 || GetForegroundWindow() != handle)
+            throw new InvalidOperationException("Touch requires a visible, enabled control in the foreground test window.");
+        PixelPoint pixel = target.PointToScreen(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2));
+        var point = new TouchPoint { X = pixel.X, Y = pixel.Y };
+        var hit = WindowFromPoint(point);
+        if (hit != handle)
+        {
+            var name = new System.Text.StringBuilder(256);
+            GetClassName(hit, name, name.Capacity);
+            throw new InvalidOperationException($"Touch target {AutomationProperties.GetAutomationId(target)} at {pixel} is covered by {name}.");
+        }
+        SendTouch(PressTouchDown, point);
+        try { await Task.Delay(40); }
+        finally { SendTouch(PressTouchUp, point); }
+        await WaitForLayout();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -331,6 +353,9 @@ internal static partial class DesktopChecks
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(TouchPoint point);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hwnd, System.Text.StringBuilder name, int max);
 
     private static void SendTouch(uint flags, TouchPoint point)
     {

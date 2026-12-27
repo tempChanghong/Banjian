@@ -7,8 +7,6 @@ namespace Banjian.Views;
 
 internal sealed class BoardEmptyState : Grid
 {
-    private static readonly FontFamily Sans = new("Source Han Sans SC, Microsoft YaHei UI, Segoe UI");
-
     public BoardEmptyState(string text, bool distance)
     {
         RowDefinitions = new("4*,Auto,6*");
@@ -17,9 +15,9 @@ internal sealed class BoardEmptyState : Grid
         {
             Name = "BoardEmptyHeadline",
             Text = text,
-            FontFamily = Sans,
+            FontFamily = BoardTypography.Body,
             FontSize = distance ? 32 : 27,
-            FontWeight = FontWeight.SemiBold,
+            FontWeight = BoardTypography.Heading,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             Foreground = Brush.Parse("#EAE0CE")

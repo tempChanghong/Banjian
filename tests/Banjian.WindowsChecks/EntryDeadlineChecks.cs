@@ -4,6 +4,8 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -14,7 +16,8 @@ internal static partial class DesktopChecks
 {
     private sealed class DeadlineClock(DateOnly today) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(today.ToDateTime(new TimeOnly(4, 0)), TimeSpan.Zero);
+        public TimeSpan Elapsed { get; set; }
+        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(today.ToDateTime(new TimeOnly(4, 0)), TimeSpan.Zero) + Elapsed;
     }
 
     private static int CheckEntryDeadlines(string output)
@@ -75,6 +78,37 @@ internal static partial class DesktopChecks
             Require(model.CanEditLiveDraft, "A local subject draft is editable before choosing a deadline", checks);
             await WaitForLayout();
 
+            var editor = Named<TextBox>(board, "LiveAssignmentEditor");
+            var bring = Named<TextBox>(board, "LiveBring");
+            Require(!model.ShowLiveBodyLink && !model.ShowLiveBringDateLink && !model.ShowLiveDeadlineLink,
+                "Opening an empty draft does not report an error", checks);
+            bring.Text = "量角器";
+            await WaitForLayout();
+            Require(model.ShowLiveBodyLink && !model.CanPublishLive,
+                "A bring-only draft first asks for the required body", checks);
+            await Snapshot(board, output, "04-bring-only.png");
+            await Invoke(Named<Button>(board, "LiveGoToBody"));
+            await WaitForLayout();
+            Require(editor.IsFocused && VisibleInForm(editor), "The body action reveals and focuses the required field", checks);
+            editor.Text = "   ";
+            await WaitForLayout();
+            Require(model.ShowLiveBodyLink, "Spaces cannot satisfy the body requirement", checks);
+            editor.Text = "完成第 6 题";
+            await WaitForLayout();
+            await Invoke(Named<Button>(board, "LiveGoToBringDate"));
+            var carry = Named<TextBox>(board, "LiveBringDate");
+            Require(carry.IsFocused && VisibleInForm(carry), "The next action goes to the carry date", checks);
+            bring.Text = "";
+            await WaitForLayout();
+            Require(!model.ShowLiveBringDateLink && !carry.IsEffectivelyVisible, "Clearing bring items collapses the date", checks);
+
+            bool VisibleInForm(Control field)
+            {
+                var form = Named<ScrollViewer>(board, "LiveFormScroll");
+                return field.TranslatePoint(default, form) is { } point && point.Y >= -1 &&
+                    point.Y + field.Bounds.Height <= form.Viewport.Height + 1;
+            }
+
             var presets = board.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.IsEffectivelyVisible &&
                     AutomationProperties.GetAutomationId(button) == "LiveQuickDeadline").ToArray();
@@ -113,6 +147,39 @@ internal static partial class DesktopChecks
                     DeadlineBadgeVisible(board),
                 "The custom deadline flyout applies a selected date and time chip", checks);
 
+            var calendar = flyoutContent.GetVisualDescendants().OfType<Calendar>().Single();
+            Button Step(string action) => flyoutContent.GetVisualDescendants().OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "Live" + action);
+            foreach (var (start, action, minutes) in new[]
+            {
+                (new DateTime(2028, 2, 28, 18, 55, 0), "DeadlineMinuteUp", 5),
+                (new DateTime(2028, 2, 28, 23, 55, 0), "DeadlineMinuteUp", 5),
+                (new DateTime(2028, 3, 1, 0, 0, 0), "DeadlineMinuteDown", -5),
+                (new DateTime(2027, 12, 31, 23, 30, 0), "DeadlineHourUp", 60),
+                (new DateTime(2027, 1, 1, 0, 30, 0), "DeadlineHourDown", -60),
+            })
+            {
+                model.SetCustomDueAt(DateOnly.FromDateTime(start), start.Hour, start.Minute);
+                await Invoke(customButton);
+                await Invoke(Step(action));
+                var end = start.AddMinutes(minutes);
+                var apply = Step("ApplyCustomDeadline");
+                Require(calendar.SelectedDate == end.Date && calendar.DisplayDate.Date == end.Date &&
+                        apply.Content is string preview && preview.Contains($"{end:yyyy年M月d日 HH:mm}"),
+                    $"{start:yyyy-MM-dd HH:mm} {action} updates the calendar and preview together", checks);
+                if (start.Hour == 23 && minutes == 5)
+                {
+                    var panel = calendar.GetVisualAncestors().OfType<FlyoutPresenter>().Single();
+                    var scale = TopLevel.GetTopLevel(panel)!.RenderScaling;
+                    using var popup = new RenderTargetBitmap(PixelSize.FromSize(panel.Bounds.Size, scale), new Vector(96 * scale, 96 * scale));
+                    popup.Render(panel);
+                    popup.Save(Path.Combine(output, "05-leap-day.png"), new PngBitmapEncoderOptions());
+                }
+                await Invoke(apply);
+                Require(model.DueAtText == HomeworkQuickDeadlines.FormatUtcIso(new DateTimeOffset(end, HomeworkQuickDeadlines.SchoolOffset)),
+                    "The adjusted school time is applied exactly", checks);
+            }
+
             await Invoke(Named<Button>(board, "LiveCloseEditor"));
             var mathCard = CardButtons(board).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "math");
             await Invoke(mathCard);
@@ -141,6 +208,20 @@ internal static partial class DesktopChecks
             var reopenedModel = (BoardViewModel)reopened.DataContext!;
             Require(reopenedModel.AllCards.Single(card => card.SubjectId == "math").Deadline == expectedDisplay,
                 "The local card deadline survives closing and reopening the board", checks);
+            await Invoke(CardButtons(reopened).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "math"));
+            await WaitForNotice(() => reopenedModel.IsEditingBoardCard && reopenedModel.CanEditLiveDraft);
+            reopenedModel.BringText = "实验手册";
+            reopenedModel.BringDateText = "2028-02-29";
+            reopenedModel.SetCustomDueAt(new DateOnly(2028, 2, 29), 7, 30);
+            string leapDeadline = reopenedModel.DueAtText;
+            await WaitForNotice(() => reopenedModel.CanPublishLive);
+            await Invoke(Named<Button>(reopened, "LivePublish"));
+            await WaitForNotice(() => !reopenedModel.EntryOpen);
+            await Invoke(CardButtons(reopened).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "math"));
+            await WaitForNotice(() => reopenedModel.IsEditingBoardCard);
+            Require(reopenedModel.DueAtText == leapDeadline && reopenedModel.BringDateText == "2028-02-29" &&
+                    !reopenedModel.CanPublishLive,
+                "Re-editing a saved assignment keeps the exact deadline and carry date across years and leap days", checks);
             reopened.Close();
         }
 
@@ -179,7 +260,8 @@ internal static partial class DesktopChecks
                 "Publishing sends the exact UTC ISO dueAt derived from the school quick deadline", checks);
 
             await WaitForNotice(() => model.AllCards.Any(card => card.SubjectId == "pub-due-a"));
-            var dueCard = CardButtons(board).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "pub-due-a");
+            var dueCard = board.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible &&
+                button.Command == model.OpenCardCommand && button.CommandParameter is BoardCard { SubjectId: "pub-due-a" });
             await Invoke(dueCard);
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
             Require(model.HasLiveDueAt && model.DueAtText.Length > 0,
@@ -194,7 +276,8 @@ internal static partial class DesktopChecks
                 "Editing only the deadline enables save and PATCHes the new dueAt", checks);
 
             await WaitForNotice(() => model.AllCards.Any(card => card.SubjectId == "pub-due-b"));
-            var clearCard = CardButtons(board).Single(button => ((BoardCard)button.CommandParameter!).SubjectId == "pub-due-b");
+            var clearCard = board.GetVisualDescendants().OfType<Button>().Single(button => button.IsEffectivelyVisible &&
+                button.Command == model.OpenCardCommand && button.CommandParameter is BoardCard { SubjectId: "pub-due-b" });
             await Invoke(clearCard);
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft && model.HasLiveDueAt);
             await Invoke(Named<Button>(board, "LiveClearDeadline"));
@@ -210,6 +293,14 @@ internal static partial class DesktopChecks
             if (!model.CanEditLiveDraft) await Invoke(SubjectButton(board, "数学"));
             Named<TextBox>(board, "LiveAssignmentEditor").Text = "提交时间早于当前的数学作业";
             var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(HomeworkQuickDeadlines.SchoolOffset).DateTime);
+            model.SetCustomDueAt(today, 12, 1);
+            await WaitForLayout();
+            Require(Named<Button>(board, "LivePublish").IsEffectivelyEnabled, "A future deadline initially allows saving", checks);
+            clock.Elapsed = TimeSpan.FromMinutes(3);
+            model.RefreshSchoolDate();
+            await WaitForLayout();
+            Require(!Named<Button>(board, "LivePublish").IsEffectivelyEnabled && Named<Button>(board, "LiveGoToDeadline").IsEffectivelyVisible,
+                "An elapsed deadline disables saving and exposes the fix without another keystroke", checks);
             model.SetCustomDueAt(today.AddDays(-1), 8, 0);
             await WaitForLayout();
             var hint = Named<TextBlock>(board, "LiveDeadlineHint");
@@ -217,7 +308,18 @@ internal static partial class DesktopChecks
                     hint.IsEffectivelyVisible && hint.Text == model.LiveDueAtWarning &&
                     !model.CanPublishLive && !Named<Button>(board, "LivePublish").IsEffectivelyEnabled,
                 "A new school entry with yesterday's deadline warns and cannot be published", checks);
+            await Invoke(Named<Button>(board, "LiveGoToDeadline"));
+            Require(Named<Button>(board, "LiveCustomDeadline").IsFocused, "A past deadline links to its picker", checks);
             await Snapshot(board, output, "03-school-past-deadline.png");
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            model.NextBoardDateCommand.Execute(null);
+            await WaitForNotice(() => model.LiveEntryDateText.Contains("12 月 1 日"));
+            await Invoke(Named<Button>(board, "OpenEntry"));
+            if (!model.CanEditLiveDraft) await Invoke(SubjectButton(board, "数学"));
+            var otherDay = Named<Button>(board, "LiveQuickDeadline");
+            Require(otherDay.Content as string == "明早八点 · 12月1日", "A different board date exposes the actual preset date before selection", checks);
+            await Invoke(otherDay);
+            Require(model.DueAtText == quickExpected, "A preset remains relative to the school clock, not the viewed date", checks);
             board.Close();
         }
 

@@ -104,6 +104,9 @@ internal static partial class DesktopChecks
                                             .SequenceEqual(sample.Cards.Select(c => c.SubjectId)),
                                         "Manual pages preserve every subject in order", checks);
                                 if (!compareModes && leaf && sample.Name == "multi-long-readable" && width == 1280)
+                                    Require(replay.Pages.Length <= 2 && slots.Length == 6 && slots.All(slot => !slot.Preview),
+                                        "The original four-paragraph assignments stay complete in at most two pages", checks);
+                                if (!compareModes && leaf && sample.Name == "multi-long-page-turn" && width == 1280)
                                 {
                                     Require(replay.Pages.Length == 2 && slots.All(slot => !slot.Preview),
                                         "Three moderately long assignments use two pages with no preview", checks);
@@ -184,7 +187,7 @@ internal static partial class DesktopChecks
             button.IsEffectivelyVisible && ReferenceEquals(button.Command, ((BoardViewModel)window.DataContext!).CloseDetailCommand)));
         Require(CardButtons(window).First().CommandParameter is BoardCard returned && returned.SubjectId == subject,
             "Returning from an assignment reader retains its board page", checks);
-        await Snapshot(window, output, "multi-long-readable-1280-leaf-page-two.png");
+        await Snapshot(window, output, "multi-long-page-turn-1280-leaf-page-two.png");
     }
 
     private static async Task CheckLeafLiveChanges(string profile, string output, List<string> checks)
@@ -247,11 +250,12 @@ internal static partial class DesktopChecks
         {
             var board = boundary.Window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
             double pixel = 1 / boundary.Window.RenderScaling;
-            boundary.Window.Width += 1080 + pixel - board.Bounds.Width;
+            // Isolate the actual planner breakpoint from proportional window margins and rounding.
+            board.Width = 1080 + pixel;
             await WaitForLayout();
             var wide = board.CaptureLayoutReplay();
             double aboveWidth = board.Bounds.Width;
-            boundary.Window.Width -= 2 * pixel;
+            board.Width = 1080 - pixel;
             await WaitForLayout();
             double belowWidth = board.Bounds.Width;
             var narrow = board.CaptureLayoutReplay();
@@ -292,6 +296,9 @@ internal static partial class DesktopChecks
             ? c with { Body = string.Join("\n\n", Enumerable.Repeat(paragraph, 10)) } : c).ToArray(), true);
         yield return new("multi-long-readable", false, Multi(6, 2).Select((c, i) => i < 3
             ? c with { Body = string.Join("\n\n", Enumerable.Repeat(paragraph, 4)) } : c).ToArray(), true);
+        // The slimmer notice band now leaves room for four paragraphs. Still exercise manual paging.
+        yield return new("multi-long-page-turn", false, Multi(6, 2).Select((c, i) => i < 3
+            ? c with { Body = string.Join("\n\n", Enumerable.Repeat(paragraph, 5)) } : c).ToArray(), true);
         yield return new("many-subjects", false, Enumerable.Range(1, 15).Select(i =>
             new BoardCard($"many-{i}", $"科目 {i}", "", shortTask, "周一上课前")).ToArray());
         string longLink = "https://example.invalid/" + new string('W', 117) + "/ABC27";

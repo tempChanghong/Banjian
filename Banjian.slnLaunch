@@ -10,6 +10,26 @@
     ]
   },
   {
+    "Name": "班笺 · 04.1 离线样片",
+    "Projects": [
+      {
+        "Path": "src\\Banjian.App\\Banjian.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "04.1 离线样片"
+      }
+    ]
+  },
+  {
+    "Name": "班笺 · 学校首登",
+    "Projects": [
+      {
+        "Path": "src\\Banjian.App\\Banjian.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "学校首登"
+      }
+    ]
+  },
+  {
     "Name": "班笺 · 学校联调",
     "Projects": [
       {
@@ -26,6 +46,26 @@
         "Path": "src\\Banjian.App\\Banjian.App.csproj",
         "Action": "Start",
         "DebugTarget": "Ledger 调试"
+      }
+    ]
+  },
+  {
+    "Name": "班笺 · 自习只读检查",
+    "Projects": [
+      {
+        "Path": "tests\\Banjian.WindowsChecks\\Banjian.WindowsChecks.csproj",
+        "Action": "Start",
+        "DebugTarget": "自习只读检查"
+      }
+    ]
+  },
+  {
+    "Name": "班笺 · 自习编辑检查",
+    "Projects": [
+      {
+        "Path": "tests\\Banjian.WindowsChecks\\Banjian.WindowsChecks.csproj",
+        "Action": "Start",
+        "DebugTarget": "自习编辑检查"
       }
     ]
   }

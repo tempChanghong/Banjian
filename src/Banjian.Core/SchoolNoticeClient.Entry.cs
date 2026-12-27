@@ -160,7 +160,7 @@ public sealed partial class SchoolNoticeClient
             return result.RootElement.GetProperty("data").Deserialize<SchoolEntryReceipt>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
                 ?? throw new InvalidDataException("原编号回执格式不正确。");
         }
-        catch (SchoolNoticeException error) when (error.Status == HttpStatusCode.NotFound &&
+        catch (SchoolNoticeException error) when (error.IsKvFailure && error.Status == HttpStatusCode.NotFound &&
             error.Code == "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND")
         {
             return null;

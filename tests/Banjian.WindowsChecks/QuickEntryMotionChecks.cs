@@ -7,6 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -16,7 +17,8 @@ using Banjian.Views;
 internal static partial class DesktopChecks
 {
     private sealed record MotionFrame(double Milliseconds, bool Animating, bool EntryOpen, double OffsetY,
-        double ScrimOpacity, bool ScrimAcceptsPointer, bool EditorVisible, bool EditorEnabled, bool ExitFrameVisible, bool DockFocused);
+        double ScrimOpacity, bool ScrimAcceptsPointer, bool EditorVisible, bool EditorEnabled, bool ExitFrameVisible, bool DockFocused,
+        bool EditorArranged, double EditorOpacity);
 
     private sealed record MotionCaptureEvent(string Size, string Action, DateTimeOffset Utc);
 
@@ -99,8 +101,14 @@ internal static partial class DesktopChecks
                         await WaitForNotice(() => File.Exists(Path.Combine(output, $"capture-start-{size}.ok")), timeoutSeconds: 12);
                     }
 
+                    Require(!sheet.IsEffectivelyVisible && !sheet.IsKeyboardFocusWithin && !scrim.IsVisible &&
+                            !scrim.IsHitTestVisible && board.IsEffectivelyEnabled && !model.EntryOpen,
+                        $"{size}: preparing scroll templates keeps entry hidden and input on the board", checks);
                     var opened = await Record("open", () => Tap(dock));
-                    var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+                    var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
+                    Require(opened.FirstOrDefault(f => f.EditorVisible && f.EditorArranged) is
+                            { EditorEnabled: true, EditorOpacity: > 0, ScrimOpacity: > 0, ScrimAcceptsPointer: true },
+                        $"{size}: the first arranged entry frame shows the editor and shields the board", checks);
                     Require(opened.Any(frame => frame.EntryOpen && frame.EditorVisible && frame.OffsetY > .1) &&
                             sheet.IsEffectivelyVisible && !board.IsEffectivelyEnabled && Math.Abs(OffsetY()) < .1,
                         $"{size}: opening moves the live sheet into its settled position", checks);
@@ -109,11 +117,11 @@ internal static partial class DesktopChecks
 
                     await Task.Delay(250);
                     var closed = await Record("close", () => Tap(Named<Button>(window, "LiveCloseEditor")));
-                    Require(closed.Any(frame => !frame.EntryOpen && !frame.EditorVisible && !frame.EditorEnabled && !frame.ScrimAcceptsPointer &&
+                    Require(closed.Any(frame => !frame.EntryOpen && !frame.EditorVisible && !frame.EditorEnabled && frame.ScrimAcceptsPointer &&
                                 frame.ExitFrameVisible && frame.Animating) &&
                             !sheet.IsEffectivelyVisible && !sheet.IsEffectivelyEnabled && !exit.IsEffectivelyVisible &&
-                            !exit.IsHitTestVisible && !exit.Focusable && !scrim.IsEffectivelyVisible && board.IsEffectivelyEnabled,
-                        $"{size}: the full exit image animates separately from the hidden, disabled live editor", checks);
+                            !exit.IsHitTestVisible && !exit.Focusable && !scrim.IsEffectivelyVisible && !scrim.IsHitTestVisible && board.IsEffectivelyEnabled,
+                        $"{size}: the scrim intercepts taps only until the disabled editor finishes fading", checks);
                     if (!CloakWindows)
                         Require(dock.IsFocused && closed.Any(frame => frame is { EntryOpen: false, Animating: true, DockFocused: true }),
                             $"{size}: focus is restored to the dock while the exit animation is still running", checks);
@@ -134,6 +142,8 @@ internal static partial class DesktopChecks
                         while (window.IsQuickEntryAnimating && scrim.Opacity >= turningOpacity - .04);
                         Require(!model.EntryOpen && window.IsQuickEntryAnimating && scrim.Opacity < turningOpacity,
                             $"{size}: reopen is requested while the exit is still running", checks);
+                        Require(window.InputHitTest(BoundsIn(exit, window).Center) == scrim,
+                            $"{size}: the fading editor shields the underlying board from a second tap", checks);
                         Mark("quick-reversal-reopen-trigger");
                         await Trigger(dock);
                     });
@@ -225,7 +235,8 @@ internal static partial class DesktopChecks
                             if (!recording) return;
                             frames.Add(new(elapsed.Elapsed.TotalMilliseconds, window.IsQuickEntryAnimating, model.EntryOpen,
                                 OffsetY(), scrim.Opacity, scrim.IsHitTestVisible, sheet.IsEffectivelyVisible,
-                                sheet.IsEffectivelyEnabled, exit.IsEffectivelyVisible && exit.Source is not null, dock.IsFocused));
+                                sheet.IsEffectivelyEnabled, exit.IsEffectivelyVisible && exit.Source is not null, dock.IsFocused,
+                                sheet.IsArrangeValid && sheet.Bounds.Width > 0 && sheet.Bounds.Height > 0, sheet.Opacity));
                             window.RequestAnimationFrame(Sample);
                         }
                     }

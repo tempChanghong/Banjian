@@ -35,12 +35,14 @@ internal sealed class EntryRow(Subject subject) : ViewState
     public string RetryLabel { get; private set; } = "";
     public string Scope => SubjectInfo.TargetName;
     public string Body { get; private set; } = "";
+    public bool HasLiveDraft { get; private set; }
+    public string DestinationStatus => LiveOperation is not null ? Status : HasLiveDraft ? "有草稿" : "";
     public bool HasBody => !string.IsNullOrWhiteSpace(Body);
     public bool IsSelected { get; private set; }
     public bool HasPending => LiveOperation?.State == SchoolEntryState.Pending;
     public string Status => LiveOperation?.State switch
     {
-        SchoolEntryState.Saved => LiveOperation.Recovered ? "已保存 · 原编号已核对" : "已保存 · 待教师确认",
+        SchoolEntryState.Saved => LiveOperation.Recovered ? "已发布 · 原编号已核对" : "已发布",
         SchoolEntryState.Pending => "待核实",
         SchoolEntryState.Unsent => "未发送",
         SchoolEntryState.Rejected => "未保存",
@@ -50,6 +52,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
 
     public void UpdateLive(SchoolEntryDraft? draft, bool selected, SchoolEntryOperation? operation = null, bool mayRetry = false, bool confirmRetry = false)
     {
+        HasLiveDraft = operation is null && draft?.HasInput == true;
         Body = draft?.Body ?? "";
         Optional = draft?.Optional ?? "";
         Bring = draft?.Bring ?? "";
@@ -58,7 +61,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
         IsSelected = selected;
         LiveOperation = operation;
         MayRetry = mayRetry;
-        RetryLabel = confirmRetry ? "确认发送原作业" : operation?.State == SchoolEntryState.Unsent ? "发送这笔" : "再次发送这笔";
+        RetryLabel = confirmRetry ? $"确认重发{Subject}" : operation?.State == SchoolEntryState.Unsent ? $"发送{Subject}作业" : $"重发{Subject}作业";
         Changed("");
     }
 
@@ -74,7 +77,7 @@ internal sealed class EntryRow(Subject subject) : ViewState
 
 internal sealed partial class BoardViewModel : ViewState
 {
-    private enum Section { Board, Editing }
+    private enum Section { Board, BoardPicker, Editing }
 
     private readonly SchoolEntryPreview.LegacyDemo _legacyDemo = new([], []);
     private readonly bool _legacyDemoUnreadable;
@@ -104,24 +107,46 @@ internal sealed partial class BoardViewModel : ViewState
     public string BoardDateDay => _schoolNotices ? "" : "30";
     public string BoardDateCaption => _schoolNotices ? "通知" : "11 月 · 周一";
     public string ActiveSubject => CardEditChoice?.Subject ?? _liveSelected?.Subject ?? "选择科目";
-    public string SyncLabel => StartupLoginOpen ? "连接学校" :
-        _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本地演示";
+    public string SyncLabel => IsDesignBoard ? "04.1  ·  离线样片" : StartupLoginOpen ? "连接学校" :
+        _entryPreview ? "录入预览" : _schoolNotices ? "学校作业板" : _legacyDemoUnreadable ? "旧本地记录暂不可读" : _liveWorkspace is null ? "本机草稿暂不可读" : "本机演示";
 
     public bool EntryOpen => _section != Section.Board;
     public bool Editing => _section == Section.Editing;
-    public bool ShowLiveComposer => Editing;
+    public bool ShowLiveComposer => EntryOpen;
     public bool HasDetail => Detail is not null;
+    public bool StudyDateInTitle => IsStudyEdit && _height < 360 && !StartupLoginOpen;
+    public bool IsStudyEdit { get; private set; }
+    internal void EnterStudyEdit()
+    {
+        IsStudyEdit = true;
+        Changed(nameof(ShowBoardEditAction));
+        Changed(nameof(IsStudyEdit));
+        Changed(nameof(StudyDateInTitle));
+        Changed(nameof(LiveComposerMaxHeight));
+        Changed(nameof(LiveComposerCompact));
+    }
+
     public bool ShowWindowChrome => !_fullScreen;
     public int BoardColumns => _layout.Columns;
     public bool IsThreeColumn => BoardColumns == 3;
     public bool IsTwoColumn => BoardColumns == 2;
     public bool IsSingleColumn => BoardColumns == 1;
-    public double LiveComposerWidth => GetLiveComposerWidth(_width);
+    public double LiveComposerWidth => ComposerWidthFor(_width);
+    internal double ComposerWidthFor(double width)
+    {
+        double normal = GetLiveComposerWidth(width);
+        if (IsDesignBoard || IsStudyEdit) return Math.Max(normal, Math.Min(700, width - 8));
+        if (_section == Section.BoardPicker) return Math.Min(600, Math.Max(normal, Math.Min(440, width - 16)));
+        return ShowLiveComposer && (!ShowLiveWriting || PickingExisting) ? Math.Min(600, normal) : normal;
+    }
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
     private double LiveComposerAvailableHeight => _height - (ShowWindowChrome ? 44 : 0) - LiveComposerInset;
-    public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) * (LiveComposerInset > 0 ? 1 : .88);
-    public bool LiveComposerCompact => LiveComposerInset > 0 && LiveComposerMaxHeight <= 340;
+    public double LiveComposerMaxHeight => Math.Max(1, LiveComposerAvailableHeight) *
+        (LiveComposerInset > 0 || ((IsDesignBoard || IsStudyEdit) && _height < 450) ? 1 : .88);
+    public bool LiveComposerCompact => (LiveComposerInset > 0 || IsDesignBoard || IsStudyEdit) && LiveComposerMaxHeight <= 340;
+    public bool NarrowKeyboardFooter => LiveComposerWidth < 550 && LiveComposerMaxHeight < 160;
+    public bool StackLiveFooter => LiveComposerWidth < 550 && LiveComposerMaxHeight >= 160;
     public bool ShowLiveKeyboardClose => ShowLiveComposer && LiveComposerInset > 0 && LiveComposerAvailableHeight < 82;
     public double LiveEditorMaxHeight => LiveComposerInset > 0 ? Math.Max(58, LiveComposerMaxHeight - 175) : double.PositiveInfinity;
     public double LiveEditorMinHeight => Math.Min(114, LiveEditorMaxHeight);
@@ -130,7 +155,25 @@ internal sealed partial class BoardViewModel : ViewState
             Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
     public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
 
-    public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
+    // Presentation only. Number before paging or filtering editable records, never by a slot on screen.
+    private readonly Dictionary<string, int> _publicationNumbers = new(StringComparer.Ordinal);
+    internal int PublicationNumber(BoardCard card) => _publicationNumbers.GetValueOrDefault(card.RecordId);
+
+    public IReadOnlyList<BoardCard> AllCards
+    {
+        get;
+        private set
+        {
+            field = value;
+            _publicationNumbers.Clear();
+            foreach (var rows in value.GroupBy(c => (c.Subject, c.Group)))
+            {
+                if (rows.Count() < 2) continue;
+                int position = 0;
+                foreach (var row in rows) _publicationNumbers[row.RecordId] = ++position;
+            }
+        }
+    } = [];
     public IEnumerable<BoardCard> FirstColumn => CardsInColumn(SpreadColumns, 0);
     public IEnumerable<BoardCard> SecondColumn => CardsInColumn(SpreadColumns, 1);
     public IEnumerable<BoardCard> ThirdColumn => CardsInColumn(SpreadColumns, 2);
@@ -158,6 +201,7 @@ internal sealed partial class BoardViewModel : ViewState
     public ICommand ToggleBoardFullScreenCommand { get; }
     public ICommand CloseEntryCommand { get; }
     public ICommand OpenCardCommand { get; }
+    public ICommand OpenPreparationsCommand { get; }
     public ICommand OpenDetailCommand { get; }
     public ICommand CloseDetailCommand { get; }
 
@@ -169,8 +213,9 @@ internal sealed partial class BoardViewModel : ViewState
 
     internal BoardViewModel(string profile, SchoolNoticeClient? noticeClient,
         IReadOnlyList<BoardCard>? trialCards, TimeProvider schoolClock, bool entryPreview = false,
-        StartupSchoolContext? startup = null)
+        StartupSchoolContext? startup = null, DateOnly? studyDate = null)
     {
+        _studyDate = studyDate;
         _startup = startup;
         _schoolClock = schoolClock;
         _noticeRefresh = new NoticeRefreshSchedule(schoolClock);
@@ -184,13 +229,15 @@ internal sealed partial class BoardViewModel : ViewState
         }
         _draftTimer.Tick += (_, _) => FlushDrafts();
 
-        OpenEntryCommand = Command(_ => OpenEntry(), _ => !EntryOpen && !NoticeCenterOpen && !HistoryOpen && ShowEntryAction &&
+        OpenEntryCommand = Command(_ => OpenEntry(), _ => !PreviewReadOnly && !EntryOpen && !NoticeCenterOpen && !HistoryOpen && ShowEntryAction &&
             (_schoolNotices || _entryPreview || _boardDate == TrialBoard.Scope.Date));
         ToggleBoardFullScreenCommand = Command(_ => FullScreenRequested?.Invoke());
         CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
-        OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !HistoryOpen && value is BoardCard);
+        OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !PreviewReadOnly && !HistoryOpen && value is BoardCard);
+        OpenPreparationsCommand = Command(_ => OpenDetail(PreparationDetail), _ => !HistoryOpen && ShowPreparations);
         OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
         CloseDetailCommand = Command(_ => CloseDetail());
+        InitializeExistingEdits();
         InitializeBoardPresentation();
         InitializeHomeworkHistory();
         InitializeNotices(profile, noticeClient);
@@ -205,6 +252,7 @@ internal sealed partial class BoardViewModel : ViewState
         if (_width == width && _height == height && _keyboardOpen == keyboardOpen && _keyboardInset == keyboardInset) return;
         _width = width;
         _height = height;
+        Changed(nameof(StudyDateInTitle));
         _keyboardOpen = keyboardOpen;
         _keyboardInset = keyboardInset;
         UpdateLayout();
@@ -223,7 +271,13 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowWindowChrome));
         Changed(nameof(LiveComposerMaxHeight));
         Changed(nameof(LiveComposerCompact));
+        Changed(nameof(StackLiveFooter));
+        Changed(nameof(NarrowKeyboardFooter));
+        Changed(nameof(ShowExistingAction));
+        Changed(nameof(ShowBoardEditAction));
+        Changed(nameof(LiveFooterDestination));
         Changed(nameof(ShowLiveKeyboardClose));
+        Changed(nameof(CanPublishLive));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
         Changed(nameof(LiveEditorVerticalScrollBarVisibility));
@@ -233,8 +287,9 @@ internal sealed partial class BoardViewModel : ViewState
     {
         if (StartupLoginOpen)
         {
-            if (CollapseStartupServerForBack()) return true;
-            return false;
+            if (!StartupLoginBusy) return CollapseStartupServerForBack();
+            CancelStartupLogin();
+            return true;
         }
         if (HistoryOpen) { CloseHomeworkHistory(byUser: true); return true; }
         if (NoticeCenterOpen && NoticeDisconnectConfirmationOpen) { SetNoticeDisconnectConfirmation(false); return true; }
@@ -257,13 +312,15 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void DismissLiveComposer()
     {
-        if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
+        if (PickingExisting) LeaveExistingPicker(byUser: true);
+        else if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
         else CloseEntry();
     }
 
     private void CloseEntry()
     {
         if (!FlushDrafts()) return;
+        _choosingDestination = false;
         if (!IsEditingBoardCard) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
         LiveEntryClosingByUser?.Invoke();
@@ -279,23 +336,50 @@ internal sealed partial class BoardViewModel : ViewState
         ClearDetail();
     }
 
+    public bool DetailUpdated { get; private set; }
+    public string DetailUpdateLabel { get; private set; } = "";
+
+    internal void AcknowledgeDetailUpdate()
+    {
+        if (!DetailUpdated) return;
+        DetailUpdated = false;
+        Changed(nameof(DetailUpdated));
+    }
+
     private void OpenDetail(object? value)
     {
+        AcknowledgeDetailUpdate();
+        _readingPreparations = ReferenceEquals(value, PreparationDetail) && value is not null;
         Detail = value as BoardCard;
+        UpdateReadingSteps();
+        Changed(nameof(ShowDetailHistory));
+        Changed(nameof(ShowDetailEdit));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
 
     private void ClearDetail()
     {
+        AcknowledgeDetailUpdate();
+        _readingPreparations = false;
         Detail = null;
+        UpdateReadingSteps();
+        Changed(nameof(ShowDetailHistory));
+        Changed(nameof(ShowDetailEdit));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
 
+    private long _entrySession;
+
     private void ChangeSection(Section section)
     {
+        // A reopened editor may have exactly the same workspace, subject and target.
+        _entrySession++;
         _section = section;
+        SetPickingExisting(section == Section.BoardPicker);
+        Changed(nameof(PickerReturnLabel));
+        RefreshEditOptions();
         Changed(nameof(EntryOpen));
         Changed(nameof(Editing));
         Changed(nameof(ShowLiveComposer));
@@ -306,6 +390,7 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
+        RefreshPreparations();
         UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
             ? (_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
@@ -313,28 +398,65 @@ internal sealed partial class BoardViewModel : ViewState
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
         if (AllCards.SequenceEqual(cards))
         {
+            if (PickingExisting && _pickerScope != ReadingScope) LeaveExistingPicker();
             GuardHomeworkHistoryScope();
             return;
         }
         bool emptyChanged = (AllCards.Count == 0) != (cards.Count == 0);
         AllCards = cards;
+        RefreshEditOptions();
         if (_schoolNotices && emptyChanged) NotifyBoardSync();
         GuardHomeworkHistoryScope();
-        if (Detail is { } previous)
+        if (!_readingPreparations && Detail is { } previous)
         {
-            Detail = cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId);
-            Changed(nameof(Detail));
-            Changed(nameof(HasDetail));
+            RefreshReader(cards.FirstOrDefault(card => card.SubjectId == previous.SubjectId));
         }
+        UpdateReadingSteps();
         foreach (string property in new[] { nameof(AllCards), nameof(FirstColumn), nameof(SecondColumn),
             nameof(ThirdColumn), nameof(LeftHalf), nameof(RightHalf) })
             Changed(property);
     }
 
+    private void RefreshReader(BoardCard? refreshed)
+    {
+        if (Detail == refreshed) return;
+        bool deadlineChanged = Detail?.Deadline != refreshed?.Deadline;
+        Detail = refreshed;
+        if (refreshed is null)
+        {
+            _readingPreparations = false;
+            AcknowledgeDetailUpdate();
+        }
+        else if (_schoolNotices)
+        {
+            string message = deadlineChanged
+                ? string.IsNullOrWhiteSpace(refreshed.Deadline) ? "截止已取消 · 从头查看" : $"截止改为 {refreshed.Deadline} · 从头查看"
+                : "已更新 · 从头查看";
+            if (DetailUpdateLabel != message)
+            {
+                DetailUpdateLabel = message;
+                Changed(nameof(DetailUpdateLabel));
+            }
+            if (!DetailUpdated)
+            {
+                DetailUpdated = true;
+                Changed(nameof(DetailUpdated));
+            }
+        }
+        UpdateReadingSteps();
+        Changed(nameof(ShowDetailHistory));
+        Changed(nameof(ShowDetailEdit));
+        Changed(nameof(Detail));
+        if (refreshed is null) Changed(nameof(HasDetail));
+    }
+
     private static BoardCard SchoolCard(SchoolAssignment item) => new(item.Id, item.Subject, item.Title, item.Content,
         item.DueAt is { } due ? due.ToOffset(TimeSpan.FromHours(8)).ToString("M 月 d 日 HH:mm", CultureInfo.InvariantCulture) : "",
         item.CourseGroups, item.Optional, item.Bring, item.Submission,
-        item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "");
+        item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "", item.Correction)
+    {
+        CourseId = item.SubjectId, DueAt = item.DueAt, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
+    };
 
     private BoardCard[] BuildTrialCards()
     {
@@ -355,11 +477,13 @@ internal sealed partial class BoardViewModel : ViewState
     private void UpdateLayout()
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
+        if (PickingExisting && LiveComposerCompact) LeaveExistingPicker();
+        Changed(nameof(ShowBoardEditAction));
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(ShowLiveKeyboardClose),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(NarrowKeyboardFooter), nameof(ShowExistingAction), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose), nameof(CanPublishLive),
             nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight), nameof(LiveEditorVerticalScrollBarVisibility),
-            nameof(LiveSubjectColumns), nameof(LiveTargetColumns) })
+            nameof(LiveSubjectColumns), nameof(LiveTargetColumns), nameof(LiveWordColumns) })
             Changed(property);
         RaiseCommandStates();
     }
@@ -368,6 +492,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         _feedback = message;
         Changed(nameof(Feedback));
+        Changed(nameof(LiveFooterDestination));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(HasFeedback));
         Changed(nameof(ShowLiveChooseTargetHint));

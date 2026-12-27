@@ -3,26 +3,19 @@
              xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.BoardSpread"
              x:CompileBindings="False"
-             Foreground="#F5EFE4" FontFamily="Source Han Sans SC, Microsoft YaHei UI, Segoe UI">
-
-  <UserControl.Background>
-    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-      <GradientStop Color="#1F1C17" Offset="0" />
-      <GradientStop Color="#1B1814" Offset="0.55" />
-      <GradientStop Color="#171511" Offset="1" />
-    </LinearGradientBrush>
-  </UserControl.Background>
+             Foreground="#F6F0E3" Background="{DynamicResource BoardPaper}" FontFamily="{x:Static views:BoardTypography.Body}">
 
   <UserControl.Resources>
-    <SolidColorBrush x:Key="CorrectionBackground" Color="#D8A086"/>
-    <SolidColorBrush x:Key="CorrectionLabelInk" Color="#4F2819"/>
-    <SolidColorBrush x:Key="NoticeBackground" Color="#DEC9A4"/>
-    <SolidColorBrush x:Key="NoticeLabelInk" Color="#524228"/>
-    <SolidColorBrush x:Key="BulletinHeadingInk" Color="#221814"/>
-    <SolidColorBrush x:Key="BulletinDivider" Color="#33221814"/>
+    <SolidColorBrush x:Key="CorrectionBackground" Color="#282623"/>
+    <SolidColorBrush x:Key="CorrectionLabelInk" Color="#FFB397"/>
+    <SolidColorBrush x:Key="NoticeBackground" Color="#202924"/>
+    <SolidColorBrush x:Key="NoticeLabelInk" Color="#F2B56B"/>
+    <SolidColorBrush x:Key="BulletinHeadingInk" Color="#F6F0E3"/>
+    <SolidColorBrush x:Key="BulletinDivider" Color="#49564F"/>
   </UserControl.Resources>
 
   <UserControl.Styles>
+    <StyleInclude Source="avares://Banjian.App/Styles/Blackboard.axaml" />
     <!-- Align icons and labels to the center of their hit targets. -->
     <Style Selector="Button">
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -30,17 +23,43 @@
       <Setter Property="Cursor" Value="Hand" />
     </Style>
 
+    <Style Selector="TextBlock.menu-caption">
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="10,6,10,2"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
+    </Style>
+    <Style Selector="Button.classroom-action.menu-row">
+      <Setter Property="MinHeight" Value="48"/>
+    </Style>
+    <Style Selector="Button.classroom-action.dock-action">
+      <Setter Property="Height" Value="48"/>
+      <Setter Property="MinWidth" Value="48"/>
+      <Setter Property="Padding" Value="9,0"/>
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Emphasis}"/>
+    </Style>
+    <Style Selector="Button.classroom-action.dock-action TextBlock">
+      <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Emphasis}"/>
+      <Setter Property="LineHeight" Value="24"/>
+    </Style>
     <Style Selector="Button.classroom-action.board-mode-button">
-      <Setter Property="Padding" Value="10,0"/>
-      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Padding" Value="7,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Stretch"/>
       <Setter Property="Foreground" Value="{DynamicResource ClassroomControlMuted}"/>
+    </Style>
+    <!-- Overlay the underline so neither selection nor its clearance shifts the label. -->
+    <Style Selector="Button.classroom-action.board-mode-button Border.mode-indicator">
+      <Setter Property="Height" Value="2"/>
+      <Setter Property="VerticalAlignment" Value="Bottom"/>
+      <Setter Property="Margin" Value="0,0,0,7"/>
+      <Setter Property="CornerRadius" Value="1"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button:pointerover">
       <Setter Property="Foreground" Value="{DynamicResource ClassroomControlText}"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button.active">
       <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="AutomationProperties.ItemStatus" Value="当前模式"/>
     </Style>
     <Style Selector="Button.classroom-action.board-mode-button.active Border.mode-indicator">
@@ -53,27 +72,27 @@
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Padding" Value="20,10,18,10" />
+      <Setter Property="Padding" Value="16,0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.board-notice-band-button:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#14221814" />
+      <Setter Property="Background" Value="#12F6F0E3" />
     </Style>
     <Style Selector="Button.board-notice-band-button:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#24221814" />
+      <Setter Property="Background" Value="#22F6F0E3" />
     </Style>
     <Style Selector="Button.board-notice-band-button:focus-visible /template/ ContentPresenter">
-      <Setter Property="Background" Value="#14221814" />
-      <Setter Property="BorderBrush" Value="#CC221814" />
+      <Setter Property="Background" Value="#12F6F0E3" />
+      <Setter Property="BorderBrush" Value="#F2B56B" />
       <Setter Property="BorderThickness" Value="1.5" />
     </Style>
 
     <Style Selector="Border.board-pager-group">
-      <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+      <Setter Property="Background" Value="#19F2BD77"/>
+      <Setter Property="BorderBrush" Value="#65F2BD77"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="CornerRadius" Value="10"/>
     </Style>
@@ -94,10 +113,10 @@
 
     <Style Selector="TextBlock.board-front-title">
       <Setter Property="Foreground" Value="{StaticResource BulletinHeadingInk}"/>
-      <Setter Property="FontWeight" Value="Black" />
-      <Setter Property="FontSize" Value="25.5" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="MaxLines" Value="2" />
+      <Setter Property="FontWeight" Value="{x:Static views:BoardTypography.Reading}" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
@@ -110,12 +129,6 @@
       <Setter Property="CornerRadius" Value="10"/>
       <Setter Property="Padding" Value="14,8"/>
       <Setter Property="Margin" Value="0,6,0,4"/>
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.18"/>
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.18"/>
-        </Transitions>
-      </Setter>
     </Style>
     <Style Selector="Border.board-sync-strip.warning">
       <Setter Property="Background" Value="#2D1F17"/>
@@ -173,98 +186,82 @@
       <Setter Property="FontSize" Value="15"/>
     </Style>
     <Style Selector="Button.classroom-action.board-connect-button">
-      <Setter Property="Foreground" Value="#E8C78B"/>
-      <Setter Property="BorderBrush" Value="#6E5739"/>
+      <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
+      <Setter Property="BorderBrush" Value="#94764D"/>
       <Setter Property="BorderThickness" Value="1"/>
     </Style>
   </UserControl.Styles>
 
-<Grid Margin="32,16,32,5" RowDefinitions="53,Auto,*,Auto">
-  <Grid Grid.Row="0" ColumnDefinitions="*,Auto,*">
-    <Grid Grid.Column="0"
-          ColumnDefinitions="Auto,Auto,*,Auto"
-          ColumnSpacing="10"
-          VerticalAlignment="Center"
-          Margin="0,0,12,0">
-      <TextBlock Grid.Column="0"
-                 x:Name="BoardBrand"
-                 Text="BANJIAN"
-                 LetterSpacing="-0.65"
-                 Padding="0,0,6,0"
-                 FontFamily="Spotify Mix, Segoe UI"
-                 FontWeight="ExtraBold"
-                 FontStyle="Italic"
-                 FontSize="30.5"
-                 Foreground="#D9B46C"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap" />
-      <Border Grid.Column="1"
-              Width="1"
-              Height="22"
-              Background="#33FFFFFF"
-              VerticalAlignment="Center" />
-      <TextBlock Grid.Column="2"
-                 x:Name="BoardClass"
-                 Text="{Binding ClassName}"
-                 ToolTip.Tip="{Binding ClassName}"
-                 FontWeight="Bold"
-                 FontSize="22"
-                 Foreground="#F6F1E7"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap"
-                 TextTrimming="CharacterEllipsis" />
-      <TextBlock Grid.Column="3"
-                 x:Name="BoardMastheadDate"
-                 Text="{Binding BoardDateText}"
-                 FontSize="19"
-                 Foreground="#B8B0A4"
-                 VerticalAlignment="Center"
-                 TextWrapping="NoWrap" />
+<Grid x:Name="Sheet" Margin="32,4,32,5" RowDefinitions="Auto,Auto,*,Auto">
+  <Grid x:Name="Mast" IsVisible="{Binding !StudyDateInTitle}" Height="65" ColumnDefinitions="*,Auto,*">
+    <Grid x:Name="BoardIdentity" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10" VerticalAlignment="Center">
+      <Image x:Name="BrandMark" Width="32" Height="32" Source="avares://Banjian.App/Assets/banjian-titlebar.png"/>
+      <TextBlock Grid.Column="1" x:Name="BoardBrand" Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}"
+                 FontWeight="Bold" FontSize="30" VerticalAlignment="Center" />
+      <Border Grid.Column="2" x:Name="BrandSeparator" Width="1" Height="30" Background="#66716A" Margin="11,0"
+              RenderTransform="rotate(15deg)" VerticalAlignment="Center" IsHitTestVisible="False"/>
+      <TextBlock Grid.Column="3" x:Name="BoardClass" Text="{Binding ClassName}" ToolTip.Tip="{Binding ClassName}"
+                 FontWeight="{x:Static views:BoardTypography.Heading}" FontSize="22" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </Grid>
-
-    <TextBlock Grid.Column="1" x:Name="BoardClock" LetterSpacing="1.1" Padding="5.33,0,0,2"
-               FontFamily="Spotify Mix, Segoe UI" FontWeight="Black" FontSize="41" Foreground="#F5EFE4"
-               HorizontalAlignment="Center" VerticalAlignment="Center" />
-
-    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
-      <Button AutomationProperties.AutomationId="BoardModeOnePage" Classes="classroom-action board-mode-button"
-              Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
-        <Grid Height="42" RowDefinitions="*,2,5">
-          <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
-          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
-        </Grid>
-      </Button>
-      <Button AutomationProperties.AutomationId="BoardModeDistance" Classes="classroom-action board-mode-button"
-              Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}">
-        <Grid Height="42" RowDefinitions="*,2,5">
-          <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
-          <Border Grid.Row="1" Classes="mode-indicator" CornerRadius="1"/>
-        </Grid>
-      </Button>
+      <Viewbox Grid.Column="1" x:Name="Flight" Width="280" Margin="24,6" Opacity=".8" IsHitTestVisible="False">
+        <Canvas Width="550" Height="102">
+          <Path Stroke="#C4C8B3" StrokeThickness="1.5" StrokeDashArray="4,6"
+                Data="M9 58 C77 14 123 49 185 68 S303 77 288 42 C275 13 234 24 246 51 S333 98 426 47"/>
+          <Path Stroke="#C4C8B3" StrokeThickness="1.5" Data="M122 28l1-10 4 9 9 1-9 4-1 9-4-8-10-2z M389 72l3 9m-6-3 9-4 M205 48l4 8m-6-1 8-6 M520 24l1 6m-4-2 7-2"/>
+          <Path Stroke="#F2B56B" StrokeThickness="2.2" StrokeJoin="Round"
+                Data="M427 32Q460 21 500 10L475 67 458 47 446 58 449 41Z M449 41L500 10 457 47 M447 56L458 47 M467 63l-9 9m3-11-7 5 M422 25l-13-3m20-3-7-9 M94 65q2 10 10 10-9 2-10 11-1-10-10-11 9-2 10-10z M340 18q1 10 9 11-9 1-10 11-1-9-9-11 9-1 10-11z"/>
+        </Canvas>
+      </Viewbox>
+    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="15" VerticalAlignment="Center">
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="BoardMastheadDate" Text="{Binding BoardDateText}" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" HorizontalAlignment="Right"/>
+        <TextBlock x:Name="DateContext" Text="{Binding BoardDateContext}" FontSize="13" HorizontalAlignment="Right"
+                   Foreground="#B4C4BB" AutomationProperties.AutomationId="BoardDateContext"/>
+      </StackPanel>
+      <TextBlock x:Name="BoardClock" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold"
+                 FontSize="46" VerticalAlignment="Center" AutomationProperties.AutomationId="BoardClock"/>
     </StackPanel>
   </Grid>
 
     <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
-      <Border Grid.ColumnSpan="2" x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="86" BorderBrush="#33E8DECC" BorderThickness="0.67,0.67,0.67,0">
-        <Grid ColumnDefinitions="55*,45*">
-          <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
-            <StackPanel Margin="18,0,17,0" Spacing="3" VerticalAlignment="Center">
-              <TextBlock Text="◆ 数学 · 作业更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
-              <TextBlock Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
-            </StackPanel>
-          </Border>
-          <Border Grid.Column="{Binding BoardNoticeColumn}" Grid.ColumnSpan="{Binding BoardNoticeColumnSpan}"
-                  BorderBrush="{StaticResource BulletinDivider}" BorderThickness="0.67,0,0,0" Background="{StaticResource NoticeBackground}">
-            <Button Classes="board-notice-band-button" Command="{Binding OpenNoticesCommand}" AutomationProperties.Name="阅读通知">
-              <StackPanel Spacing="3" HorizontalAlignment="Stretch">
-                <TextBlock Text="通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="15" FontWeight="Black" LetterSpacing="1"/>
-                <TextBlock Text="{Binding NoticeTitle}" Classes="board-front-title"/>
-              </StackPanel>
-            </Button>
-          </Border>
+      <Border Grid.ColumnSpan="2" x:Name="DemoBulletins" IsVisible="{Binding ShowDemoBoardNotice}" Height="52" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,1">
+        <Grid>
+          <Grid x:Name="CompactBulletins" ColumnDefinitions="*,Auto" ColumnSpacing="4" IsVisible="False">
+            <TextBlock Margin="6,0" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"
+                       Foreground="{StaticResource CorrectionLabelInk}" IsVisible="{Binding ShowBoardCorrection}"
+                       Text="{Binding BoardCorrectionText, StringFormat='数学更正 · {0}'}" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Classes="classroom-action quiet" Command="{Binding OpenNoticesCommand}"
+                    MinHeight="44" Padding="8,0" Content="演示通知"/>
+          </Grid>
+          <Grid x:Name="WideBulletins" ColumnDefinitions="55*,45*">
+            <Border IsVisible="{Binding ShowBoardCorrection}" Background="{StaticResource CorrectionBackground}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="12,0" VerticalAlignment="Center">
+                <TextBlock Text="数学更正" Foreground="{StaticResource CorrectionLabelInk}" FontSize="17"
+                           FontWeight="{x:Static views:BoardTypography.Heading}" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding BoardCorrectionText}" Classes="board-front-title"/>
+              </Grid>
+            </Border>
+            <Border Grid.Column="{Binding BoardNoticeColumn}" Grid.ColumnSpan="{Binding BoardNoticeColumnSpan}"
+                    BorderBrush="{StaticResource BulletinDivider}" BorderThickness="0.67,0,0,0" Background="{StaticResource NoticeBackground}">
+              <Button Classes="board-notice-band-button" Command="{Binding OpenNoticesCommand}" AutomationProperties.Name="阅读通知">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                  <TextBlock Text="演示通知" Foreground="{StaticResource NoticeLabelInk}" FontSize="17"
+                             FontWeight="{x:Static views:BoardTypography.Heading}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding NoticeTitle}" Classes="board-front-title"/>
+                </Grid>
+              </Button>
+            </Border>
+          </Grid>
         </Grid>
       </Border>
-      <views:NoticeStrip IsVisible="{Binding ShowSchoolNoticeBoard}"/>
+      <views:NoticeStrip>
+        <views:NoticeStrip.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="ShowSchoolNoticeBoard"/>
+            <Binding Path="!ShowNoticeEmpty"/>
+          </MultiBinding>
+        </views:NoticeStrip.IsVisible>
+      </views:NoticeStrip>
       <Border IsVisible="{Binding ShowBoardSyncStatus}"
               Classes="board-sync-strip"
               Classes.cached="{Binding ShowBoardSyncInline}"
@@ -298,180 +295,319 @@
     </Grid>
 
     <Grid Grid.Row="2" ClipToBounds="True">
-      <views:AdaptiveHomeworkBoard/>
+      <views:AdaptiveHomeworkBoard x:Name="HomeworkBoard"/>
+      <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource BoardRule}" IsHitTestVisible="False">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="ShowSchoolNoticeBoard"/>
+            <Binding Path="ShowNoticeEmpty"/>
+            <Binding Path="!ShowBoardSyncStatus"/>
+          </MultiBinding>
+        </Border.IsVisible>
+      </Border>
     </Grid>
 
-  <Grid Grid.Row="3" AutomationProperties.AutomationId="BoardDock" HorizontalAlignment="Center" Margin="0,8,0,0">
-    <Border Background="{DynamicResource ClassroomControlSurface}" BorderBrush="{DynamicResource ClassroomControlOutline}"
-            BorderThickness="1" CornerRadius="14"/>
-    <StackPanel Margin="8,5" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-      <StackPanel IsVisible="{Binding ShowBoardDateNavigation}" Orientation="Horizontal" Spacing="4">
-        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
-                AutomationProperties.Name="前一天" AutomationProperties.AutomationId="BoardPreviousDate"
-                Command="{Binding PreviousBoardDateCommand}" ToolTip.Tip="前一天">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Previous}" Foreground="{Binding $parent[Button].Foreground}"/>
+  <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BoardRule}" Padding="0,5,0,0">
+    <Grid x:Name="BoardDock" AutomationProperties.AutomationId="BoardDock" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+      <StackPanel x:Name="ReadingWing" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button x:Name="RecallDockButton" Classes="classroom-action dock-action quiet"
+                AutomationProperties.AutomationId="RecallDock" AutomationProperties.Name="将操作区移到这边"
+                ToolTip.Tip="将录入、日期和翻页移到这边" Click="RecallDock">
+          <TextBlock x:Name="RecallCaption" Text="移到这边"/>
         </Button>
-
-        <Button Classes="classroom-action" Height="48" AutomationProperties.Name="{Binding BoardDockTodayLabel}"
-                AutomationProperties.AutomationId="BoardToday" Command="{Binding TodayBoardDateCommand}">
-          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Calendar}" Foreground="{Binding $parent[Button].Foreground}"/>
-            <TextBlock Text="{Binding BoardDockTodayLabel}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <TextBlock Text="{Binding BoardDockDate}" IsVisible="{Binding BoardDateIsToday}" FontSize="14"
-                       Opacity=".78" VerticalAlignment="Center"/>
+        <StackPanel x:Name="ReadingActions" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <StackPanel x:Name="ReadingModes" Orientation="Horizontal" Spacing="4">
+            <Button AutomationProperties.AutomationId="BoardModeOnePage" AutomationProperties.Name="{Binding BoardPrimaryTabText}"
+                    Classes="classroom-action dock-action board-mode-button"
+                    Classes.active="{Binding BoardPrimaryTabActive}" Command="{Binding BoardPrimaryTabCommand}">
+              <Panel>
+                <TextBlock Text="{Binding BoardPrimaryTabText}" VerticalAlignment="Center"/>
+                <Border Classes="mode-indicator"/>
+              </Panel>
+            </Button>
+            <Button AutomationProperties.AutomationId="BoardModeDistance" AutomationProperties.Name="{Binding BoardSecondaryTabText}"
+                    Classes="classroom-action dock-action board-mode-button"
+                    Classes.active="{Binding BoardSecondaryTabActive}" Command="{Binding BoardSecondaryTabCommand}">
+              <Panel>
+                <TextBlock Text="{Binding BoardSecondaryTabText}" VerticalAlignment="Center"/>
+                <Border Classes="mode-indicator"/>
+              </Panel>
+            </Button>
           </StackPanel>
-        </Button>
+          <Button x:Name="PreparationButton" Classes="classroom-action dock-action" IsVisible="{Binding ShowPreparations}" Foreground="#B4D8C5"
+                  Padding="3,0" VerticalContentAlignment="Stretch"
+                  Command="{Binding OpenPreparationsCommand}"
+                  AutomationProperties.AutomationId="OpenPreparations" AutomationProperties.Name="{Binding PreparationLabel}"
+                  ToolTip.Tip="{Binding PreparationLabel}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.Backpack}" Foreground="{Binding $parent[Button].Foreground}"/>
+              <TextBlock x:Name="PreparationBadge" MinWidth="22" TextAlignment="Center" VerticalAlignment="Center"><Run Text="{Binding PreparationCount}"/><Run x:Name="PreparationUnit"/></TextBlock>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NoticesDockButton" Width="48" Height="48" Padding="0" Classes="classroom-action dock-action"
+                  AutomationProperties.Name="通知中心" AutomationProperties.AutomationId="DockNotices"
+                  Command="{Binding OpenNoticesCommand}" ToolTip.Tip="通知中心">
+            <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.Bell}" Foreground="{Binding $parent[Button].Foreground}"/>
+          </Button>
 
-        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
-                AutomationProperties.Name="后一天" AutomationProperties.AutomationId="BoardNextDate"
-                Command="{Binding NextBoardDateCommand}" ToolTip.Tip="后一天">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Next}" Foreground="{Binding $parent[Button].Foreground}"/>
-        </Button>
+          <Button Classes="classroom-action dock-action board-connect-button" Padding="14,0"
+                  IsVisible="{Binding ShowBoardConnect}" IsEnabled="{Binding CanOpenBoardSchoolConnection}"
+                  AutomationProperties.Name="连接学校" AutomationProperties.AutomationId="BoardConnectSchool"
+                  ToolTip.Tip="连接学校，同步通知与作业" Click="OpenSchoolConnectionFromBoard">
+            <TextBlock Text="连接学校" VerticalAlignment="Center"/>
+          </Button>
+        </StackPanel>
       </StackPanel>
+      <Grid Grid.Column="1" x:Name="PagerSlot" MinWidth="112" ClipToBounds="True">
+        <views:PreparationSummaryPanel x:Name="PreparationSummary" Margin="6,0" HorizontalAlignment="Center"
+                 VerticalAlignment="Center" ClipToBounds="True" IsHitTestVisible="False" IsVisible="{Binding ShowPreparations}">
+          <TextBlock x:Name="PreparationOriginal" Foreground="#B4D8C5" ClipToBounds="True"
+                     IsVisible="{Binding Preparations.Original, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Run Text="{Binding Preparations.Context}"/><Run Text="   "/><Run Text="{Binding Preparations.Original}"
+                 Foreground="{DynamicResource ClassroomControlText}" FontWeight="{x:Static views:BoardTypography.Emphasis}"/>
+          </TextBlock>
+          <TextBlock x:Name="PreparationTotal" Foreground="#B4D8C5" ClipToBounds="True"
+                     IsVisible="{Binding Preparations.CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Run Text="{Binding Preparations.DateRange}"/><Run Text="  "/><Run Text="{Binding Preparations.CountText}"
+                 Foreground="{DynamicResource ClassroomControlText}" FontWeight="{x:Static views:BoardTypography.Emphasis}"/>
+          </TextBlock>
+        </views:PreparationSummaryPanel>
+        <StackPanel x:Name="UtilityActions" HorizontalAlignment="{Binding DockAlignment}" Orientation="Horizontal"
+                    Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="ToolsDockButton" Width="48" Height="48" Padding="0" Classes="classroom-action dock-action"
+                  AutomationProperties.Name="课堂工具" AutomationProperties.AutomationId="DockTools" ToolTip.Tip="课堂工具">
+            <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.More}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <Button.Flyout>
+              <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+                <ScrollViewer x:Name="MoreScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="6" MinWidth="264" MaxWidth="320">
+                    <TextBlock Text="课堂工具" Classes="menu-caption"/>
+                    <TextBlock Text="本机演示 · 作业仅保存在本机" IsVisible="{Binding ShowBoardConnect}"
+                               FontSize="14" Foreground="#C5C9BF" Margin="10,0,10,4" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding CurrentScreenLabel}" IsVisible="{Binding NoticeConnectionActive}"
+                               FontSize="14" Foreground="#C5C9BF" Margin="10,0,10,4" TextWrapping="Wrap"/>
+                    <Border Height="1" Background="{DynamicResource BoardRule}"/>
+                    <StackPanel Spacing="6">
+                      <Button Classes="classroom-action menu-row" Content="修改作业"
+                              AutomationProperties.AutomationId="ToolsEditHomework" Click="OpenEditsFromTools">
+                        <Button.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="ShowBoardEditAction"/>
+                            <Binding Path="!#EntryIcon.IsVisible"/>
+                          </MultiBinding>
+                        </Button.IsVisible>
+                      </Button>
+                      <Button Classes="classroom-action menu-row" Content="{Binding PreparationLabel}" IsVisible="{Binding ShowPreparations}"
+                              AutomationProperties.AutomationId="ToolsPreparations" Click="OpenPreparationsFromTools"/>
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                        <Button Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardPrimaryTabActive}"
+                                Content="{Binding BoardPrimaryTabText}" Command="{Binding BoardPrimaryTabCommand}" Click="CloseToolsAfterCommand"/>
+                        <Button Grid.Column="1" Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardSecondaryTabActive}"
+                                Content="{Binding BoardSecondaryTabText}" Command="{Binding BoardSecondaryTabCommand}" Click="CloseToolsAfterCommand"/>
+                      </Grid>
+                      <StackPanel x:Name="CompactDates">
+                        <Grid IsVisible="{Binding ShowBoardDateNavigation}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                          <Button Classes="classroom-action menu-row" Content="前一天" Padding="6,0" Command="{Binding PreviousBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                          <Button Grid.Column="1" Classes="classroom-action menu-row" Content="{Binding BoardDockTodayLabel}" Padding="6,0" HorizontalContentAlignment="Center" Command="{Binding TodayBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                          <Button Grid.Column="2" Classes="classroom-action menu-row" Content="后一天" Padding="6,0" Command="{Binding NextBoardDateCommand}" Click="CloseToolsAfterCommand"/>
+                        </Grid>
+                      </StackPanel>
+                      <Button Classes="classroom-action menu-row" Content="通知中心" AutomationProperties.AutomationId="ToolsNotices" Click="OpenNoticesFromTools"/>
+                    </StackPanel>
+                    <Button Classes="classroom-action menu-row" Content="学校接入"
+                            IsEnabled="{Binding CanOpenBoardSchoolConnection}"
+                            AutomationProperties.AutomationId="DockSchoolConnection" Click="OpenSchoolConnectionFromTools"/>
+                    <Button Classes="classroom-action menu-row" AutomationProperties.Name="刷新作业与通知"
+                            IsVisible="{Binding ShowSchoolNoticeBoard}" Command="{Binding RefreshNoticesCommand}" Click="CloseToolsAfterCommand">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Refresh}" Foreground="{Binding $parent[Button].Foreground}"/>
+                        <TextBlock Text="刷新作业与通知" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </ScrollViewer>
+              </views:DockFlyout>
+            </Button.Flyout>
+          </Button>
 
-      <Border Width="1" Height="28" Background="{DynamicResource ClassroomControlOutline}"
-              IsVisible="{Binding ShowBoardDateNavigation}" VerticalAlignment="Center"/>
-
-      <StackPanel Orientation="Horizontal" Spacing="4">
-        <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
-                AutomationProperties.Name="通知中心" AutomationProperties.AutomationId="DockNotices"
-                Command="{Binding OpenNoticesCommand}" ToolTip.Tip="通知中心">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Bell}" Foreground="{Binding $parent[Button].Foreground}"/>
-        </Button>
-
-        <Button x:Name="ToolsDockButton" Classes="classroom-action" Width="48" Height="48" Padding="0"
-                AutomationProperties.Name="课堂工具" AutomationProperties.AutomationId="DockTools" ToolTip.Tip="课堂工具">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Toolbox}" Foreground="{Binding $parent[Button].Foreground}"/>
-          <Button.Flyout>
-            <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
-              <StackPanel Spacing="4" MinWidth="188">
-                <Button Classes="classroom-action menu-row" Content="学校接入"
-                        IsEnabled="{Binding CanOpenBoardSchoolConnection}"
-                        AutomationProperties.AutomationId="DockSchoolConnection" Click="OpenSchoolConnectionFromTools"/>
-                <Button Classes="classroom-action menu-row" Content="刷新作业与通知" IsVisible="{Binding ShowSchoolNoticeBoard}"
-                        Command="{Binding RefreshNoticesCommand}" Click="CloseToolsAfterCommand"/>
-              </StackPanel>
-            </views:DockFlyout>
-          </Button.Flyout>
-        </Button>
-
-        <Button x:Name="DisplayDockButton" Classes="classroom-action" Width="48" Height="48" Padding="0"
-                AutomationProperties.Name="显示设置" AutomationProperties.AutomationId="DockDisplay" ToolTip.Tip="显示设置">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Display}" Foreground="{Binding $parent[Button].Foreground}"/>
-          <Button.Flyout>
-            <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
-              <StackPanel Spacing="6" MinWidth="204">
-                <TextBlock Text="远观字号" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource ClassroomControlMuted}" Margin="10,2,10,0"/>
-                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardDistanceStandardActive}"
-                        AutomationProperties.Name="标准" AutomationProperties.AutomationId="DockDistanceTextStandard"
-                        Command="{Binding UseStandardBoardDistanceTextCommand}">
-                  <Grid ColumnDefinitions="*,20">
-                    <TextBlock Text="标准" VerticalAlignment="Center"/>
-                    <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
-                          IsVisible="{Binding BoardDistanceStandardActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
-                          StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
-                  </Grid>
-                </Button>
-                <Button Classes="classroom-action menu-row" Classes.selected="{Binding BoardDistanceLargeActive}"
-                        AutomationProperties.Name="加大" AutomationProperties.AutomationId="DockDistanceTextLarge"
-                        Command="{Binding UseLargeBoardDistanceTextCommand}">
-                  <Grid ColumnDefinitions="*,20">
-                    <TextBlock Text="加大" VerticalAlignment="Center"/>
-                    <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
-                          IsVisible="{Binding BoardDistanceLargeActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
-                          StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
-                  </Grid>
-                </Button>
-                <Border IsVisible="{Binding HasBoardDistancePreferenceNotice}"
-                        Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,6">
-                  <TextBlock Text="{Binding BoardDistancePreferenceNotice}" TextWrapping="Wrap" MaxWidth="204"
-                             FontSize="12" Foreground="#F2B56B"/>
-                </Border>
-                <Border Height="1" Background="{DynamicResource ClassroomControlOutline}" Margin="4,0"/>
-                <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle"
-                        Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDisplayAfterCommand"
-                        HorizontalContentAlignment="Left"/>
-              </StackPanel>
-            </views:DockFlyout>
-          </Button.Flyout>
-        </Button>
-
-        <Button Classes="classroom-action" Width="48" Height="48" Padding="0" IsVisible="{Binding ShowSchoolNoticeBoard}"
-                AutomationProperties.Name="刷新作业与通知" Command="{Binding RefreshNoticesCommand}" ToolTip.Tip="刷新作业与通知">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Refresh}" Foreground="{Binding $parent[Button].Foreground}"/>
-        </Button>
-      </StackPanel>
-
-      <Button x:Name="SchoolEditDockButton" Classes="classroom-action" Height="48" Padding="12,0" Foreground="#F2B56B"
-              IsVisible="{Binding HasSchoolEditRecoveries}" IsEnabled="{Binding CanOpenSchoolEditEntries}"
-              Content="{Binding SchoolEditEntriesLabel}" ToolTip.Tip="继续写草稿或核对修改结果"
-              AutomationProperties.Name="{Binding SchoolEditEntriesLabel}" AutomationProperties.AutomationId="OpenSchoolEditRecovery"
-              Click="OpenSchoolEditEntries">
-        <FlyoutBase.AttachedFlyout>
-          <views:DockFlyout Placement="Top" UseOverlayLayer="True" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
-            <StackPanel Spacing="6">
-              <Border IsVisible="{Binding HasUnreadableSchoolEditWorkspaces}"
-                      Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,8">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="{Binding SchoolEditDiscoveryStatus}" TextWrapping="Wrap" MaxWidth="248"
-                             FontSize="12" Foreground="#F2B56B"/>
-                  <Button Classes="classroom-action menu-row" Content="重新扫描本机修改"
-                          AutomationProperties.AutomationId="RetrySchoolEditDiscovery"
-                          Command="{Binding RetrySchoolEditDiscoveryCommand}" HorizontalContentAlignment="Left"/>
-                </StackPanel>
-              </Border>
-              <ScrollViewer AutomationProperties.AutomationId="SchoolEditPendingList" MaxHeight="216"
-                            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <ScrollViewer.Styles>
-                  <Style Selector="TextBlock.edit-status">
-                    <Setter Property="Foreground" Value="#C9BBA8"/>
-                  </Style>
-                  <Style Selector="TextBlock.edit-status.pending-edit">
-                    <Setter Property="Foreground" Value="#F2B56B"/>
-                  </Style>
-                </ScrollViewer.Styles>
-                <ItemsControl ItemsSource="{Binding SchoolEditEntries}" Width="268">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Button Classes="classroom-action menu-row" Margin="0,2" Padding="10,6" MinHeight="48"
-                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ChooseSchoolEditEntry"
-                              AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding AccessibleLabel}">
-                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2">
-                          <TextBlock Text="{Binding SubjectLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="12" Foreground="#C9BBA8" VerticalAlignment="Center"/>
-                          <TextBlock Grid.Row="1" Text="{Binding TargetLabel}" Foreground="#C9BBA8"
-                                     FontSize="12" TextWrapping="Wrap"/>
-                          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding StatusLabel}" FontSize="12"
-                                     Classes="edit-status" Classes.pending-edit="{Binding IsPending}" HorizontalAlignment="Right"/>
+          <Button x:Name="DisplayDockButton" Width="48" Height="48" Padding="0" Classes="classroom-action dock-action"
+                  AutomationProperties.Name="显示设置" AutomationProperties.AutomationId="DockDisplay" ToolTip.Tip="显示设置">
+            <views:ClassroomIcon Width="22" Height="22" Data="{x:Static views:ClassroomIcon.Sliders}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <Button.Flyout>
+              <views:DockFlyout Placement="Top" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+                <ScrollViewer x:Name="DisplayScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="6" MinWidth="248">
+                    <TextBlock Text="远观字号" Classes="menu-caption"/>
+                    <TextBlock Text="切到远观后生效" IsVisible="{Binding BoardOnePageActive}" FontSize="14"
+                               Foreground="{DynamicResource ClassroomControlMuted}" Margin="10,0,10,4"/>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                      <Button Grid.Column="0" Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardDistanceStandardActive}"
+                              AutomationProperties.Name="标准" AutomationProperties.AutomationId="DockDistanceTextStandard"
+                              Command="{Binding UseStandardBoardDistanceTextCommand}">
+                        <Grid ColumnDefinitions="*,20">
+                          <TextBlock Text="标准" VerticalAlignment="Center"/>
+                          <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
+                                IsVisible="{Binding BoardDistanceStandardActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                                StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
                         </Grid>
                       </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </StackPanel>
-          </views:DockFlyout>
-        </FlyoutBase.AttachedFlyout>
-      </Button>
+                      <Button Grid.Column="1" Classes="classroom-action menu-row choice" Classes.selected="{Binding BoardDistanceLargeActive}"
+                              AutomationProperties.Name="加大" AutomationProperties.AutomationId="DockDistanceTextLarge"
+                              Command="{Binding UseLargeBoardDistanceTextCommand}">
+                        <Grid ColumnDefinitions="*,20">
+                          <TextBlock Text="加大" VerticalAlignment="Center"/>
+                          <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
+                                IsVisible="{Binding BoardDistanceLargeActive}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                                StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
+                        </Grid>
+                      </Button>
+                    </Grid>
+                    <TextBlock Text="操作区位置" Classes="menu-caption"/>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                      <Button Grid.Column="0" Classes="classroom-action menu-row choice" Classes.selected="{Binding DockLeft}"
+                              AutomationProperties.Name="左侧" AutomationProperties.AutomationId="DockSideLeft"
+                              Click="DockOnLeft">
+                        <Grid ColumnDefinitions="*,20">
+                          <TextBlock Text="左侧" VerticalAlignment="Center"/>
+                          <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
+                                IsVisible="{Binding DockLeft}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                                StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
+                        </Grid>
+                      </Button>
+                      <Button Grid.Column="1" Classes="classroom-action menu-row choice" Classes.selected="{Binding !DockLeft}"
+                              AutomationProperties.Name="右侧" AutomationProperties.AutomationId="DockSideRight"
+                              Click="DockOnRight">
+                        <Grid ColumnDefinitions="*,20">
+                          <TextBlock Text="右侧" VerticalAlignment="Center"/>
+                          <Path Grid.Column="1" Width="16" Height="16" Stretch="Uniform"
+                                IsVisible="{Binding !DockLeft}" Stroke="{DynamicResource ClassroomPrimaryFill}"
+                                StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Data="M4,12 L9,17 L20,6"/>
+                        </Grid>
+                      </Button>
+                    </Grid>
+                    <Border IsVisible="{Binding HasBoardDisplayPreferenceNotice}"
+                            Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,6">
+                      <TextBlock Text="{Binding BoardDisplayPreferenceNotice}" TextWrapping="Wrap" MaxWidth="204"
+                                 FontSize="12" Foreground="#F2B56B"/>
+                    </Border>
+                    <Border Height="1" Background="{DynamicResource ClassroomControlOutline}" Margin="4,0"/>
+                    <Button Classes="classroom-action menu-row" AutomationProperties.AutomationId="FullScreenToggle" IsVisible="{Binding !IsStudyEdit}"
+                            Content="{Binding FullScreenLabel}" Command="{Binding ToggleBoardFullScreenCommand}" Click="CloseDisplayAfterCommand"
+                            HorizontalContentAlignment="Left"/>
+                  </StackPanel>
+                </ScrollViewer>
+              </views:DockFlyout>
+            </Button.Flyout>
+          </Button>
 
-      <Button Classes="classroom-action board-connect-button" Height="48" Padding="14,0"
-              IsVisible="{Binding ShowBoardConnect}" IsEnabled="{Binding CanOpenBoardSchoolConnection}"
-              AutomationProperties.Name="连接学校" AutomationProperties.AutomationId="BoardConnectSchool"
-              ToolTip.Tip="连接学校，同步通知与作业" Click="OpenSchoolConnectionFromBoard">
-        <TextBlock Text="连接学校" FontWeight="SemiBold" VerticalAlignment="Center"/>
-      </Button>
-
-      <Button Classes="classroom-action primary" Height="48" MinWidth="138" Padding="16,0"
-              AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowEntryAction}"
-              Command="{Binding OpenEntryCommand}">
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>
-          <TextBlock Text="{Binding EntryActionLabel}" VerticalAlignment="Center"/>
+          <Border x:Name="PagerHost" IsEnabled="{Binding #HomeworkBoard.IsEnabled}"
+                  IsVisible="{Binding #HomeworkBoard.IsVisible}"/>
         </StackPanel>
-      </Button>
-    </StackPanel>
-  </Grid>
+      </Grid>
+      <StackPanel x:Name="BoardActions" HorizontalAlignment="{Binding DockAlignment}" Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+        <Border x:Name="DateGroup" CornerRadius="10" Background="#0BF6F0E3">
+          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowBoardDateNavigation}">
+            <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
+                    AutomationProperties.Name="前一天" AutomationProperties.AutomationId="BoardPreviousDate"
+                    Command="{Binding PreviousBoardDateCommand}" ToolTip.Tip="前一天">
+              <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Previous}" Foreground="{Binding $parent[Button].Foreground}"/>
+            </Button>
+
+            <Button Classes="classroom-action dock-action" MinWidth="84" AutomationProperties.Name="{Binding BoardDockTodayLabel}"
+                    AutomationProperties.AutomationId="BoardToday" Command="{Binding TodayBoardDateCommand}">
+              <TextBlock Text="{Binding BoardDockTodayLabel}"/>
+            </Button>
+
+            <Button Classes="classroom-action" Width="48" Height="48" Padding="0"
+                    AutomationProperties.Name="后一天" AutomationProperties.AutomationId="BoardNextDate"
+                    Command="{Binding NextBoardDateCommand}" ToolTip.Tip="后一天">
+              <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.Next}" Foreground="{Binding $parent[Button].Foreground}"/>
+            </Button>
+          </StackPanel>
+        </Border>
+        <Button x:Name="StudyDockReturn" Classes="classroom-action dock-action"
+                IsVisible="{Binding IsStudyEdit}" Content="返回自习" Click="ReturnToStudy"
+                AutomationProperties.AutomationId="StudyDockReturn"/>
+        <Button x:Name="RecoveryDockButton" Classes="classroom-action dock-action" Height="48" Padding="8,0" Foreground="#F2B56B"
+                IsVisible="{Binding ShowBoardRecovery}" IsEnabled="{Binding CanOpenBoardRecovery}"
+                Content="{Binding BoardRecoveryLabel}" ToolTip.Tip="继续写草稿或查询原回执"
+                AutomationProperties.Name="{Binding BoardRecoveryLabel}" AutomationProperties.AutomationId="OpenBoardRecovery"
+                Click="OpenRecoveries">
+          <FlyoutBase.AttachedFlyout>
+            <views:DockFlyout Placement="Top" UseOverlayLayer="True" FlyoutPresenterTheme="{StaticResource ClassroomFlyout}">
+              <StackPanel Spacing="6">
+                <TextBlock Text="草稿与回执" FontWeight="Bold" FontSize="18" Margin="10,4"/>
+                <Border IsVisible="{Binding HasUnreadableSchoolEditWorkspaces}"
+                        Background="#2E2419" BorderBrush="#685038" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding SchoolEditDiscoveryStatus}" TextWrapping="Wrap" MaxWidth="248"
+                               FontSize="12" Foreground="#F2B56B"/>
+                    <Button Classes="classroom-action menu-row" Content="重新扫描本机修改"
+                            AutomationProperties.AutomationId="RetrySchoolEditDiscovery"
+                            Command="{Binding RetrySchoolEditDiscoveryCommand}" HorizontalContentAlignment="Left"/>
+                  </StackPanel>
+                </Border>
+                <ScrollViewer x:Name="RecoveryScroll" AutomationProperties.AutomationId="SchoolEditPendingList" MaxHeight="290"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                  <ScrollViewer.Styles>
+                    <Style Selector="TextBlock.edit-status">
+                      <Setter Property="Foreground" Value="#C9BBA8"/>
+                    </Style>
+                    <Style Selector="TextBlock.edit-status.pending-edit">
+                      <Setter Property="Foreground" Value="#F2B56B"/>
+                    </Style>
+                  </ScrollViewer.Styles>
+                  <ItemsControl ItemsSource="{Binding RecoveryItems}" Width="318">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Classes="classroom-action menu-row" Margin="0,2" Padding="10,6" MinHeight="48"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="ChooseRecovery"
+                                AutomationProperties.AutomationId="{Binding AutomationId}" AutomationProperties.Name="{Binding AccessibleLabel}">
+                          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2">
+                            <TextBlock FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap">
+                              <Run Text="{Binding Kind}" Foreground="#C5C9BF"/><Run Text=" · "/><Run Text="{Binding SubjectLabel}"/>
+                            </TextBlock>
+                            <TextBlock Grid.Column="1" Text="{Binding DateLabel}" FontSize="13" Foreground="#C9BBA8" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Row="1" Text="{Binding TargetLabel}" Foreground="#C9BBA8"
+                                       FontSize="14" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding StatusLabel}" FontSize="14"
+                                       Classes="edit-status" Classes.pending-edit="{Binding IsPending}" HorizontalAlignment="Right"/>
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
+            </views:DockFlyout>
+          </FlyoutBase.AttachedFlyout>
+        </Button>
+
+        <Button x:Name="EditDockButton" Classes="classroom-action dock-action choice"
+                AutomationProperties.AutomationId="OpenBoardEdits" AutomationProperties.Name="修改作业"
+                Command="{Binding OpenBoardEditsCommand}">
+          <Button.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="ShowBoardEditAction"/>
+              <Binding Path="#EntryIcon.IsVisible"/>
+            </MultiBinding>
+          </Button.IsVisible>
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <views:ClassroomIcon Data="{x:Static views:ClassroomIcon.EditAssignment}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="修改作业" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <Button x:Name="EntryDockButton" Classes="classroom-action dock-action primary"
+                AutomationProperties.AutomationId="OpenEntry" IsVisible="{Binding ShowNewEntryAction}"
+                Command="{Binding OpenEntryCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <views:ClassroomIcon x:Name="EntryIcon" Data="{x:Static views:ClassroomIcon.Add}" Foreground="{Binding $parent[Button].Foreground}"/>
+            <TextBlock Text="{Binding EntryActionLabel}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
 
 </Grid>
 </UserControl>

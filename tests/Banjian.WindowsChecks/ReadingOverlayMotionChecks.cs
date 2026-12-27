@@ -15,7 +15,8 @@ using Banjian.Views;
 internal static partial class DesktopChecks
 {
     private sealed record ReadingMotionFrame(double Milliseconds, bool Animating, double ScrimOpacity, bool BoardEnabled,
-        bool DetailVisible, double DetailY, bool NoticesVisible, double NoticeY, bool ExitImage, bool OpenerFocused);
+        bool DetailVisible, double DetailY, bool NoticesVisible, double NoticeY, bool ExitImage, bool OpenerFocused,
+        bool PanelArranged, double PanelOpacity);
 
     [SupportedOSPlatform("windows")]
     private static int CheckReadingOverlayMotion(string output)
@@ -74,7 +75,13 @@ internal static partial class DesktopChecks
                     await WaitForLayout();
 
                     if (desktopCapture) await BeginCapture(window, size);
+                    Require(!detail.IsEffectivelyVisible && !notices.IsEffectivelyVisible && !scrim.IsVisible &&
+                            !scrim.IsHitTestVisible && !detail.IsKeyboardFocusWithin && !notices.IsKeyboardFocusWithin &&
+                            board.IsEffectivelyEnabled, $"{size}: preparing scroll templates leaves both readers inactive", checks);
                     var opening = await Record("detail-open", () => Tap(card));
+                    Require(opening.FirstOrDefault(f => f.DetailVisible && f.PanelArranged) is
+                            { NoticesVisible: false, PanelOpacity: > 0, ScrimOpacity: > 0, BoardEnabled: false },
+                        $"{size}: the first arranged detail frame shows content and shields the board", checks);
                     Require(opening.Any(frame => frame.Animating && frame.DetailVisible && frame.DetailY > .1) &&
                             model.Detail?.Body == longBody && detail.IsEffectivelyVisible && !board.IsEffectivelyEnabled &&
                             Math.Abs(Offset(detail)) < .1 && (CloakWindows || reader.IsFocused),
@@ -84,6 +91,7 @@ internal static partial class DesktopChecks
                     Require(reader.Offset.Y > 250 && !window.IsReadingOverlayAnimating,
                         $"{size}: long homework scrolls in place without triggering a new entrance", checks);
 
+                    double savedOffset = reader.Offset.Y;
                     var detailClose = await Record("detail-close", Back);
                     Require(detailClose.Any(frame => !frame.DetailVisible && frame.ExitImage && frame.BoardEnabled && frame.Animating) &&
                             !detail.IsEffectivelyVisible && !detail.IsEffectivelyEnabled && !exit.IsEffectivelyVisible &&
@@ -95,6 +103,9 @@ internal static partial class DesktopChecks
 
                     opener = dock;
                     var noticeOpening = await Record("notice-open", () => Tap(dock));
+                    Require(noticeOpening.FirstOrDefault(f => f.NoticesVisible && f.PanelArranged) is
+                            { DetailVisible: false, PanelOpacity: > 0, ScrimOpacity: > 0, BoardEnabled: false },
+                        $"{size}: the first arranged notice frame shows content and shields the board", checks);
                     Require(noticeOpening.Any(frame => frame.Animating && frame.NoticesVisible && frame.NoticeY > .1) &&
                             notices.IsEffectivelyVisible && model.SelectedNotice?.Id == first.Id && !board.IsEffectivelyEnabled &&
                             Math.Abs(Offset(notices.MotionPanel)) < .1,
@@ -134,6 +145,8 @@ internal static partial class DesktopChecks
                             detail.Opacity > .35 && Offset(detail) > .1);
                         Mark("quick-reversal-close-trigger");
                         await Trigger(Named<Button>(window, "CloseAssignmentDetail"));
+                        Require(scrim.IsVisible && scrim.IsHitTestVisible,
+                            $"{size}: the closing reader blocks pointer input to the underlying board", checks);
                         double before = scrim.Opacity;
                         await WaitForFrame(() => board.IsEffectivelyEnabled && window.IsReadingOverlayAnimating &&
                             scrim.Opacity < before - .02);
@@ -142,8 +155,8 @@ internal static partial class DesktopChecks
                     });
                     Require(model.Detail?.Body == longBody && detail.IsEffectivelyVisible && !exit.IsEffectivelyVisible &&
                             !board.IsEffectivelyEnabled && Math.Abs(Offset(detail)) < .1 &&
-                            reader.Offset.Y <= 1 && (CloakWindows || reader.IsFocused),
-                        $"{size}: reopening during exit settles on the active detail at its initial scroll position", checks);
+                            Math.Abs(reader.Offset.Y - savedOffset) < 1 && (CloakWindows || reader.IsFocused),
+                        $"{size}: reopening during exit restores the same article at {savedOffset} DIP (actual {reader.Offset.Y})", checks);
 
                     opener = dock;
                     await Record("switch-overlay", async () =>
@@ -227,9 +240,11 @@ internal static partial class DesktopChecks
                         void Sample(TimeSpan _)
                         {
                             if (!recording) return;
+                            var panel = notices.IsEffectivelyVisible ? notices.MotionPanel : detail;
                             frames.Add(new(elapsed.Elapsed.TotalMilliseconds, window.IsReadingOverlayAnimating, scrim.Opacity,
                                 board.IsEffectivelyEnabled, detail.IsEffectivelyVisible, Offset(detail), notices.IsEffectivelyVisible,
-                                Offset(notices.MotionPanel), exit.IsEffectivelyVisible && exit.Source is not null, opener.IsFocused));
+                                Offset(notices.MotionPanel), exit.IsEffectivelyVisible && exit.Source is not null, opener.IsFocused,
+                                panel.IsArrangeValid && panel.Bounds.Width > 0 && panel.Bounds.Height > 0, panel.Opacity));
                             window.RequestAnimationFrame(Sample);
                         }
                     }

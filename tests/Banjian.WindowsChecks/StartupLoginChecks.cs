@@ -37,6 +37,17 @@ internal static partial class DesktopChecks
                     scroll.Extent.Width <= scroll.Viewport.Width + 1,
                     "the wide login page keeps touch targets and has no horizontal overflow", checks);
                 await Snapshot(window, output, "01-startup-login-wide.png");
+                var wideLogin = window.GetVisualDescendants().OfType<StartupLoginView>().Single();
+                var floating = new Rect(1050, 450, 400, 380);
+                wideLogin.AvoidKeyboard(floating, false, window.ClientSize);
+                await WaitForLayout();
+                var first = card.TranslatePoint(default, window);
+                wideLogin.AvoidKeyboard(floating, false, window.ClientSize);
+                await WaitForLayout();
+                Require(first is { } position && position.Y + card.Bounds.Height <= floating.Top &&
+                    card.TranslatePoint(default, window) == first, "repeated floating keyboard reports keep a stable wide layout", checks);
+                wideLogin.AvoidKeyboard(default, false, window.ClientSize);
+                await WaitForLayout();
                 await Invoke(demo);
                 await WaitForNotice(() => !wide.Model.StartupLoginOpen);
                 Require(wide.Model.AllCards.Count == 6 && Named<Button>(window, "BoardConnectSchool").IsEffectivelyVisible &&
@@ -46,8 +57,10 @@ internal static partial class DesktopChecks
                 window = null;
 
                 string narrowProfile = Path.Combine(output, "login-narrow-" + Guid.NewGuid().ToString("N"));
+                using var accessFeed = new AccessRetryFeed();
+                using var accessHttp = new HttpClient(accessFeed);
                 var narrow = await OpenStartup(narrowProfile, 820, 540,
-                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null));
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null), new SchoolNoticeClient(accessHttp));
                 window = narrow.Window;
                 var narrowScroll = Named<ScrollViewer>(window, "StartupLoginScroll");
                 var loginView = window.GetVisualDescendants().OfType<StartupLoginView>().Single();
@@ -64,12 +77,14 @@ internal static partial class DesktopChecks
                 pin.Focus();
                 pin.BringIntoView();
                 await WaitForLayout();
-                Require(narrowScroll.Padding.Bottom == 240 && IsInViewport(window, pin),
+                Require(IsFullyInside(pin, narrowScroll) && IsInViewport(window, pin) &&
+                    narrowConnect.TranslatePoint(new Point(0, narrowConnect.Bounds.Height), window) is { Y: <= 300 },
                     "a docked keyboard reserves the bottom inset and keeps the PIN field reachable", checks);
                 narrowScroll.Offset = new Vector(0, narrowScroll.Extent.Height);
                 await WaitForLayout();
                 Require(IsInViewport(window, Named<Button>(window, "StartupConnectButton")),
                     "the primary action remains reachable after the keyboard inset", checks);
+                await CheckAccessKeyboard(window, narrow.Model, accessFeed, output, checks);
             }
             catch (Exception failure)
             {
@@ -107,7 +122,7 @@ internal static partial class DesktopChecks
                 var currentPreset = preset;
                 string profile = Path.Combine(output, "preset-" + Guid.NewGuid().ToString("N"));
                 var opened = await OpenStartup(profile, 1280, 720,
-                    new StartupSchoolContext(StartupLoginPolicy.Auto, () => currentPreset));
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, () => currentPreset, _ => preset));
                 window = opened.Window;
                 var model = opened.Model;
                 Require(model.StartupLoginOpen && model.ShowStartupPresetCard &&
@@ -129,12 +144,10 @@ internal static partial class DesktopChecks
                 currentPreset = preset2;
                 model.RefreshStartupPresetOnActivation();
                 await WaitForLayout();
-                Require(model.NoticeServer == "https://preset2.example" &&
-                    model.NoticeSchoolCode == "NEW" &&
-                    model.NoticeLoginCode == "screen-1" &&
-                    model.NoticePin == "1234" &&
-                    model.StartupFeedback.Contains("已读取新的学校预配置", StringComparison.Ordinal),
-                    "activation refresh applies a new preset without overwriting the entered account or PIN", checks);
+                Require(model.NoticeServer == preset.BackendUrl && model.StartupPresetSchoolName == preset.SchoolName &&
+                    model.NoticeSchoolCode == "TJ2HS" && model.NoticeLoginCode == "screen-1" && model.NoticePin == "1234" &&
+                    model.ShowDetectedPreset && model.DetectedPresetLabel.Contains(preset2.SchoolName),
+                    "activation offers a new server without changing the active school or sending credentials", checks);
 
                 await Invoke(Named<Button>(window, "StartupChangeServer"));
                 var serverBox = Named<TextBox>(window, "StartupServer");
@@ -146,20 +159,43 @@ internal static partial class DesktopChecks
                 model.RefreshStartupPresetOnActivation();
                 await WaitForLayout();
                 Require(model.NoticeServer == "https://manual.example" &&
-                    model.NoticeLoginCode == "screen-1" &&
-                    model.NoticePin == "1234" &&
-                    model.StartupFeedback.Contains("检测到新的学校预配置", StringComparison.Ordinal),
-                    "activation refresh never overwrites a manually edited address and points to the detected server", checks);
+                    model.NoticeSchoolCode == "" && model.NoticeLoginCode == "" && model.NoticePin == "" &&
+                    model.DetectedPresetLabel.Contains(preset3.SchoolName),
+                    "manual changes clear the previous identity and a later candidate leaves the address intact", checks);
 
                 var changeScroll = Named<ScrollViewer>(window, "StartupLoginScroll");
                 Require(model.ShowStartupServerEditor && !model.ShowStartupPresetCard &&
                     Named<TextBox>(window, "StartupServer").IsEffectivelyVisible &&
-                    Named<TextBox>(window, "StartupLoginCode").Text == "screen-1",
-                    "change-server reveals the address editor and keeps the entered account", checks);
+                    string.IsNullOrEmpty(Named<TextBox>(window, "StartupLoginCode").Text),
+                    "the manual address editor no longer displays the old account", checks);
                 Require(NoVerticalOverflow(changeScroll) &&
                     Named<Button>(window, "UseDetectedPresetButton").IsEffectivelyVisible,
                     "at 1280x720 the server-change link state fits without vertical scrolling", checks);
                 await Snapshot(window, output, "03-startup-preset-change.png");
+                Require(model.Back() && model.ShowStartupPresetCard && model.NoticeServer == preset.BackendUrl &&
+                    model.NoticeSchoolCode == preset.SchoolCode && model.NoticeLoginCode == "screen-1" && model.NoticePin == "1234",
+                    "cancel restores the original school and its unsubmitted input", checks);
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(model.NoticeServer == preset3.BackendUrl && model.NoticeSchoolCode == "THREE" &&
+                    model.StartupPresetSourceLabel == preset3.SourceLabel && model.NoticeLoginCode == "" && model.NoticePin == "",
+                    "explicit adoption replaces all school fields and clears the old identity", checks);
+                model.NoticeLoginCode = "screen-3";
+                model.NoticePin = "5678";
+                currentPreset = preset3 with { SchoolName = "新校名", BackendUrl = "https://PRESET3.example:443/" };
+                model.RefreshStartupPresetOnActivation();
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(model.StartupPresetSchoolName == "新校名" && model.NoticeLoginCode == "screen-3" && model.NoticePin == "5678",
+                    "renaming the same school at an equivalent origin keeps input", checks);
+                currentPreset = preset3 with { SchoolCode = null };
+                model.RefreshStartupPresetOnActivation();
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(model.NoticeSchoolCode == "" && model.NoticeLoginCode == "" && model.NoticePin == "",
+                    "a candidate without a school code never inherits a previous code or identity", checks);
+                model.NoticeLoginCode = "screen-3";
+                model.NoticePin = "1234";
+                Require(model.TryImportStartupPreset("fixture.np-school.json") && model.NoticeServer == preset.BackendUrl &&
+                    model.NoticeSchoolCode == preset.SchoolCode && model.NoticeLoginCode == "" && model.NoticePin == "",
+                    "explicit import changes the entire school and clears entered credentials", checks);
                 window.Close();
                 window = null;
 
@@ -244,15 +280,35 @@ internal static partial class DesktopChecks
                 using var liveFeed = new EntryReceiptFeed();
                 using var liveHttp = new HttpClient(liveFeed);
                 var live = await OpenStartup(liveProfile, 1280, 720,
-                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => null),
+                    new StartupSchoolContext(StartupLoginPolicy.Auto, presetReader: () => otherPreset with { SchoolCode = null }),
                     new SchoolNoticeClient(liveHttp));
                 window = live.Window;
                 Require(!live.Model.StartupLoginOpen && live.Model.NoticeConnectionActive,
                     "usable credentials go straight to the school board without a login flash", checks);
                 await WaitForNotice(() => live.Model.RefreshNoticesCommand.CanExecute(null));
                 await OpenSchoolSettingsFromTools(window);
-                await WaitForNotice(() => live.Model.NoticeConnectionOpen);
+                await WaitForNotice(() => live.Model.NoticeConnectionOpen && !window.IsReadingOverlayAnimating);
+                var server = Named<TextBox>(window, "NoticeServer");
+                server.Text = "https://b.invalid";
+                Named<TextBox>(window, "NoticeSchoolCode").Text = "OTHER";
+                Named<TextBox>(window, "NoticeLoginCode").Text = "screen-b";
+                Named<TextBox>(window, "NoticePin").Text = "1234";
+                await WaitForLayout();
+                Require(live.Model.HasAccessChange && live.Model.CurrentScreenLabel.Contains("original") &&
+                    live.Model.AccessSummaryAddress == EntryReceiptFeed.Origin && live.Model.StartupActionLabel == "确认切换",
+                    "editing B keeps the current A account and address separate", checks);
+                await Snapshot(window, output, "06-switch-target.png");
+                await Invoke(Named<Button>(window, "CloseNoticeConnection"));
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                await OpenSchoolSettingsFromTools(window);
+                await WaitForNotice(() => live.Model.NoticeConnectionOpen && !window.IsReadingOverlayAnimating);
+                Require(server.Text == EntryReceiptFeed.Origin && live.Model.NoticeSchoolCode == "SYNTHETIC" &&
+                    live.Model.NoticeLoginCode == "original" && live.Model.NoticePin == "" && !live.Model.HasAccessChange,
+                    "cancel and reopen restores the saved A identity without a PIN", checks);
+                server.Text = "https://b.invalid";
                 await Invoke(Named<Button>(window, "RequestNoticeDisconnect"));
+                Require(Named<TextBlock>(window, "DisconnectTarget").Text?.Contains("original") == true,
+                    "the disconnect target is A even when the editor shows B", checks);
                 await Invoke(Named<Button>(window, "ConfirmNoticeDisconnect"));
                 await WaitForNotice(() => live.Model.StartupLoginOpen && !live.Model.NoticeConnectionActive);
                 Require(!File.Exists(Path.Combine(liveProfile, "notice-screen.dpapi")) &&
@@ -265,6 +321,12 @@ internal static partial class DesktopChecks
                 Require(live.Model.HasStartupFeedback && NoVerticalOverflow(disconnectedScroll),
                     "at 1280x720 the disconnect advice banner still fits without vertical scrolling", checks);
                 await Snapshot(window, output, "04-disconnected-login.png");
+                Require(live.Model.ShowDetectedPreset && live.Model.NoticeSchoolCode == "SYNTHETIC",
+                    "disconnect does not silently adopt another school's missing-code preset", checks);
+                await Invoke(Named<Button>(window, "UseDetectedPresetButton"));
+                Require(live.Model.NoticeServer == otherPreset.BackendUrl && live.Model.NoticeSchoolCode == "" &&
+                    live.Model.NoticeLoginCode == "" && live.Model.NoticePin == "",
+                    "switching schools after disconnect clears code, account and PIN", checks);
                 window.Close();
                 window = null;
 

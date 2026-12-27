@@ -3,10 +3,24 @@ using Banjian.Core;
 namespace Banjian;
 
 internal sealed record BoardCard(string SubjectId, string Subject, string Title, string Body, string Deadline,
-    string Group = "", string Optional = "", string Bring = "", string Submission = "", string BringDate = "")
+    string Group = "", string Optional = "", string Bring = "", string Submission = "", string BringDate = "",
+    string Correction = "")
 {
+    // SubjectId is the legacy row key (publication ID on a school board). Never group by name.
+    public string RecordId => SubjectId;
+    public string? CourseId { get; init; }
+    public bool NoHomework { get; init; }
+    public bool ConflictingHomework { get; init; }
+    public bool HasCorrection => Correction.Length > 0;
+    public DateTimeOffset? DueAt { get; init; }
     public bool HasDeadline => Deadline.Length > 0;
-    public bool IsFeatured => SubjectId == "math";
+    public PreparationRow[]? PreparationRows { get; init; }
+    public bool IsFeatured => CourseId is null && SubjectId == "math";
+    // Compact only the formatted board date. Keep the original in the reader and accessible name.
+    private static string ShortDate(string date) => date.Contains(" 月 ", StringComparison.Ordinal)
+        ? date.Replace(" 月 ", "/").Replace(" 日", "") : date;
+    public string BoardDeadline => ShortDate(Deadline);
+    public string BoardBring => BringDate.Length == 0 ? Bring : $"{ShortDate(BringDate)}  {Bring}";
     public string BringLabel => BringDate.Length == 0 ? "需带" : $"需带 · {BringDate}";
 }
 

@@ -16,12 +16,16 @@ using Path = Avalonia.Controls.Shapes.Path;
 
 namespace Banjian.Views;
 
-internal enum BoardPresentation { Spread, Ledger }
+internal enum BoardPresentation { Spread, Ledger, Preview }
 
 internal sealed partial class MainWindow : Window
 {
     private enum BoardOverlay { None, StartupLogin, Detail, History, Notices, Connection, DisconnectConfirmation }
-    private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item);
+    private sealed record OverlayOpener(Button Button, ICommand? Command, object? Item)
+    {
+        public BoardReadingScope? Scope { get; init; }
+        public string[] Order { get; init; } = [];
+    }
 
     private IInputPane? _inputPane;
     private PixelRect? _inputPaneScreenArea;
@@ -31,8 +35,8 @@ internal sealed partial class MainWindow : Window
     private BoardOverlay _boardOverlay;
     private OverlayOpener? _boardOverlayOpener;
     private int _overlayFocusVersion;
-    private string? _detailSubjectId;
-    private int _detailScrollVersion;
+    private BoardReadingScope? _readerScope;
+    private readonly ReadingPositions _detailPositions = new();
     private long _lastTouchPointerTicks;
     private bool _withdrawingFromStudy;
 
@@ -44,14 +48,26 @@ internal sealed partial class MainWindow : Window
     internal MainWindow(BoardPresentation presentation)
     {
         InitializeComponent();
-        _quickEntryMotion = new PanelMotion(QuickEntryScrim, travel: 16, enterMilliseconds: 180, exitMilliseconds: 120);
-        _readingMotion = new PanelMotion(ReadingScrim, travel: 10, enterMilliseconds: 200, exitMilliseconds: 130, scrimLeads: true);
+        _quickEntryMotion = new PanelMotion(QuickEntryScrim, ClassroomMotion.Entry);
+        _readingMotion = new PanelMotion(ReadingScrim, ClassroomMotion.Reader);
         SettleQuickEntryMotion(false);
         SettleReadingMotion(false);
-        BoardSurface.Content =
-            presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
+        if (presentation == BoardPresentation.Preview)
+        {
+            Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://Banjian.App/"))
+            {
+                Source = new Uri("avares://Banjian.App/Styles/Blackboard.axaml")
+            });
+            MinWidth = 420;
+            MinHeight = 280;
+            BoardSurface.Content = new DesignBoard();
+        }
+        else BoardSurface.Content = presentation == BoardPresentation.Ledger ? new BoardLedger() : new BoardSpread();
+        OverlayHost.SizeChanged += (_, _) => PlaceDetailActions();
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
+        DetailEdit.Click += (_, _) => _entryCardOpener = _boardOverlayOpener;
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
+        DetailReader.ScrollChanged += (_, _) => TrackPreparationPosition();
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, OnWindowGotFocus, RoutingStrategies.Bubble);
@@ -60,6 +76,7 @@ internal sealed partial class MainWindow : Window
             if (DataContext is BoardViewModel model)
                 model.RefreshStartupPresetOnActivation();
         };
+        IDisposable? prepareTemplates = null;
         Opened += (_, _) =>
         {
             if (string.Equals(Environment.GetEnvironmentVariable("BANJIAN_PERF_OVERLAY"), "1", StringComparison.Ordinal))
@@ -79,10 +96,19 @@ internal sealed partial class MainWindow : Window
             Model.BoardReaderClosingByUser += CaptureReadingExit;
             Model.PropertyChanged += OnBoardOverlayChanged;
             Model.FullScreenRequested += ToggleFullScreen;
+            PlaceDetailActions();
             ResizeContent();
             UpdateBoardOverlayFocus();
             SyncDetailScroll();
             Model.StartNotices();
+            // Let the board render first. Do not open an overlay or measure its bound content.
+            if (presentation != BoardPresentation.Preview)
+                RequestAnimationFrame(_ =>
+                {
+                    if (IsVisible)
+                        prepareTemplates = DispatcherTimer.RunOnce(PrepareOverlayTemplates,
+                            TimeSpan.FromMilliseconds(350), DispatcherPriority.ApplicationIdle);
+                });
         };
         SizeChanged += (_, _) => ResizeContent();
         ScalingChanged += (_, _) => ResizeContent();
@@ -108,6 +134,7 @@ internal sealed partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            prepareTemplates?.Dispose();
             if (_inputPane is not null) _inputPane.StateChanged -= InputPaneChanged;
             _lastTouchPointerTicks = 0;
             _entryFocusVersion++;
@@ -142,14 +169,18 @@ internal sealed partial class MainWindow : Window
         Height = fitted.Height;
     }
 
-    internal void ConfigureForStudyEdit(StudyEditSession session)
+    internal bool ConfigureForStudyEdit(StudyEditSession session)
     {
+        if (!TryPlaceStudyEdit(session)) return false;
+        Model.EnterStudyEdit();
+        CanResize = CanMinimize = CanMaximize = false;
+        WindowDecorations = WindowDecorations.None;
         Title = "班笺 · 自习";
         Topmost = true;
         ShowInTaskbar = false;
-        if (!TryPlaceStudyEdit(session)) FitToWorkArea();
 
         Opened += (_, _) => _ = CloseWhenParentWithdrawsAsync(session);
+        return true;
     }
 
     private bool TryPlaceStudyEdit(StudyEditSession session)
@@ -178,7 +209,9 @@ internal sealed partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             _withdrawingFromStudy = true;
-            if (IsVisible) Close();
+            // Remove school content before any synchronous draft write.
+            if (IsVisible) Hide();
+            Close();
         });
     }
 
@@ -187,16 +220,14 @@ internal sealed partial class MainWindow : Window
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs args)
     {
-        PointerType pointerType = args.Pointer.Type;
-        if (IsInputPaneVisiblyOpen || pointerType is not (PointerType.Touch or PointerType.Pen))
-        {
-            _lastTouchPointerTicks = 0;
-            return;
-        }
-
-        _lastTouchPointerTicks = Environment.TickCount64;
-        if (args.Source is not Visual source) return;
+        _lastTouchPointerTicks = 0;
+        if (IsInputPaneVisiblyOpen || args.Pointer.Type is not (PointerType.Touch or PointerType.Pen) ||
+            args.Source is not Visual source) return;
         var editor = source.GetSelfAndVisualAncestors().OfType<TextBox>().FirstOrDefault();
+        // Composer shortcuts intentionally move focus into an editor. A tap elsewhere
+        // (for example opening school settings) is not a request for text input.
+        if (editor is null && !LiveComposer.IsVisualAncestorOf(source)) return;
+        _lastTouchPointerTicks = Environment.TickCount64;
         if (editor is not { IsFocused: true, IsEffectivelyEnabled: true, IsReadOnly: false }) return;
 
         _lastTouchPointerTicks = 0;
@@ -214,7 +245,7 @@ internal sealed partial class MainWindow : Window
         _ = RequestTouchKeyboardShow();
     }
 
-    internal void RequestTouchKeyboardToggleForEditor(TextBox? fallbackEditor = null)
+    internal Task<bool> RequestTouchKeyboardToggleForEditor(TextBox? fallbackEditor = null)
     {
         bool editableFocus = FocusManager?.GetFocusedElement() is TextBox
             { IsEffectivelyEnabled: true, IsReadOnly: false };
@@ -224,7 +255,7 @@ internal sealed partial class MainWindow : Window
             _lastTouchPointerTicks = 0;
             fallbackEditor.Focus();
         }
-        _ = TouchKeyboardToggle(this);
+        return TouchKeyboardToggle(this);
     }
 
     private Task<bool> RequestTouchKeyboardShow() => TouchKeyboardShow(this);
@@ -258,6 +289,8 @@ internal sealed partial class MainWindow : Window
         return true;
     }
 
+    private double _lastComposerWidth;
+
     private void ResizeContent()
     {
         if (DataContext is not BoardViewModel model) return;
@@ -266,12 +299,70 @@ internal sealed partial class MainWindow : Window
             ? new Rect(this.PointToClient(screen.TopLeft), this.PointToClient(screen.BottomRight))
             : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
-        double composerLeft = (ClientSize.Width - BoardViewModel.GetLiveComposerWidth(ClientSize.Width)) / 2;
-        bool docked = _inputPaneState == InputPaneState.Open && overlap.Height > 0 && overlap.Bottom >= ClientSize.Height - 1 &&
-            overlap.Left <= composerLeft + 1 && overlap.Right >= ClientSize.Width - composerLeft - 1;
-        model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
+        double composerWidth = model.ComposerWidthFor(ClientSize.Width);
+        _lastComposerWidth = composerWidth;
+        bool Covers(double left) => _inputPaneState == InputPaneState.Open && overlap.Height > 0 &&
+            overlap.Bottom >= ClientSize.Height - 1 && overlap.Left <= left + 1 && overlap.Right >= left + composerWidth - 1;
+        bool centered = Covers((ClientSize.Width - composerWidth) / 2);
+        double left = model.ComposerAlignment switch
+        {
+            Avalonia.Layout.HorizontalAlignment.Left => 0,
+            Avalonia.Layout.HorizontalAlignment.Right => ClientSize.Width - composerWidth,
+            _ => (ClientSize.Width - composerWidth) / 2
+        };
+        // A half-width or floating pane can cover Save without covering the whole sheet.
+        // Leave unrelated floating panes to the caret-only scroll logic.
+        double footerHeight = composerWidth < 550 ? 116 : 72;
+        bool docked = model.ShowLiveComposer
+            ? overlap.Height > 0 && overlap.Right > left + 12 && overlap.Left < left + composerWidth - 12 &&
+                overlap.Bottom > ClientSize.Height - footerHeight
+            : centered;
+        double inset = docked ? ClientSize.Height - overlap.Top : 0;
+        model.Resize(ClientSize.Width, ClientSize.Height, docked, inset);
+        if (model.ShowLiveKeyboardClose) PlaceKeyboardClose(overlap);
         LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
-        StartupLoginPanel.AvoidKeyboard(overlap, docked, ClientSize);
+        StartupLoginPanel.AvoidKeyboard(overlap, centered, ClientSize);
+        NoticePanel.AvoidKeyboard(overlap, centered, ClientSize);
+    }
+
+    private void PlaceKeyboardClose(Rect pane)
+    {
+        // Prefer a free lower corner beside the keyboard. If it spans the screen,
+        // stay as low as possible on the chosen side in the strip above it.
+        double width = KeyboardCloseEntry.Width, height = KeyboardCloseEntry.Height;
+        double right = Math.Max(0, ClientSize.Width - width - 8);
+        double low = Math.Max(0, ClientSize.Height - height - 8);
+        double x = Model.DockLeft ? 8 : right;
+        double y = low;
+        if (pane.Intersects(new Rect(x, low, width, height)))
+        {
+            double other = Model.DockLeft ? right : 8;
+            if (!pane.Intersects(new Rect(other, low, width, height))) x = other;
+            else
+            {
+                y = Math.Max(0, pane.Top - height - 4);
+                if (Model.ShowWindowChrome && y < 44 && !Model.DockLeft)
+                    x = Math.Max(0, right - WindowActions.Bounds.Width);
+            }
+        }
+        KeyboardCloseEntry.Margin = new Thickness(x, y, 0, 0);
+    }
+
+    private void PlaceDetailActions()
+    {
+        if (DataContext is not BoardViewModel model) return;
+        var size = OverlayHost.Bounds.Size;
+        bool compact = size.Height < 436 || size.Width < 680;
+        int gap = compact ? 4 : 20;
+        DetailOverlay.Margin = ReaderDock.Insets(size, DetailOverlay.MaxWidth, DetailOverlay.MaxHeight, gap, model.DockLeft);
+        HistoryPanel.Margin = ReaderDock.Insets(size, 960, 680, gap, model.DockLeft);
+        DetailHeader.Padding = compact ? new Thickness(12, 0) : new Thickness(22, 6);
+        DetailReader.Padding = compact ? new Thickness(14, 6) : new Thickness(24, 18);
+        DetailFooter.Padding = compact ? new Thickness(4, 2) : new Thickness(12, 6);
+        DetailActions.Classes.Set("compact", compact);
+        DetailEdit.Content = compact ? "修改" : "修改作业";
+        DetailHistory.Content = compact ? "历史" : "历史版本";
+        DetailReturn.Content = compact ? "返回" : "返回板面";
     }
 
     private void FinishMotionBeforeLayout()
@@ -283,33 +374,77 @@ internal sealed partial class MainWindow : Window
             SettleReadingMotion(_boardOverlay != BoardOverlay.None);
     }
 
+    private void PrepareOverlayTemplates()
+    {
+        bool BoardIsIdle() => IsVisible && BoardSurface.IsEffectivelyEnabled && !IsInputPaneVisiblyOpen &&
+            _boardOverlay == BoardOverlay.None && DataContext is BoardViewModel { EntryOpen: false } &&
+            !IsReadingOverlayAnimating && !IsQuickEntryAnimating;
+
+        if (!BoardIsIdle()) return;
+        // All three panels use the same scroll theme. Yield to input between template builds.
+        DetailReader.ApplyTemplate();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!BoardIsIdle()) return;
+            foreach (var bar in DetailReader.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>())
+                bar.ApplyTemplate();
+        }, DispatcherPriority.ApplicationIdle);
+    }
+
     private void BoardOverlayOpening(object? sender, RoutedEventArgs args)
     {
         if (args.Source is not Button { Command: { } command } button || DataContext is not BoardViewModel model) return;
-        if (command == model.OpenCardCommand && !model.EntryOpen)
+        if ((command == model.OpenCardCommand || command == model.OpenEntryCommand ||
+            command == model.OpenBoardEditsCommand) && !model.EntryOpen)
             RememberQuickEntryOpener(button);
         if (command == model.OpenNoticesCommand || command == model.OpenNoticeFromBoardCommand ||
-            command == model.OpenDetailCommand || command == model.OpenHomeworkHistoryCommand)
+            command == model.OpenDetailCommand || command == model.OpenPreparationsCommand ||
+            command == model.OpenHomeworkHistoryCommand)
             RememberBoardOverlayOpener(button);
     }
 
     internal void RememberBoardOverlayOpener(Button button)
     {
         if (_boardOverlay == BoardOverlay.None)
-            _boardOverlayOpener = new(button, button.Command, button.CommandParameter);
+            _boardOverlayOpener = new(button, button.Command, button.CommandParameter)
+            {
+                Scope = Model.ReadingScope,
+                Order = button.CommandParameter switch
+                {
+                    BoardCard => Model.AllCards.Select(c => c.RecordId).ToArray(),
+                    SchoolNotice => Model.Notices.Select(n => n.Id).ToArray(),
+                    _ => []
+                }
+            };
     }
 
-    internal void RememberQuickEntryOpener(Button button) => _entryCardOpener = new(button, button.Command, button.CommandParameter);
+    internal void RememberQuickEntryOpener(Button button) =>
+        _entryCardOpener = new(button, button.Command, button.CommandParameter) { Scope = Model.ReadingScope };
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(BoardViewModel.DockLeft))
+        {
+            FinishMotionBeforeLayout();
+            PlaceDetailActions();
+        }
+        if (QuickEntryExit.Source is not null && (_entryExitScope != Model.ReadingScope ||
+            Model.HasDetail || Model.HistoryOpen || Model.NoticeCenterOpen || Model.StartupLoginOpen))
+            SettleQuickEntryMotion(false);
+        if (_inputPaneScreenArea is not null &&
+            (args.PropertyName is nameof(BoardViewModel.EntryOpen) or nameof(BoardViewModel.ComposerAlignment) or
+                nameof(BoardViewModel.PickingExisting) || args.PropertyName == nameof(BoardViewModel.ShowLiveWriting) &&
+                _lastComposerWidth != Model.LiveComposerWidth))
+            ResizeContent();
         DiscardOutdatedReadingExit(args.PropertyName);
-        if (args.PropertyName is nameof(BoardViewModel.Detail) or nameof(BoardViewModel.HasDetail))
+        if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDateText))
+            PruneReaderOffsets();
+        if (args.PropertyName == nameof(BoardViewModel.Preparations) && !Model.IsReadingPreparations)
+            _preparationAnchor = null;
+        if (args.PropertyName == nameof(BoardViewModel.Detail))
             SyncDetailScroll();
-        if (args.PropertyName == nameof(BoardViewModel.SelectedHistoryRow))
-            HistoryPanel.ResetReader();
-        if (args.PropertyName == nameof(BoardViewModel.StartupLoginOpen) && Model.StartupLoginOpen)
-            StartupLoginPanel.ResetKeyboardInset();
+        if (args.PropertyName is nameof(BoardViewModel.SelectedHistoryRow) or nameof(BoardViewModel.HistoryLoading))
+            HistoryPanel.SyncReader(Model);
         if (args.PropertyName is nameof(BoardViewModel.HasDetail) or nameof(BoardViewModel.NoticeCenterOpen) or
             nameof(BoardViewModel.NoticeConnectionOpen) or nameof(BoardViewModel.NoticeDisconnectConfirmationOpen) or
             nameof(BoardViewModel.HistoryOpen) or nameof(BoardViewModel.StartupLoginOpen))
@@ -330,20 +465,35 @@ internal sealed partial class MainWindow : Window
         args.Handled = true;
     }
 
+    private void ReadUpdatedFromStart(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if (Model.IsReadingPreparations) ResetPreparationPosition();
+        DetailReader.Focus();
+        DetailReader.ScrollToHome();
+        Model.AcknowledgeDetailUpdate();
+    }
+
+    private void PruneReaderOffsets()
+    {
+        if (_readerScope != Model.ReadingScope)
+        {
+            _readerScope = Model.ReadingScope;
+            _detailPositions.Clear();
+            ResetPreparationPosition();
+        }
+        _detailPositions.Retain(Model.AllCards.Select(c => c.RecordId));
+    }
+
     private void SyncDetailScroll()
     {
-        string? subjectId = Model.Detail?.SubjectId;
-        if (string.Equals(_detailSubjectId, subjectId, StringComparison.Ordinal)) return;
-        _detailSubjectId = subjectId;
-        int version = ++_detailScrollVersion;
-        if (subjectId is null) return;
-        DetailReader.Offset = Vector.Zero;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (version == _detailScrollVersion &&
-                string.Equals(Model.Detail?.SubjectId, subjectId, StringComparison.Ordinal))
-                DetailReader.Offset = Vector.Zero;
-        }, DispatcherPriority.Loaded);
+        PruneReaderOffsets();
+        // A real assignment can also have the ID "preparations". Even an empty list is a separate reader.
+        bool list = Model.IsReadingPreparations;
+        if (!list && Model.Detail is { } current && _boardOverlayOpener is { Item: BoardCard previous } opener &&
+            opener.Scope == Model.ReadingScope && current.RecordId != previous.RecordId)
+            _boardOverlayOpener = opener with { Item = current };
+        _detailPositions.Switch(DetailReader, list ? null : Model.Detail?.RecordId);
+        SyncPreparationPosition(list);
     }
 
     private void UpdateBoardOverlayFocus()
@@ -362,6 +512,9 @@ internal sealed partial class MainWindow : Window
         if (previous == next) return;
         _boardOverlay = next;
         UpdateReadingMotion(previous, next);
+        if (previous is BoardOverlay.StartupLogin or BoardOverlay.Connection ||
+            next is BoardOverlay.StartupLogin or BoardOverlay.Connection)
+            Dispatcher.UIThread.Post(ResizeContent, DispatcherPriority.Loaded);
         OverlayOpener? opener = _boardOverlayOpener;
         if (next == BoardOverlay.None) _boardOverlayOpener = null;
         int version = ++_overlayFocusVersion;
@@ -369,6 +522,7 @@ internal sealed partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             if (version != _overlayFocusVersion || !IsVisible) return;
+            if (Model.EntryOpen) return;
             if (next == BoardOverlay.None) RestoreBoardFocus(opener, previous);
             else FocusBoardOverlay(previous);
         }, next == BoardOverlay.None ? DispatcherPriority.ContextIdle : DispatcherPriority.Loaded);
@@ -379,7 +533,10 @@ internal sealed partial class MainWindow : Window
         switch (_boardOverlay)
         {
             case BoardOverlay.StartupLogin: StartupLoginPanel.FocusInitial(); break;
-            case BoardOverlay.Detail: DetailReader.Focus(); break;
+            case BoardOverlay.Detail:
+                if (previous != BoardOverlay.History || !DetailHistory.IsEffectivelyVisible || !DetailHistory.Focus())
+                    DetailReader.Focus();
+                break;
             case BoardOverlay.History: HistoryPanel.FocusInitial(); break;
             case BoardOverlay.Connection: NoticePanel.FocusConnection(previous == BoardOverlay.DisconnectConfirmation); break;
             case BoardOverlay.DisconnectConfirmation: NoticePanel.FocusDisconnectConfirmation(); break;
@@ -387,23 +544,53 @@ internal sealed partial class MainWindow : Window
         }
     }
 
+    private void RevealReadingTarget(OverlayOpener? opener)
+    {
+        if (opener is { Item: BoardCard card } && opener.Scope == Model.ReadingScope &&
+            opener.Command == Model.OpenDetailCommand)
+            BoardSurface.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().FirstOrDefault()?.RevealCard(card.RecordId);
+    }
+
     private void RestoreBoardFocus(OverlayOpener? opener, BoardOverlay previous)
     {
         bool Available(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
             button.Focusable && TopLevel.GetTopLevel(button) == this;
+        bool fromPreparations = opener?.Command == Model.OpenPreparationsCommand;
+        // School content belongs to its reading scope. The tools button survives disconnect.
+        if (opener is not null && opener.Scope != Model.ReadingScope &&
+            AutomationProperties.GetAutomationId(opener.Button) != "DockTools") opener = null;
         if (opener is { } source && Available(source.Button) && source.Button.Command == source.Command &&
             SameBoardItem(source.Item, source.Button.CommandParameter) && source.Button.Focus()) return;
 
+        RevealReadingTarget(opener);
         Button[] buttons = BoardSurface.GetVisualDescendants().OfType<Button>().Where(Available).ToArray();
+        // The list may have closed on midnight rollover, expiry or a resize that hid its badge.
+        if (fromPreparations && buttons.FirstOrDefault(button =>
+                AutomationProperties.GetAutomationId(button) == "DockTools")?.Focus() == true) return;
         if (opener is { Item: not null } candidate &&
             buttons.FirstOrDefault(button => button.Command == candidate.Command &&
                 SameBoardItem(candidate.Item, button.CommandParameter))?.Focus() == true) return;
+
+        if (opener is { Order.Length: > 0 } original)
+        {
+            string? Id(object? item) => item switch { BoardCard c => c.RecordId, SchoolNotice n => n.Id, _ => null };
+            int anchor = Array.IndexOf(original.Order, Id(original.Item));
+            var remaining = buttons.Where(b => b.Command == original.Command && Id(b.CommandParameter) is not null)
+                .ToLookup(b => Id(b.CommandParameter));
+            for (int distance = 1; anchor >= 0 && distance < original.Order.Length; distance++)
+            {
+                foreach (int i in new[] { anchor + distance, anchor - distance })
+                    if (i >= 0 && i < original.Order.Length && remaining[original.Order[i]].FirstOrDefault()?.Focus() == true)
+                        return;
+            }
+        }
 
         Button? fallback = previous switch
         {
             BoardOverlay.Detail => buttons.FirstOrDefault(button => button.Command == Model.OpenDetailCommand),
             BoardOverlay.History => buttons.FirstOrDefault(button => button.Command == Model.OpenHomeworkHistoryCommand),
             _ => buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockNotices") ??
+                 buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockTools") ??
                  buttons.FirstOrDefault(button => button.Command == Model.OpenNoticesCommand)
         };
         (fallback ?? buttons.FirstOrDefault())?.Focus();
@@ -418,15 +605,19 @@ internal sealed partial class MainWindow : Window
 
     private void HandleBoardOverlayKey(object? sender, KeyEventArgs args)
     {
+        // A hardware Tab immediately after a touch must not summon the touch keyboard.
+        _lastTouchPointerTicks = 0;
         var focused = FocusManager?.GetFocusedElement() as Control;
         bool IsComposing(TextBox editor) =>
             editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 });
 
-        if (args.Key == Key.Tab && !ReferenceEquals(focused, KeyboardCloseEntry) &&
-            DataContext is BoardViewModel { ShowLiveKeyboardClose: true } &&
-            (focused is not TextBox entryEditor || !IsComposing(entryEditor)))
+        if (DataContext is BoardViewModel { ShowLiveKeyboardClose: true })
         {
-            args.Handled = KeyboardCloseEntry.Focus();
+            if (focused is TextBox entryEditor && IsComposing(entryEditor)) return;
+            if (args.Key == Key.Tab)
+                args.Handled = ReferenceEquals(focused, KeyboardCloseEntry) || KeyboardCloseEntry.Focus();
+            else if (args.Key != Key.Escape && focused?.GetVisualAncestors().Contains(LiveComposer) == true)
+                args.Handled = true;
             return;
         }
         if (_boardOverlay == BoardOverlay.None) return;
@@ -465,7 +656,7 @@ internal sealed partial class MainWindow : Window
 
     private void TitleBarPressed(object? sender, PointerPressedEventArgs args)
     {
-        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (Model.IsStudyEdit || !args.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (args.ClickCount == 2) ToggleMaximize();
         else BeginMoveDrag(args);
     }
@@ -494,6 +685,7 @@ internal sealed partial class MainWindow : Window
 
     private void ToggleFullScreen()
     {
+        if (Model.IsStudyEdit) return;
         if (WindowState == WindowState.FullScreen) WindowState = _beforeFullScreen;
         else { _beforeFullScreen = WindowState; WindowState = WindowState.FullScreen; }
     }
@@ -513,6 +705,11 @@ internal sealed partial class MainWindow : Window
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && model.Back()) e.Handled = true;
+        else if (e.Key == Key.Escape && model.IsStudyEdit)
+        {
+            Close();
+            e.Handled = true;
+        }
         else if (e.Key == Key.Escape && WindowState == WindowState.FullScreen)
         {
             ToggleFullScreen();

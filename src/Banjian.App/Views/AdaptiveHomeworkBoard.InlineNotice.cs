@@ -11,8 +11,11 @@ using Banjian.Core;
 
 namespace Banjian.Views;
 
+internal enum NoticePlacement { Changed, Waiting, Displayed, Distance, MultiplePages, Ready, NoSpace, Placed }
+
 internal sealed partial class AdaptiveHomeworkBoard
 {
+    private const double CompactNoticeHeight = 52;
     private const int NoticeMeasureLimit = 4096;
     private const double MultiSubjectSideNoticeWidth = 1460;
     private static readonly IBrush NoticeUrgent = Brush.Parse("#E6998C");
@@ -38,11 +41,14 @@ internal sealed partial class AdaptiveHomeworkBoard
     private SchoolNotice? SelectInlineNotice()
     {
         if (_model is not { ShowSchoolNoticeBoard: true } model) return null;
-        if (model.AllCards.Count == 0) return model.Notices.FirstOrDefault();
         if (!PreferOnePage && !model.BoardDistanceActive) return null;
-        if (PreferOnePage && _requestedInlineNotice is { } requested && requested.Scope == model.ReadingScope &&
-            model.Notices.FirstOrDefault(notice => notice.Id == requested.Id) is { } selected)
-            return selected;
+        if (_requestedInlineNotice is { } requested)
+        {
+            var selected = model.Notices.FirstOrDefault(notice => notice.Id == requested.Id);
+            if (requested.Scope != model.ReadingScope || selected is null) _requestedInlineNotice = null;
+            else if (PreferOnePage) return selected;
+        }
+        if (model.AllCards.Count == 0) return model.Notices.FirstOrDefault();
         var notices = model.Notices.Where(notice => (notice.IsUrgent || notice.IsImportant) &&
             !string.IsNullOrWhiteSpace(notice.Content) && notice.Content.Trim() != notice.DisplayTitle.Trim());
         var lead = notices.FirstOrDefault();
@@ -50,30 +56,39 @@ internal sealed partial class AdaptiveHomeworkBoard
         return notices.FirstOrDefault(notice => notice.Id == _lastReplayKey?.NoticeId && notice.Priority == lead.Priority) ?? lead;
     }
 
-    internal bool TryPlaceNoticeOnBoard(SchoolNotice notice)
-    {
-        if (!PreferOnePage || _model is not { ShowSchoolNoticeBoard: true, AllCards.Count: > 0 } model ||
-            _lastReplayPages is not [{ } page] || Bounds.Width <= 0 || Bounds.Height <= 0 || !model.Notices.Contains(notice)) return false;
-        if (page.Notice?.Button.CommandParameter is SchoolNotice displayed && displayed.Id == notice.Id) return true;
+    internal event Action? NoticeLayoutChanged;
 
+    internal NoticePlacement GetNoticePlacement(SchoolNotice notice)
+    {
+        if (_model is not { ShowSchoolNoticeBoard: true } model || !model.Notices.Contains(notice))
+            return NoticePlacement.Changed;
+        if (_queued || _readingScope != model.ReadingScope || _lastReplayPages is not { Count: > 0 } pages ||
+            Bounds.Width <= 0 || Bounds.Height <= 0) return NoticePlacement.Waiting;
+        if (pages[_page].Notice?.Button.CommandParameter is SchoolNotice displayed && displayed == notice)
+            return NoticePlacement.Displayed;
+        if (!PreferOnePage) return NoticePlacement.Distance;
+        return pages.Count > 1 ? NoticePlacement.MultiplePages : NoticePlacement.Ready;
+    }
+
+    internal NoticePlacement PlaceNotice(SchoolNotice notice)
+    {
+        var state = GetNoticePlacement(notice);
+        if (state != NoticePlacement.Ready) return state;
+
+        // Use exactly the same plan as the next render, including empty days and overflow.
         string? outcome = _onePageOutcome;
-        _leafMeasures = new(ReferenceMeasurementComparer.Instance);
         try
         {
-            double reserve = 1 / (TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
-            var baseline = FindOnePage(model.AllCards, Bounds.Width, Bounds.Height, reserve);
-            if (baseline is null || TryFitInlineNotice(model.AllCards, baseline, notice, Bounds.Width, Bounds.Height, reserve) is null)
-                return false;
+            var pages = PlanLeafPages(_model!.AllCards, Bounds.Width, Bounds.Height,
+                TopLevel.GetTopLevel(this)?.RenderScaling ?? 1, notice);
+            if (pages.Count != 1) return NoticePlacement.MultiplePages;
+            if (pages[0].Notice is null) return NoticePlacement.NoSpace;
         }
-        finally
-        {
-            _leafMeasures = null;
-            _onePageOutcome = outcome;
-        }
+        finally { _onePageOutcome = outcome; }
 
-        _requestedInlineNotice = (model.ReadingScope, notice.Id);
+        _requestedInlineNotice = (_model.ReadingScope, notice.Id);
         QueueRefresh();
-        return true;
+        return NoticePlacement.Placed;
     }
 
     private void UpdateInlineNotice()
@@ -86,7 +101,8 @@ internal sealed partial class AdaptiveHomeworkBoard
         }
         if (notice is not null && _lastReplayPages is [{ Notice: { } inline }, ..] && !Equals(inline.Button.CommandParameter, notice))
         {
-            var content = inline.ActionOnly ? FitActionNoticeContent(notice, inline.Bounds)
+            var content = inline.Compact ? FitCompactNotice(notice, inline.Bounds, out _)
+                : inline.ActionOnly ? FitActionNoticeContent(notice, inline.Bounds)
                 : FitNoticeContent(notice, inline.Bounds, inline.IsSide, inline.Button.Padding, out _, out _) ?? NoticeReaderLink(notice);
             if (content is null)
             {
@@ -97,6 +113,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             inline.Button.Content = content;
             _lastInlineCandidate = notice;
             BindInlineNotice(inline, notice);
+            NoticeLayoutChanged?.Invoke();
         }
         else if (notice is not null && notice != _lastInlineCandidate && _lastReplayPages is [{ Notice: null }, ..])
         {
@@ -151,12 +168,24 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (best is { } previous && score.CompareTo(previous.Score) <= 0) continue;
 
             var page = WithInlineNotice(candidate, placement);
-            if (complete && body == baselineType) return page;
             best = (page, _onePageOutcome, score);
+            if (complete && body == baselineType) break;
         }
         if (best is { } fitted)
         {
             _onePageOutcome = fitted.Outcome;
+            // Reuse the winning rows and type size. Never shorten the notice to gain homework space.
+            if (notice.IsUrgent && fitted.Page.Notice is { IsSide: false, Bounds.Height: > CompactNoticeHeight } row &&
+                fitted.Page.Template == CompactSixTemplate.Id && fitted.Page.Cards.Any(IsShortened))
+            {
+                var bounds = new Rect(row.Bounds.X, row.Bounds.Y, row.Bounds.Width, CompactNoticeHeight);
+                if (MakeCompactNotice(notice, bounds, out int length) is { } compact && length >= fitted.Score.Length)
+                {
+                    var expanded = ExpandCompactRows(fitted.Page, compact, reserve);
+                    if (RetainsHomework(fitted.Page, expanded) && VisibleBodyLength(expanded) > VisibleBodyLength(fitted.Page))
+                        return expanded;
+                }
+            }
             return fitted.Page;
         }
 
@@ -235,7 +264,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             Label(notice.Metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, 1),
             Label(notice.DisplayTitle, 21, HeadingInk, FontWeight.SemiBold, 2),
-            Label("阅读全文 →", 13, Muted, FontWeight.Medium, 1)
+            Label("全文 ›", 13, Muted, FontWeight.Medium, 1)
         }
     };
 
@@ -275,14 +304,11 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         double width = bounds.Width - NoticeDistancePadding.Left - NoticeDistancePadding.Right - 2;
         double height = bounds.Height - NoticeDistancePadding.Top - NoticeDistancePadding.Bottom;
-        string original = notice.Content.Trim().ReplaceLineEndings("\n");
-        string source = FirstTextElements(original, NoticeMeasureLimit);
-        int end = LastNoticeSentenceEnd(source, source.Length, first: true);
-        if (end == 0 && source == original) end = original.Length;
-        if (end == 0 || width <= 0 || height <= 0) return null;
+        var sentence = FirstNoticeSentence(notice, out _);
+        if (sentence is null || width <= 0 || height <= 0) return null;
 
-        var more = Label(end < original.Length ? "节选 · 阅读全文 →" : "阅读全文 →", 15, Muted, FontWeight.Medium, 1);
-        var action = Label(source[..end].TrimEnd(), 21, Ink, FontWeight.Normal);
+        var more = Label("全文 ›", 15, Muted, FontWeight.Medium, 1);
+        var action = Label(sentence, 21, Ink, FontWeight.Normal);
         action.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
         // The notice strip immediately above already presents the title and priority.
         var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 16, Children = { action, more } };
@@ -301,6 +327,49 @@ internal sealed partial class AdaptiveHomeworkBoard
         placement.Region.BorderBrush = notice.IsUrgent ? NoticeUrgent : Gold;
     }
 
+    private static string? FirstNoticeSentence(SchoolNotice notice, out int end)
+    {
+        string original = notice.Content.Trim().ReplaceLineEndings("\n");
+        string source = FirstTextElements(original, NoticeMeasureLimit);
+        end = LastNoticeSentenceEnd(source, source.Length, first: true);
+        if (end == 0 && source == original) end = original.Length;
+        return end == 0 ? null : source[..end].TrimEnd();
+    }
+
+    private static TextBlock NoticeHeading(SchoolNotice notice, bool side)
+    {
+        string metadata = string.Join(" · ", new[] { $"{notice.PriorityLabel}通知", notice.Scope, notice.Source }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+        return Label(metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, side ? 2 : 1);
+    }
+
+    private InlineNoticePlacement? MakeCompactNotice(SchoolNotice notice, Rect bounds, out int length)
+    {
+        var content = FitCompactNotice(notice, bounds, out length);
+        return content is null ? null : BuildNoticePlacement(notice, bounds, content, NoticeRowPadding) with { Compact = true };
+    }
+
+    private static StackPanel? FitCompactNotice(SchoolNotice notice, Rect bounds, out int length)
+    {
+        double width = bounds.Width - NoticeRowPadding.Left - NoticeRowPadding.Right - 2;
+        double height = bounds.Height - NoticeRowPadding.Top - NoticeRowPadding.Bottom;
+        var sentence = FirstNoticeSentence(notice, out length);
+        if (sentence is null || !notice.IsUrgent) return null;
+        var heading = NoticeHeading(notice, false);
+        var action = Label(sentence, 18, Ink, FontWeight.Normal);
+        var more = Label("全文 ›", 13, Muted, FontWeight.Medium, 1);
+        heading.VerticalAlignment = more.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12,
+            Children = { heading, action, more } };
+        SetColumn(action, 1);
+        SetColumn(more, 2);
+        var content = new StackPanel { Children = { row } };
+        content.Measure(new Size(width, double.PositiveInfinity));
+        return content.DesiredSize.Height <= height && content.DesiredSize.Width <= width &&
+            new[] { heading, action, more }.All(label => label.TextLayout.TextLines is
+                [{ HasCollapsed: false, HasOverflowed: false }]) ? content : null;
+    }
+
     private static StackPanel? FitNoticeContent(SchoolNotice notice, Rect bounds, bool side, Thickness padding,
         out int visibleLength, out bool complete)
     {
@@ -310,10 +379,8 @@ internal sealed partial class AdaptiveHomeworkBoard
         double height = bounds.Height - padding.Top - padding.Bottom;
         if (width <= 0 || height <= 0) return null;
         var content = new StackPanel { Spacing = 4 };
-        string prefix = $"{notice.PriorityLabel}通知";
-        string metadata = string.Join(" · ", new[] { prefix, notice.Scope, notice.Source }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        var heading = Label(metadata, 12, notice.IsUrgent ? NoticeUrgent : Gold, FontWeight.SemiBold, side ? 2 : 1);
-        var more = Label("节选 · 阅读全文 →", 13, Muted, FontWeight.Medium, 1);
+        var heading = NoticeHeading(notice, side);
+        var more = Label("全文 ›", 13, Muted, FontWeight.Medium, 1);
         if (side)
         {
             content.Children.Add(heading);
@@ -354,7 +421,6 @@ internal sealed partial class AdaptiveHomeworkBoard
         visibleLength = end;
 
         body.Text = source[..end].TrimEnd();
-        more.Text = complete ? "阅读全文 →" : "节选 · 阅读全文 →";
         content.Children.Insert(side ? content.Children.Count - 1 : content.Children.Count, body);
         content.Measure(new Size(width, double.PositiveInfinity));
         return content.DesiredSize.Height <= height ? content : null;
@@ -395,6 +461,27 @@ internal sealed partial class AdaptiveHomeworkBoard
         return end;
     }
 
+    private Layout ExpandCompactRows(Layout original, InlineNoticePlacement compact, double reserve)
+    {
+        double saved = original.Notice!.Bounds.Height - compact.Bounds.Height;
+        double first = Math.Floor(saved / 2);
+        return original with { Notice = compact, Cards = original.Cards.Select((slot, i) =>
+        {
+            var rect = slot.Bounds;
+            bool top = i < CompactSixTemplate.RowSizes[0];
+            var enlarged = slot with { Bounds = new Rect(rect.X, rect.Y - (top ? saved : saved - first),
+                rect.Width, rect.Height + (top ? first : saved - first)) };
+            if (!IsShortened(slot)) return enlarged;
+            var spec = ((HomeworkCardButton)slot.Button).Spec;
+            return FitPreviewInSlot(spec.Card, spec.Density, enlarged, reserve);
+        }).ToArray() };
+    }
+
+    private static int VisibleBodyLength(Layout page) => page.Cards
+        .SelectMany(slot => HomeworkLabels(slot.Button))
+        .Where(label => label.IsBody && label.Complete)
+        .Sum(label => label.Text.TrimEnd('…').Length);
+
     private static bool RetainsHomework(Layout baseline, Layout candidate)
     {
         if (baseline.Cards.Count != candidate.Cards.Count) return false;
@@ -402,19 +489,17 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             var before = original.Button;
             var after = candidate.Cards.FirstOrDefault(slot =>
-                Equals(slot.Button.CommandParameter, before.CommandParameter)).Button;
-            if (after is null || (!IsPreview(before) && IsPreview(after))) return false;
+                Equals(slot.Button.CommandParameter, before.CommandParameter));
+            if (after.Button is null || (!IsShortened(original) && IsShortened(after))) return false;
 
             var previous = HomeworkLabels(before).ToLookup(label => label.IsBody);
-            var next = HomeworkLabels(after).ToLookup(label => label.IsBody);
+            var next = HomeworkLabels(after.Button).ToLookup(label => label.IsBody);
             return previous[true].Count() <= next[true].Count() && previous[true].Zip(next[true]).All(pair =>
                        (!pair.First.Complete || pair.Second.Complete) &&
                        pair.Second.Text.StartsWith(pair.First.Text.TrimEnd('…'), StringComparison.Ordinal)) &&
                    previous[false].All(label => next[false].Any(candidateLabel =>
                        candidateLabel.Text == label.Text && (!label.Complete || candidateLabel.Complete)));
         });
-
-        static bool IsPreview(Button button) => AutomationProperties.GetName(button)?.Contains("预览", StringComparison.Ordinal) == true;
     }
 
     private static IEnumerable<(string Text, bool IsBody, bool Complete, double FontSize)> HomeworkLabels(Control control)
@@ -423,7 +508,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             string? text = label.Inlines is { Count: > 0 } inlines ? inlines.Text : label.Text;
             bool isBody = label.Classes.Contains("homework-paragraph");
-            if (!string.IsNullOrWhiteSpace(text) && (isBody || text is not ("阅读全文 →" or "阅读全文 · 需带 →" or "预览 · 阅读全文 →")))
+            if (!string.IsNullOrWhiteSpace(text) && (isBody || text != "全文 ›"))
                 yield return (text, isBody, label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed), label.FontSize);
         }
         IEnumerable<Control> children = control switch
@@ -438,5 +523,5 @@ internal sealed partial class AdaptiveHomeworkBoard
             yield return childLabel;
     }
 
-    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool ActionOnly = false);
+    private sealed record InlineNoticePlacement(Border Region, Button Button, Rect Bounds, bool IsSide, bool ActionOnly = false, bool Compact = false);
 }

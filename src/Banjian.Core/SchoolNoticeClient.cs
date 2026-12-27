@@ -29,11 +29,23 @@ public sealed record SchoolAssignment(string Id, string SubjectId, string Subjec
     DateTimeOffset PublishAt)
 {
     public SchoolPublicationIdentity? Publication { get; init; }
+    public string Correction { get; init; } = "";
+    public bool NoHomework { get; init; }
+    public bool ConflictingHomework { get; init; }
+}
+
+public sealed record SchoolPreparation(string PublicationId, DateOnly BoardDate, DateOnly Date,
+    string Subject, string CourseGroups, string Items)
+{
+    // Only compare known single destinations within the current screen's scope.
+    public string? SingleWorkspaceId { get; init; }
 }
 
 public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
     DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt)
 {
+    public IReadOnlyList<SchoolPreparation> Preparations { get; init; } = [];
+    public bool IncludesPreparations { get; init; }
     public DateTimeOffset ObservedAt { get; init; } = GeneratedAt;
 }
 
@@ -86,6 +98,10 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
     {
         var notices = new List<SchoolNotice>();
         var assignments = new List<SchoolAssignment>();
+        var visibleTargets = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var preparations = new List<(SchoolPreparation Item, DateTimeOffset Published)>();
+        bool? includesPreparations = null;
+        int? expectedCount = null;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var cursors = new HashSet<string>(StringComparer.Ordinal);
         HashSet<string>? scope = null;
@@ -97,7 +113,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         for (int page = 0; page < MaxPages; page++)
         {
             using JsonDocument document = await Send(origin, HttpMethod.Get,
-                $"feed?boardDate={date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&limit={PageSize}&afterId={Uri.EscapeDataString(cursor)}", session.Token, null, cancellation).ConfigureAwait(false);
+                $"feed?boardDate={date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&includePreparations=true&limit={PageSize}&afterId={Uri.EscapeDataString(cursor)}", session.Token, null, cancellation).ConfigureAwait(false);
             JsonElement result = document.RootElement.GetProperty("data");
             if (ReadDate(RequiredString(result, "boardDate")) != date)
                 throw new InvalidDataException("服务端返回了其他日期的作业板。");
@@ -108,6 +124,19 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             if (scope is not null && !scope.SetEquals(pageScope))
                 throw new SchoolNoticeException(HttpStatusCode.Conflict, "BOARD_SCOPE_CHANGED");
             scope = pageScope;
+            bool hasFlag = result.TryGetProperty("includesPreparations", out var flag);
+            if (hasFlag && flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("需带清单的读取范围格式不正确。");
+            bool extended = hasFlag && flag.GetBoolean();
+            if (includesPreparations.HasValue && extended != includesPreparations.Value)
+                throw new InvalidDataException("需带清单的读取范围发生变化。");
+            includesPreparations = extended;
+            if (result.TryGetProperty("total", out var total))
+            {
+                if (total.ValueKind != JsonValueKind.Number || !total.TryGetInt32(out int count) || count < 0 || expectedCount is { } previousCount && count != previousCount)
+                    throw new InvalidDataException("作业板分页数量发生变化。");
+                expectedCount = count;
+            }
             generatedAt = result.GetProperty("generatedAt").GetDateTimeOffset();
             long timestamp = _time.GetTimestamp();
             var receivedAt = _time.GetUtcNow();
@@ -134,16 +163,36 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                 string type = RequiredString(item, "type");
                 if (type == "NOTICE" && ReadNotice(item, id, scope) is { } notice)
                     notices.Add(notice);
-                else if (type == "ASSIGNMENT" &&
-                    ReadDate(RequiredString(item, "boardDate")) == date &&
-                    ReadAssignment(item, id, scope, origin, session, date) is { } assignment)
-                    assignments.Add(assignment);
+                else if (type == "ASSIGNMENT")
+                {
+                    var sourceDate = ReadDate(RequiredString(item, "boardDate"));
+                    if (sourceDate != date && !extended) continue;
+                    if (ReadAssignment(item, id, scope, origin, session, sourceDate, out var targets) is not { } assignment) continue;
+                    if (sourceDate == date)
+                    {
+                        assignments.Add(assignment);
+                        visibleTargets.Add(id, targets);
+                    }
+                    if (assignment.BringDate is { } day && day >= date && !string.IsNullOrWhiteSpace(assignment.Bring))
+                        preparations.Add((new(id, sourceDate, day, assignment.Subject, assignment.CourseGroups,
+                            assignment.Bring) { SingleWorkspaceId = targets.Length == 1 ? targets[0] : null }, assignment.PublishAt));
+                }
             }
             string? nextCursor = result.GetProperty("nextAfterId").GetString();
             if (nextCursor is null)
             {
+                if (expectedCount is { } expected && seen.Count != expected)
+                    throw new InvalidDataException("作业板分页尚未完整返回。");
+                var current = assignments.Where(item => item.PublishAt <= generatedAt).ToArray();
+                // Mark both sides of a disagreement. A board may show them on separate pages.
+                var conflicts = current.SelectMany(item => visibleTargets[item.Id]
+                        .Select(target => (item.SubjectId, target, item.NoHomework)))
+                    .GroupBy(row => (row.SubjectId, row.target))
+                    .Where(group => group.Any(row => row.NoHomework) && group.Any(row => !row.NoHomework))
+                    .Select(group => group.Key).ToHashSet();
                 return new(date,
-                    assignments.Where(item => item.PublishAt <= generatedAt)
+                    current.Select(item => visibleTargets[item.Id].Any(target => conflicts.Contains((item.SubjectId, target)))
+                            ? item with { ConflictingHomework = true } : item)
                         .OrderBy(item => item.CourseGroups.Length > 0)
                         .ThenBy(item => item.DueAt ?? DateTimeOffset.MaxValue)
                         .ThenBy(item => item.PublishAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
@@ -151,7 +200,13 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                         (item.ExpiresAt is null || item.ExpiresAt > estimate))
                     .OrderByDescending(item => PriorityWeight(item.Priority))
                     .ThenByDescending(item => item.PublishAt).ThenBy(item => item.Id, StringComparer.Ordinal).ToArray(),
-                    generatedAt, transition) { ObservedAt = estimate };
+                    generatedAt, transition)
+                {
+                    ObservedAt = estimate,
+                    IncludesPreparations = extended,
+                    Preparations = preparations.Where(p => p.Published <= generatedAt).Select(p => p.Item)
+                        .OrderBy(p => p.Date).ThenBy(p => p.BoardDate).ThenBy(p => p.PublicationId, StringComparer.Ordinal).ToArray()
+                };
             }
             if (rows != PageSize || nextCursor != lastId || !cursors.Add(nextCursor))
                 throw new InvalidDataException("作业板分页位置不正确。");
@@ -212,8 +267,9 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
     }
 
     private static SchoolAssignment? ReadAssignment(JsonElement item, string id, HashSet<string> scope,
-        Uri origin, SchoolScreenSession session, DateOnly boardDate)
+        Uri origin, SchoolScreenSession session, DateOnly boardDate, out string[] workspaces)
     {
+        workspaces = [];
         JsonElement[] linkedTargets = item.GetProperty("targets").EnumerateArray()
             .Where(target => scope.Contains(RequiredString(target, "workspaceId")))
             .ToArray();
@@ -228,15 +284,22 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         string text = OptionalString(item, "content") ?? "";
         if (OptionalString(metadata, "kind") == "NO_HOMEWORK" && string.IsNullOrWhiteSpace(text)) text = "今日无作业";
         string? bringDate = OptionalString(preparation, "date");
+        workspaces = linkedTargets.Select(target => RequiredString(target, "workspaceId"))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var assignment = new SchoolAssignment(id, subjectId, RequiredString(subject, "name"), OptionalString(item, "title") ?? "",
             text, groups, OptionalTime(item, "dueAt"), OptionalString(metadata, "optionalContent") ?? "",
             OptionalString(preparation, "text") ?? "", TryReadDate(bringDate, out var date) ? date : null,
-            OptionalString(metadata, "submission") ?? "", item.GetProperty("publishAt").GetDateTimeOffset());
+            OptionalString(metadata, "submission") ?? "", item.GetProperty("publishAt").GetDateTimeOffset())
+        {
+            Correction = OptionalString(metadata, "correctionReason") ?? "",
+            NoHomework = OptionalString(metadata, "kind") == "NO_HOMEWORK" &&
+                metadata.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number &&
+                version.TryGetInt32(out int number) && number == 1 && OptionalString(item, "title") == "今日无作业" &&
+                text == "本日该科目无作业。" && OptionalTime(item, "dueAt") is null
+        };
         if (item.TryGetProperty("revision", out var revisionValue) && revisionValue.ValueKind == JsonValueKind.Number &&
             revisionValue.TryGetInt32(out int revision) && revision > 0 && IsPublicationRouteId(id))
         {
-            var workspaces = linkedTargets.Select(target => RequiredString(target, "workspaceId"))
-                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             assignment = assignment with
             {
                 Publication = new(id, subjectId, boardDate, session.SchoolId, session.BindingId,

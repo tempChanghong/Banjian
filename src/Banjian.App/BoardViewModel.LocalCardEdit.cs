@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Windows.Input;
 using Banjian.Core;
 
 namespace Banjian;
@@ -17,8 +18,105 @@ internal sealed partial class BoardViewModel
     private SchoolEntryChoice? CardEditChoice => _schoolCardEdit?.Choice ?? _localCardEdit?.Choice;
     private SchoolEntryDraft? CardEditDraft => IsSchoolCardEditing ? SchoolCardDraft : LocalCardDraft;
 
-    public bool CanEditBoardCard(BoardCard card) => _schoolNotices ? CanOpenSchoolCardEdit(card) :
+    public bool CanEditBoardCard(BoardCard card) => _schoolNotices ? CanOpenSchoolCardEdit(card) : !PreviewReadOnly &&
         _boardDate == TrialBoard.Scope.Date && _localBoardEdits is not null && FindLocalCardChoice(card) is not null;
+
+    public bool ShowDetailEdit => !_readingPreparations && !IsStudyCompanion && !IsStudyEdit && !PreviewReadOnly &&
+        Detail is { } card && AllCards.Contains(card) && CanEditBoardCard(card);
+
+    public sealed record EditOption(BoardCard Card, string Label, string Summary);
+    public IReadOnlyList<EditOption> EditOptions { get; private set; } = [];
+    public bool PickingExisting { get; private set; }
+    private BoardReadingScope _pickerScope;
+    private bool CanSelectExisting => !IsEditingBoardCard && !IsStudyCompanion && !IsStudyEdit &&
+        !PreviewReadOnly && !HasLiveJob && !ShowLiveRecovery && !LiveDestinationNeedsConfirmation &&
+        _liveWorkspace?.Scope.Date == _boardDate;
+    private bool MayPickExisting => EntryOpen && CanSelectExisting &&
+        (Editing || (ShowNewEntryAction && !HasLiveDraftStorageError));
+    public bool ShowBoardEditAction => !LiveComposerCompact && ShowNewEntryAction && CanSelectExisting && !HasLiveDraftStorageError &&
+        AllCards.Any(CanEditBoardCard);
+    public string PickerReturnLabel => _section == Section.BoardPicker ? "返回作业板" : "返回录入";
+    public ICommand OpenBoardEditsCommand { get; private set; } = null!;
+    public bool ShowExistingAction => Editing && MayPickExisting && !LiveComposerCompact &&
+        !HasLiveDraftStorageError && EditOptions.Count > 0;
+    public ICommand PickExistingCommand { get; private set; } = null!;
+    public ICommand EditExistingCommand { get; private set; } = null!;
+    public ICommand ReturnToEntryCommand { get; private set; } = null!;
+
+    private void InitializeExistingEdits()
+    {
+        OpenBoardEditsCommand = Command(_ =>
+        {
+            if (!FlushDrafts() || !ShowBoardEditAction) return;
+            SchoolEditFocusPublicationId = null;
+            SetLiveSaveNotice("");
+            _pickerScope = ReadingScope;
+            ChangeSection(Section.BoardPicker);
+        }, _ => !EntryOpen && !NoticeCenterOpen && !HistoryOpen && !HasDetail && ShowBoardEditAction);
+        PickExistingCommand = Command(_ =>
+        {
+            if (!FlushDrafts()) return;
+            _pickerScope = ReadingScope;
+            SetPickingExisting(true);
+        }, _ => !PickingExisting && ShowExistingAction);
+        ReturnToEntryCommand = Command(_ => LeaveExistingPicker(byUser: true), _ => PickingExisting);
+        EditExistingCommand = Command(value =>
+        {
+            var option = (EditOption)value!;
+            if (!FlushDrafts()) { LeaveExistingPicker(); return; }
+            // Keep the new-entry draft in its own workspace. Never copy it to the selected publication.
+            if (Editing) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
+            _choosingDestination = false;
+            _confirmRetry = null;
+            OpenBoardCard(option.Card, fromPicker: true);
+        }, value => PickingExisting && MayPickExisting && _pickerScope == ReadingScope && value is EditOption row &&
+            EditOptions.Any(current => ReferenceEquals(current, row)) && CanEditBoardCard(row.Card));
+    }
+
+    private void LeaveExistingPicker(bool byUser = false)
+    {
+        if (!PickingExisting) return;
+        if (_section == Section.BoardPicker)
+        {
+            if (byUser) LiveEntryClosingByUser?.Invoke();
+            ChangeSection(Section.Board);
+        }
+        else SetPickingExisting(false);
+    }
+
+    private void SetPickingExisting(bool value)
+    {
+        if (PickingExisting == value) return;
+        PickingExisting = value;
+        Changed(nameof(PickingExisting));
+        Changed(nameof(CanPublishLive));
+        Changed(nameof(LiveComposerWidth));
+        RaiseCommandStates();
+    }
+
+    private void RefreshEditOptions()
+    {
+        Changed(nameof(ShowDetailEdit));
+        var rows = new List<EditOption>();
+        if (EntryOpen && !IsEditingBoardCard && !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit)
+        {
+            foreach (var card in AllCards)
+            {
+                int position = PublicationNumber(card);
+                if (!CanEditBoardCard(card)) continue;
+                string label = string.IsNullOrWhiteSpace(card.Group) ? card.Subject : $"{card.Subject} · {card.Group}";
+                if (position > 0) label += $" · 第 {position} 条";
+                string summary = string.IsNullOrWhiteSpace(card.Body) ? card.Title : card.Body;
+                if (string.IsNullOrWhiteSpace(summary)) summary = card.Bring.Length > 0 ? $"需带 {card.Bring}" : "今日无作业";
+                rows.Add(new(card, label, summary.ReplaceLineEndings(" ")));
+            }
+        }
+        EditOptions = rows;
+        Changed(nameof(EditOptions));
+        Changed(nameof(ShowExistingAction));
+        Changed(nameof(ShowBoardEditAction));
+        if (rows.Count == 0 || _pickerScope != ReadingScope) LeaveExistingPicker();
+    }
 
     private void LoadLocalCardEdits()
     {
@@ -27,8 +125,9 @@ internal sealed partial class BoardViewModel
         RunLocal(() => _localBoardEdits = new(_entryProfile, TrialBoard.Scope.Date, _entryPreview), clearFeedback: false);
     }
 
-    private static SchoolEntryChoice? FindLocalCardChoice(BoardCard card)
+    private SchoolEntryChoice? FindLocalCardChoice(BoardCard card)
     {
+        if (IsDesignBoard) return DesignBoardSample.EditTarget(card);
         var sample = TrialBoard.Cards.FirstOrDefault(item => item.SubjectId == card.SubjectId && item.Group == card.Group);
         if (sample is null) return null;
         return SchoolEntryPreview.Context.Choices.FirstOrDefault(choice => choice.SubjectId == card.SubjectId &&
@@ -36,9 +135,10 @@ internal sealed partial class BoardViewModel
             new(card.SubjectId, card.Subject, SchoolEntryPreview.Context.ClassId, SchoolEntryPreview.Screen.Session!.ClassName, false);
     }
 
-    private void OpenBoardCard(BoardCard card)
+    private void OpenBoardCard(BoardCard card, bool fromPicker = false)
     {
-        if (EntryOpen || NoticeCenterOpen || !AllCards.Contains(card)) return;
+        if (PreviewReadOnly || NoticeCenterOpen || HistoryOpen || !AllCards.Contains(card)) return;
+        if (fromPicker ? !MayPickExisting || !CanEditBoardCard(card) : EntryOpen) return;
         if (_schoolNotices && CanOpenSchoolCardEdit(card))
         {
             OpenSchoolCardEdit(card);
@@ -50,7 +150,9 @@ internal sealed partial class BoardViewModel
             return;
         }
 
-        _localCardEdit = new(choice, CreateLocalCardDraft(card, choice));
+        // Board labels omit the year and seconds. Only sample cards without
+        // a saved record need to seed an editor from their display text.
+        _localCardEdit = new(choice, _localBoardEdits!.AppliedFor(choice) ?? CreateLocalCardDraft(card, choice));
         OpenEntry();
     }
 

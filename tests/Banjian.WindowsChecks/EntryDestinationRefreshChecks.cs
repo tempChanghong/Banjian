@@ -47,12 +47,15 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.LiveTargets.Count == 2);
                 await Invoke(Named<Button>(window, "OpenEntry"));
 
-                var editor = Named<TextBox>(window, "LiveAssignmentEditor");
+                var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
                 var save = Named<Button>(window, "LivePublish");
                 var footer = Named<Border>(window, "LiveFooter");
                 var groupB = DestinationButton("b");
+                await Invoke(Named<Button>(window, "LiveGoToTarget"));
+                Require(DestinationButton("a").IsFocused && model.EditableLiveSelection is null,
+                    "The footer focuses the first teaching group without choosing it", checks);
                 Require(model.LiveTargets.All(target => !target.IsSelected) && model.EditableLiveSelection is null &&
-                        !editor.IsEffectivelyEnabled && !save.IsEffectivelyEnabled &&
+                        !editor.IsEffectivelyVisible && !editor.IsEffectivelyEnabled && !save.IsEffectivelyEnabled &&
                         !model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,
                     "With multiple teaching groups, nothing is selected or publishable before an explicit choice", checks);
                 await Snapshot(window, output, "00-awaiting-teaching-group-840x600.png");
@@ -80,8 +83,24 @@ internal static partial class DesktopChecks
                         model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0,
                     "Only a valid B draft enables Save and choosing the group sends nothing", checks);
                 await Snapshot(window, output, "00-teaching-group-b-save-ready.png");
+                await Invoke(Named<Button>(window, "LiveSwitchDestination"));
+                Require(!editor.IsEffectivelyVisible && !save.IsEffectivelyEnabled &&
+                        !model.PublishLiveCommand.CanExecute(null) && feed.PublicationAttempts == 0 &&
+                        DestinationButton("b").IsFocused && VisibleText(DestinationButton("b")).Any(t => Text(t) == "有草稿") &&
+                        !VisibleText(DestinationButton("a")).Any(t => Text(t) == "有草稿"),
+                    "The low picker shows the saved draft on B only and blocks publishing until the choice is confirmed", checks);
+                await Snapshot(window, output, "00-switch-group.png");
+                await Invoke(DestinationButton("b"));
+                Require(editor.IsEffectivelyVisible && editor.Text == draftB && save.IsEffectivelyEnabled,
+                    "Choosing the current group resumes its draft", checks);
+                await Invoke(Named<Button>(window, "LiveSwitchDestination"));
                 await Invoke(DestinationButton("a"));
+                Require(editor.Text == "" && !save.IsEffectivelyEnabled, "Switching from B to A starts with A's own empty body", checks);
                 editor.Text = draftA;
+                model.OptionalText = "选读第三节";
+                model.BringText = "直尺";
+                model.BringDateText = "2030-04-01";
+                model.SetCustomDueAt(new DateOnly(2030, 4, 2), 8, 15);
                 Require(model.EditableLiveSelection?.TargetId == "a" && save.IsEffectivelyEnabled,
                     "Both groups have drafts and A is the active publishable destination", checks);
                 var scope = model.EditableLiveSelection!.Value.Scope;
@@ -98,6 +117,17 @@ internal static partial class DesktopChecks
                 Require(DestinationButton("b").IsEffectivelyEnabled,
                     "The single surviving group is still an explicit destination button", checks);
                 await Snapshot(window, output, "01-readonly-original-draft.png");
+                foreach (var (id, expected) in new[] { ("LiveOptional", "选读第三节"), ("LiveBring", "直尺"), ("LiveBringDate", "2030-04-01") })
+                {
+                    var field = Named<TextBox>(window, id);
+                    field.SelectAll();
+                    Require(field.IsReadOnly && field.IsEffectivelyEnabled && field.SelectedText == expected,
+                        $"{id} remains selectable and read-only after losing the group", checks);
+                }
+                var deadline = Named<SelectableTextBlock>(window, "LiveReviewedDeadline");
+                Require(deadline.Text?.Contains("2030年4月2日 08:15") == true, "A held draft exposes the complete deadline for copying", checks);
+                deadline.BringIntoView();
+                await Snapshot(window, output, "01b-readonly-fields.png");
                 model.EditorText += "，刷新后不能错写";
                 Require(model.FlushDrafts(), "The held drafts flush without error", checks);
                 VerifyStoredDrafts();

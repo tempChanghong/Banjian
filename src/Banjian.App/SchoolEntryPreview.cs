@@ -24,6 +24,9 @@ internal static class SchoolEntryPreview
     public static BoardViewModel CreateBoard(string profile) =>
         new(profile, OfflineClient, trialCards: null, TimeProvider.System, entryPreview: true);
 
+    public static BoardViewModel CreateDesignBoard(string profile) =>
+        new(profile, OfflineClient, DesignBoardSample.Cards, TimeProvider.System, entryPreview: true);
+
     internal sealed record LegacyDemo(SchoolEntryDraft[] Drafts, Publication[] Publications);
 
     public static LegacyDemo ReadLegacyDemo(string profile)

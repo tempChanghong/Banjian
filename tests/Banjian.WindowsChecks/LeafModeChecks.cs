@@ -7,8 +7,89 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    private static async Task CheckDistanceProgression(string profile, string output, List<string> checks)
+    {
+        foreach (var (sample, width, height, maxPages) in new[]
+        {
+            ("daily-one", 1280, 720, 1), ("daily-two", 1706, 1018, 1), ("daily-5-mixed", 1706, 1018, 1),
+            ("daily-three", 840, 600, 2), ("daily-6-short", 840, 600, 3)
+        })
+        {
+            var cards = LayoutSamples().Single(s => s.Name == sample).Cards;
+            var (window, model) = await Open(Path.Combine(profile, "distance-" + sample), width, height,
+                BoardPresentation.Spread, trialCards: cards, startReplay: true);
+            try
+            {
+                var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                if (sample == "daily-5-mixed")
+                {
+                    // Simulate fresh content arriving in distance mode before the
+                    // overview has been measured. The cached plan may be smaller.
+                    model.BoardDistanceCommand.Execute(null);
+                    board.StartLayoutReplay(true);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                    model.BoardOnePageCommand.Execute(null);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                }
+                var initial = ReadTypography(window);
+                var overview = await ReadPages("overview");
+                model.BoardDistanceCommand.Execute(null);
+                var standard = await ReadPages("standard");
+                model.UseLargeBoardDistanceTextCommand.Execute(null);
+                var large = await ReadPages("large");
+                Require(overview.All(p => standard[p.Key] >= p.Value && large[p.Key] >= standard[p.Key]) &&
+                        (sample != "daily-one" || large.Values.Single() > standard.Values.Single()),
+                    $"{sample}: every publication keeps or increases its body size, including across page breaks", checks);
+                model.UseStandardBoardDistanceTextCommand.Execute(null);
+                var again = await ReadPages("standard-again");
+                Require(standard.All(p => again[p.Key] == p.Value),
+                    $"{sample}: returning to standard restores its type sizes", checks);
+                model.BoardOnePageCommand.Execute(null);
+                await WaitForLayout();
+                await WaitForNotice(() => !board.IsBoardAnimating);
+                var returned = ReadTypography(window);
+                Require(initial.Slots.SequenceEqual(returned.Slots) && initial.BodySizes.SequenceEqual(returned.BodySizes),
+                    $"{sample}: changing presets preserves the original overview", checks);
+
+                async Task<Dictionary<string, double>> ReadPages(string mode)
+                {
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                    var plan = board.CaptureLayoutReplay();
+                    var sizes = new Dictionary<string, double>();
+                    for (int i = 0; i < plan.Pages.Length; i++)
+                    {
+                        int page = (plan.CurrentPage + i) % plan.Pages.Length;
+                        while (board.CaptureLayoutReplay().CurrentPage != page)
+                        {
+                            int before = board.CaptureLayoutReplay().CurrentPage;
+                            bool next = before < page;
+                            await Invoke(Named<Button>(window, next ? "NextBoardPage" : "PreviousBoardPage"));
+                            await WaitForNotice(() => !board.IsBoardAnimating && board.CaptureLayoutReplay().CurrentPage != before);
+                        }
+                        Require(ReadTypography(window).InkFits && CoversCanvas(window),
+                            $"{sample} {mode} page {page + 1} fits the board", checks);
+                        foreach (var button in CardButtons(window))
+                            sizes.Add(((BoardCard)button.CommandParameter!).RecordId, VisibleText(button)
+                                .Where(t => t.Classes.Contains("homework-paragraph")).Min(t => t.FontSize));
+                        if (sample == "daily-one" && mode != "standard-again")
+                            await Snapshot(window, output, $"distance-single-{mode}.png");
+                    }
+                    Require(plan.Pages.Length <= maxPages && plan.Pages.SelectMany(p => p.Slots).All(s => !s.Preview) &&
+                            sizes.Keys.ToHashSet().SetEquals(cards.Select(c => c.RecordId)),
+                        $"{sample} {mode}: full text in {plan.Pages.Length} page(s), minimum {sizes.Values.Min()} DIP", checks);
+                    return sizes;
+                }
+            }
+            finally { window.Close(); }
+        }
+    }
+
     private static async Task CheckOnePageBoundary(string profile, string output, List<string> checks)
     {
+        await CheckDistanceProgression(profile, output, checks);
         OnePageMeasure[][] measured = [[new(65, 20), new(62, 21)], [new(55, 15)]];
         Require(OnePagePacking.Choose(measured, 85) is [false, false, true] &&
                 OnePagePacking.Choose(measured, 34) is null,
@@ -17,7 +98,31 @@ internal static partial class DesktopChecks
         await CheckPreviewTierPriority(profile, output, checks);
 
         var subjects = LayoutSamples().Single(s => s.Name == "multi-long-readable").Cards;
-        var longAssignment = subjects[0] with { BringDate = "12 月 1 日" };
+        // The spanning layout now fits the former six-paragraph preview in full.
+        string five = LayoutSamples().Single(s => s.Name == "multi-long-page-turn").Cards[0].Body;
+        string paragraph = five.Split("\n\n")[0];
+        var longAssignment = subjects[0] with
+        {
+            Body = five + "\n\n" + paragraph,
+            BringDate = "12 月 1 日"
+        };
+        subjects[0] = longAssignment;
+        var formerLimit = await Open(Path.Combine(profile, "variable-boundary"), 1280, 720, BoardPresentation.Spread,
+            trialCards: subjects, startReplay: true, layoutModes: true);
+        try
+        {
+            var plan = formerLimit.Window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().CaptureLayoutReplay();
+            await Snapshot(formerLimit.Window, output, "variable-boundary.png");
+            Require(plan.OnePageOutcome == "full" && plan.Pages is [{ Slots.Length: 6 }] &&
+                    plan.Pages[0].Slots.All(s => !s.Preview) && CoversCanvas(formerLimit.Window) &&
+                    UnexpectedBodyBreaks(formerLimit.Window) == 0,
+                "The former preview boundary shows all six paragraphs and the neighboring subjects", checks);
+        }
+        finally { formerLimit.Window.Close(); }
+
+        // Keep a genuinely longer entry for excerpt and reader focus coverage.
+        subjects = subjects.ToArray();
+        longAssignment = longAssignment with { Body = longAssignment.Body + "\n\n" + paragraph };
         subjects[0] = longAssignment;
         var (window, model) = await Open(Path.Combine(profile, "mode-switch"), 1280, 720, BoardPresentation.Spread,
             trialCards: subjects, startReplay: true, layoutModes: true);
@@ -30,7 +135,7 @@ internal static partial class DesktopChecks
                 "One-page mode keeps all subject headings and shortens only the subjects needed to fit", checks);
             Require(CardButtons(window).All(button => button.CommandParameter is BoardCard card &&
                     (!card.HasDeadline || button.GetVisualDescendants().OfType<TextBlock>().Any(text =>
-                        text.Text == card.Deadline && text.FontSize >= 12 && IsCompleteText([text], card.Deadline)))),
+                        text.Text == card.BoardDeadline && text.FontSize >= 12 && IsCompleteText([text], card.BoardDeadline)))),
                 "One-page previews retain the fully visible deadline at its type floor", checks);
 
             Button WidePreview() => CardButtons(window).Single(button => Equals(button.CommandParameter, longAssignment));
@@ -47,8 +152,8 @@ internal static partial class DesktopChecks
                     excerpt.EndsWith('。') && longAssignment.Body.StartsWith(excerpt, StringComparison.Ordinal),
                 "The wide long-work preview fills spare height with more than three fitted lines of complete original text", checks);
             Require(previewLabels.Any(text => Text(text).Contains(longAssignment.Bring, StringComparison.Ordinal) && FitsPreview(text)) &&
-                    previewLabels.Any(text => Text(text).Contains(longAssignment.BringDate, StringComparison.Ordinal) && FitsPreview(text)) &&
-                    previewLabels.Any(text => Text(text).Contains("阅读全文", StringComparison.Ordinal) && FitsPreview(text)),
+                    previewLabels.Any(text => Text(text) == longAssignment.BoardBring && FitsPreview(text)) &&
+                    HasReadingCue(preview),
                 "The wide long-work preview keeps its fully visible carry item, carry date and reader entry", checks);
             await Snapshot(window, output, "same-board-one-page.png");
 
@@ -139,8 +244,7 @@ internal static partial class DesktopChecks
             var replay = board.CaptureLayoutReplay();
             Require(replay.OnePageOutcome == "overflow-pages" && replay.Pages.Length > 1 &&
                     replay.Pages.SelectMany(p => p.Slots).Count() == 80 &&
-                    crowded.Window.GetVisualDescendants().OfType<TextBlock>().Any(t =>
-                        t.IsEffectivelyVisible && (t.Text ?? "").StartsWith("一页放不下", StringComparison.Ordinal)),
+                    HasPageCounter(crowded.Window, replay.Pages.Length),
                 "When subject headings cannot fit, explicit overflow pages retain every subject", checks);
             await Snapshot(crowded.Window, output, "one-page-overflow.png");
         }
@@ -170,7 +274,7 @@ internal static partial class DesktopChecks
                     CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
                 "A compact preview keeps the other three assignments complete and in order on the narrow board", checks);
             var preview = CardButtons(window).Single(button => Equals(button.CommandParameter, cards[^1]));
-            Require(VisibleText(preview).Any(text => Text(text).Contains("阅读全文", StringComparison.Ordinal)),
+            Require(HasReadingCue(preview),
                 "The compact preview keeps a visible full-text action", checks);
             await Snapshot(window, output, "preview-tier-narrow.png");
             await Invoke(preview);
@@ -248,13 +352,17 @@ internal static partial class DesktopChecks
                 var paragraphs = buttons.SelectMany(VisibleText)
                     .Where(text => text.Classes.Contains("homework-paragraph")).ToArray();
                 bool deadlinesFit = buttons.All(button => button.CommandParameter is BoardCard card &&
-                    (!card.HasDeadline || IsCompleteText(VisibleText(button), card.Deadline)));
+                    (!card.HasDeadline || IsCompleteText(VisibleText(button), card.BoardDeadline)));
                 if (cards.Length > 0) await Snapshot(window, output, name + ".png");
                 if (scenario == "composition-short-1" && width == 1280)
                 {
                     var button = buttons.Single();
-                    var deadline = VisibleText(button).Single(text => text.Text == cards[0].Deadline);
-                    Record(button.Content is StackPanel column && column.Bounds.Width is > 640 and <= 691 &&
+                    Record(paragraphs.Min(p => p.FontSize) >= 38 &&
+                            button.Content is Control content && BoundsIn(content, button).Top / button.Bounds.Height is > .18 and < .42,
+                        "A short single subject uses larger type and shares the free space above and below");
+                    var deadline = button.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Classes.Contains("board-deadline"));
+                    Record(VisibleText(deadline).Any(t => t.Text == cards[0].BoardDeadline) &&
+                            button.Content is StackPanel column && column.Bounds.Width is > 640 and <= 691 &&
                             deadline.TranslatePoint(default, column) is { } position &&
                             Math.Abs(position.X + deadline.Bounds.Width - column.Bounds.Width) <= 2,
                         "The single-subject deadline aligns to the bounded reading column");

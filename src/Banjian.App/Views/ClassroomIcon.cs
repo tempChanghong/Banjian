@@ -17,6 +17,19 @@ internal sealed class ClassroomIcon : Control
     public static Geometry Bell { get; } = Geometry.Parse(
         "M18 10 A6 6 0 0 0 6 10 C6 14.5 4.2 16.5 3.5 17.5 H20.5 C19.8 16.5 18 14.5 18 10 Z " +
         "M9.8 20.3 A2.4 2.4 0 0 0 14.2 20.3");
+    public static Geometry More { get; } = Geometry.Parse("M5 12 h.3 M12 12 h.3 M19 12 h.3");
+    public static Geometry Add { get; } = Geometry.Parse("M4 12 H20 M12 4 V20");
+    public static Geometry Sliders { get; } = Geometry.Parse(
+        "M3 7 H7 M12 7 H21 M3 17 H12 M17 17 H21 M7 7 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 " +
+        "M12 17 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0");
+    public static Geometry Clock { get; } = Geometry.Parse(
+        "M3 12 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0 M12 6.5 V12 L16 14");
+    public static Geometry Backpack { get; } = Geometry.Parse(
+        "M9 5 V3 H15 V5 M4 19 V11 Q4 5 10 5 H14 Q20 5 20 11 V19 Q20 21 18 21 H6 Q4 21 4 19 Z " +
+        "M8 21 V15 Q8 13 10 13 H14 Q16 13 16 15 V21 M10 9 H14");
+    private const string PageOutline = "M5 3 H15 L20 8 V21 H5 Z M15 3 V8 H20 ";
+    public static Geometry PreviousPage { get; } = Geometry.Parse(PageOutline + "M16 14 H9 M12 11 L9 14 L12 17");
+    public static Geometry NextPage { get; } = Geometry.Parse(PageOutline + "M9 14 H16 M13 11 L16 14 L13 17");
     public static Geometry Toolbox { get; } = Geometry.Parse(
         "M5.5 7.5 H18.5 A2 2 0 0 1 20.5 9.5 V18 A2 2 0 0 1 18.5 20 H5.5 A2 2 0 0 1 3.5 18 V9.5 " +
         "A2 2 0 0 1 5.5 7.5 Z M9 7.5 V5.5 A1.5 1.5 0 0 1 10.5 4 H13.5 A1.5 1.5 0 0 1 15 5.5 V7.5 " +
@@ -68,6 +81,6 @@ internal sealed class ClassroomIcon : Control
         var transform = Matrix.CreateScale(side / ViewBoxSize, side / ViewBoxSize) *
             Matrix.CreateTranslation((Bounds.Width - side) / 2, (Bounds.Height - side) / 2);
         using (context.PushTransform(transform))
-            context.DrawGeometry(null, new Pen(ink, LineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), geometry);
+            context.DrawGeometry(null, new Pen(ink, geometry == More ? 3.5 : LineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), geometry);
     }
 }

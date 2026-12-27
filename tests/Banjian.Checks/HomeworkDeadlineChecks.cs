@@ -128,6 +128,11 @@ internal static class HomeworkDeadlineChecks
             "a UTC timestamp parses to the same instant");
         Require(HomeworkQuickDeadlines.TryParseDueAt("2030-12-01T07:30:00", out var wallClock) && wallClock == expected,
             "a timestamp without an offset uses the school clock instead of the machine time zone");
+        Require(!HomeworkQuickDeadlines.TryParseDueAt("07:30", out _) &&
+                !HomeworkQuickDeadlines.TryParseDueAt("2030-12-01", out _) &&
+                !HomeworkQuickDeadlines.TryParseDueAt("0001-01-01T00:00:00", out _) &&
+                !HomeworkQuickDeadlines.TryParseDueAt("9999-12-31T23:30:00Z", out _),
+            "Partial dates and times outside the school clock range cannot silently become deadlines");
         Require(!HomeworkQuickDeadlines.TryParseDueAt("1999-12-31T23:00:00Z", out _) &&
             !HomeworkQuickDeadlines.TryParseDueAt("not a timestamp", out _) &&
             !HomeworkQuickDeadlines.TryParseDueAt(" ", out _),

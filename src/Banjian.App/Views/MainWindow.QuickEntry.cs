@@ -1,8 +1,6 @@
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -10,17 +8,24 @@ namespace Banjian.Views;
 
 internal sealed partial class MainWindow
 {
-    private const uint GetClientAreaAnimation = 0x1042;
+    private BoardReadingScope _entryExitScope;
     private readonly PanelMotion _quickEntryMotion;
     private OverlayOpener? _entryCardOpener;
     private int _entryFocusVersion;
     private bool _entryMotionWaitingForLayout;
 
-    internal Func<bool> AnimationPreference { get; set; } = SystemAllowsClientAnimations;
+    internal Func<bool> AnimationPreference { get; set; } = ClassroomMotion.SystemAllowsClientAnimations;
+    internal bool CanAnimate => !IsInputPaneVisiblyOpen && AnimationPreference();
     internal bool IsQuickEntryAnimating => _entryMotionWaitingForLayout || _quickEntryMotion.IsRunning;
 
     private void OnEntryChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(BoardViewModel.PickingExisting))
+        {
+            // A dock picker opens and closes together with the entire panel.
+            if (Model.Editing) LiveComposer.SwitchExistingPicker(Model.PickingExisting);
+            return;
+        }
         if (args.PropertyName == nameof(BoardViewModel.SchoolEditDiscardConfirmationOpen))
         {
             LiveComposer.FocusSchoolEditDiscardAction();
@@ -39,14 +44,15 @@ internal sealed partial class MainWindow
             QuickEntryScrim.IsHitTestVisible = true;
             LiveComposer.IsEnabled = true;
             LiveComposer.IsVisible = true;
-            LiveComposer.Open();
+            LiveComposer.Open(Model.OpeningReceipt);
         }
         else
         {
             var opener = _entryCardOpener;
             _entryCardOpener = null;
             _quickEntryMotion.UsePanel(QuickEntryExit);
-            QuickEntryScrim.IsHitTestVisible = false;
+            // A second tap on the fading editor must not activate a board action below it.
+            QuickEntryScrim.IsHitTestVisible = QuickEntryExit.Source is not null;
             LiveComposer.Close();
             LiveComposer.IsEnabled = false;
             LiveComposer.IsVisible = false;
@@ -54,6 +60,7 @@ internal sealed partial class MainWindow
             {
                 if (version != _entryFocusVersion || !IsVisible || Model.EntryOpen || Model.NoticeCenterOpen || Model.HasDetail || Model.HistoryOpen)
                     return;
+                RevealReadingTarget(opener);
                 var buttons = BoardSurface.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
                 if (Model.SchoolEditFocusPublicationId is { } publicationId)
@@ -63,26 +70,31 @@ internal sealed partial class MainWindow
                     if ((result.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == fromId) ??
                         result.FirstOrDefault(button => !button.Classes.Contains("homework-card-action")))?.Focus() == true) return;
                 }
-                if (opener is { } card && buttons.FirstOrDefault(button => button.Command == card.Command &&
+                if (opener is { } card && (card.Item is not BoardCard || card.Scope == Model.ReadingScope) &&
+                    buttons.FirstOrDefault(button => button.Command == card.Command &&
                     AutomationProperties.GetAutomationId(button) == AutomationProperties.GetAutomationId(card.Button) &&
                     SameBoardItem(button.CommandParameter, card.Item))?.Focus() == true) return;
+                if (opener?.Command == Model.OpenBoardEditsCommand &&
+                    buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "DockTools")?.Focus() == true) return;
                 buttons.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "OpenEntry")?.Focus();
             }, DispatcherPriority.ContextIdle);
         }
 
-        if (!AnimationPreference())
+        if (!CanAnimate || (!open && QuickEntryExit.Source is null))
         {
             SettleQuickEntryMotion(open);
         }
         else if (needsLayout)
         {
             // Let the newly visible editor measure and arrange before spending its animation time.
+            _quickEntryMotion.BeginEntrance();
             _entryMotionWaitingForLayout = true;
             Dispatcher.UIThread.Post(() =>
             {
                 if (version != _entryFocusVersion || !_entryMotionWaitingForLayout) return;
                 _entryMotionWaitingForLayout = false;
-                _ = PlayQuickEntryMotionAsync(true);
+                if (CanAnimate) _ = PlayQuickEntryMotionAsync(true);
+                else SettleQuickEntryMotion(true);
             }, DispatcherPriority.Loaded);
         }
         else
@@ -107,27 +119,21 @@ internal sealed partial class MainWindow
     private void HideQuickEntryVisuals()
     {
         QuickEntryScrim.IsVisible = false;
+        QuickEntryScrim.IsHitTestVisible = false;
         PanelMotion.ClearFrame(QuickEntryExit);
     }
 
     private void CaptureQuickEntryExit()
     {
         // Only an accepted manual close can retain a decorative frame of the editor.
-        if (!AnimationPreference() || !LiveComposer.IsEffectivelyVisible ||
-            _inputPane?.State == InputPaneState.Open || LiveComposer.Margin.Bottom > 0 ||
+        if (!CanAnimate || !LiveComposer.IsEffectivelyVisible || LiveComposer.Margin.Bottom > 0 ||
             LiveComposer.Content is not Control content || PanelMotion.CaptureFrame(content) is not { } frame)
             return;
 
+        _entryExitScope = Model.ReadingScope;
         QuickEntryExit.Width = content.Bounds.Width;
         QuickEntryExit.Height = content.Bounds.Height;
         QuickEntryExit.Source = frame;
         QuickEntryExit.IsVisible = true;
     }
-
-    internal static bool SystemAllowsClientAnimations() =>
-        !OperatingSystem.IsWindows() || !SystemParametersInfo(GetClientAreaAnimation, 0, out int enabled, 0) || enabled != 0;
-
-    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
 }

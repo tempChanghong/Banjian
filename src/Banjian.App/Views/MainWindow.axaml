@@ -79,35 +79,50 @@
                             Background="Transparent"
                             PointerPressed="TitleBarPressed"
                             Padding="20,0,12,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
-                                <Image Width="20" Height="20"
-                                       Source="avares://Banjian.App/Assets/banjian-titlebar.png"
-                                       VerticalAlignment="Center"
-                                       RenderOptions.BitmapInterpolationMode="HighQuality"
-                                       IsHitTestVisible="False" />
-                                <TextBlock Text="班笺"
-                                           FontSize="15"
-                                           FontWeight="SemiBold"
-                                           Foreground="#EEF0EC"
-                                           VerticalAlignment="Center" />
+                        <Grid>
+                            <Grid IsVisible="{Binding StudyDateInTitle}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ClassName}" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding SyncLabel}" FontSize="13" Foreground="#B4C4BB" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" IsVisible="{Binding !ShowLiveKeyboardClose}">
+                                    <TextBlock Text="{Binding BoardDateText}" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Right"/>
+                                    <TextBlock Text="{Binding BoardDateContext}" Foreground="#B4C4BB" FontSize="13" HorizontalAlignment="Right"/>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel IsVisible="{Binding !StudyDateInTitle}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                                <StackPanel IsVisible="{Binding StartupLoginOpen}" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                                    <Image Width="20" Height="20"
+                                           Source="avares://Banjian.App/Assets/banjian-titlebar.png"
+                                           VerticalAlignment="Center"
+                                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                                           IsHitTestVisible="False" />
+                                    <TextBlock Text="班笺"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="#EEF0EC"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Border Width="1"
+                                        Height="14"
+                                        Background="#323832"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding StartupLoginOpen}" />
+                                <TextBlock Text="{Binding SyncLabel}"
+                                           FontSize="13"
+                                           Foreground="#9DA59C"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                            <Border Width="1"
-                                    Height="14"
-                                    Background="#323832"
-                                    VerticalAlignment="Center"
-                                    IsVisible="{Binding SyncLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                            <TextBlock Text="{Binding SyncLabel}"
-                                       FontSize="13"
-                                       Foreground="#9DA59C"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- Window Control Buttons (>= 44x44 DIP) -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="WindowMinimize"
+                    <StackPanel x:Name="WindowActions" Grid.Column="1" Orientation="Horizontal">
+                        <Button Classes="classroom-action quiet" Margin="0,0,4,0" Height="44" MinHeight="44"
+                                IsVisible="{Binding IsStudyEdit}" AutomationProperties.AutomationId="StudyEditReturn"
+                                Click="CloseClicked" Content="返回自习"/>
+                        <Button x:Name="WindowMinimize" IsVisible="{Binding !IsStudyEdit}"
                                 AutomationProperties.AutomationId="WindowMinimize"
                                 AutomationProperties.Name="最小化"
                                 Classes="chrome-btn"
@@ -120,7 +135,7 @@
                                   Height="10"
                                   Stretch="None" />
                         </Button>
-                        <Button x:Name="WindowMaximize"
+                        <Button x:Name="WindowMaximize" IsVisible="{Binding !IsStudyEdit}"
                                 AutomationProperties.AutomationId="WindowMaximize"
                                 AutomationProperties.Name="最大化或还原"
                                 Classes="chrome-btn"
@@ -133,7 +148,7 @@
                                   Height="11"
                                   Stretch="None" />
                         </Button>
-                        <Button x:Name="WindowClose"
+                        <Button x:Name="WindowClose" IsVisible="{Binding !IsStudyEdit}"
                                 AutomationProperties.AutomationId="WindowClose"
                                 AutomationProperties.Name="关闭"
                                 Classes="chrome-close"
@@ -168,7 +183,7 @@
                 </ContentControl>
                 <Border IsVisible="{Binding ShowLiveSaveNotice}" IsHitTestVisible="False"
                         AutomationProperties.AutomationId="LiveSavedNotice"
-                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,92"
+                        HorizontalAlignment="{Binding ComposerAlignment}" VerticalAlignment="Bottom" Margin="20,0,20,92"
                         Background="#262E26" BorderBrush="#596D55" BorderThickness="1" CornerRadius="5" Padding="16,10">
                     <TextBlock Text="{Binding LiveSaveNotice}" FontSize="16" TextWrapping="Wrap" Foreground="#DDE9D9"/>
                 </Border>
@@ -176,12 +191,12 @@
                         Background="#52000000" PointerReleased="CloseLiveComposerFromScrim" />
                 <Image x:Name="QuickEntryExit" IsVisible="False" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Raw"
-                       HorizontalAlignment="Center" VerticalAlignment="Bottom" Stretch="Fill"/>
+                       HorizontalAlignment="{Binding ComposerAlignment}" VerticalAlignment="Bottom" Stretch="Fill"/>
                 <views:LiveHomeworkComposer x:Name="LiveComposer"
                                             IsVisible="False" IsEnabled="False"
                                             Margin="{Binding LiveComposerMargin}"
                                             Width="{Binding LiveComposerWidth}" MaxHeight="{Binding LiveComposerMaxHeight}"
-                                            HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                                            HorizontalAlignment="{Binding ComposerAlignment}" VerticalAlignment="Bottom"
                                             KeyboardNavigation.TabNavigation="Cycle"/>
 
                 <!-- IN-WINDOW DETAIL OVERLAY (Strictly within Row 1 so Top Title Bar & 3 Buttons are NEVER obscured) -->
@@ -192,32 +207,33 @@
 
                 <Grid x:Name="DetailOverlay" Grid.Column="0"
                       KeyboardNavigation.TabNavigation="Cycle"
-                      IsVisible="False" IsEnabled="False" MaxWidth="860" Margin="48,32">
+                      IsVisible="False" IsEnabled="False" MaxWidth="860" MaxHeight="680" Margin="24">
+                    <Grid.Styles>
+                        <StyleInclude Source="avares://Banjian.App/Styles/Blackboard.axaml"/>
+                    </Grid.Styles>
                     <Border x:Name="DetailFrame"
                             Background="{DynamicResource ClassroomControlSurface}"
                             BorderBrush="{DynamicResource ClassroomControlOutline}"
                             BorderThickness="1"
-                            CornerRadius="14"
+                            CornerRadius="12"
                             HorizontalAlignment="Stretch"
                             VerticalAlignment="Stretch">
                         <Grid RowDefinitions="Auto,*,Auto">
                             <!-- Detail Header -->
-                            <Border Grid.Row="0"
+                            <Border x:Name="DetailHeader" Grid.Row="0"
                                     Padding="28,22,24,18"
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,0,0,1">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="17" FontWeight="Bold"
-                                               Foreground="{DynamicResource ClassroomPrimaryFill}" TextWrapping="Wrap"
-                                               VerticalAlignment="Center" Margin="0,0,20,0"/>
-
-                                    <Button Grid.Column="1"
-                                            Classes="classroom-action quiet"
-                                            MinWidth="68"
-                                            VerticalAlignment="Center"
-                                            AutomationProperties.AutomationId="CloseAssignmentDetail"
-                                            Command="{Binding CloseDetailCommand}"
-                                            Content="关闭"/>
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <TextBlock Text="{Binding Detail.Subject}" FontSize="24" FontWeight="{x:Static views:BoardTypography.Heading}"
+                                               Foreground="{DynamicResource ClassroomControlText}" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="PreparationDay" Grid.Column="1" IsVisible="False"
+                                               AutomationProperties.AutomationId="PreparationDay"
+                                               FontSize="18" VerticalAlignment="Center" Foreground="#B4D8C5"/>
+                                    <Button Grid.Column="2" Margin="8,0,0,0" Classes="classroom-action quiet" MinWidth="48" MinHeight="48"
+                                            AutomationProperties.AutomationId="CloseAssignmentDetail" AutomationProperties.Name="关闭全文"
+                                            Command="{Binding CloseDetailCommand}" Content="×" FontSize="23"/>
                                 </Grid>
                             </Border>
 
@@ -232,25 +248,63 @@
                                         <Border BorderBrush="#CBB17E" BorderThickness="1" IsHitTestVisible="False" />
                                     </Template>
                                 </ScrollViewer.FocusAdorner>
-                                <StackPanel Spacing="11">
-                                    <TextBlock Text="{Binding Detail.Title}" FontSize="26" FontWeight="Bold"
+                                <StackPanel x:Name="DetailContent" Spacing="11">
+                                    <TextBlock Text="同一班组同时收到作业和「无作业」通知，请向老师确认。" Foreground="#FFAE91" TextWrapping="Wrap"
+                                               FontSize="{Binding ReaderNoteSize}" IsVisible="{Binding Detail.ConflictingHomework}"/>
+                                    <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="{x:Static views:BoardTypography.Heading}"
                                                IsVisible="{Binding Detail.Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                Foreground="#F4EFE7" TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="DetailGroup"
-                                               Text="{Binding Detail.Group}" FontSize="15" Foreground="#C8CEC6"
+                                               Text="{Binding Detail.Group}" FontSize="{Binding ReaderNoteSize}" Foreground="#C8CEC6"
                                                IsVisible="{Binding Detail.Group, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail.Deadline}" FontSize="15" Foreground="#D3BA93"
+                                    <TextBlock Text="{Binding Detail.Deadline}" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" FontSize="{Binding ReaderNoteSize}" Foreground="#D3BA93"
                                                IsVisible="{Binding Detail.Deadline, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                TextWrapping="Wrap" />
                                     <TextBlock AutomationProperties.AutomationId="FullAssignmentBody" Text="{Binding Detail.Body}"
-                                           FontSize="21"
-                                           LineHeight="34"
-                                           Foreground="#EEF0EC"
+                                           IsVisible="{Binding Detail.PreparationRows, Converter={x:Static ObjectConverters.IsNull}}"
+                                           FontSize="{Binding ReaderBodySize}"
+                                           LineHeight="{Binding ReaderLineHeight}"
+                                           Foreground="{DynamicResource ClassroomControlText}"
                                            TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
+                                    <ItemsControl x:Name="PreparationItems" ItemsSource="{Binding Detail.PreparationRows}" Margin="0,0,0,8"
+                                                  IsVisible="{Binding Detail.PreparationRows, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                  AutomationProperties.Name="需带清单">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="9" Margin="0,0,0,12">
+                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" Margin="0,6,0,0"
+                                                          IsVisible="{Binding Day, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                        <TextBlock Text="{Binding Day}" Foreground="#B4D8C5"
+                                                                   FontSize="{Binding $parent[Window].DataContext.ReaderBodySize}"
+                                                                   FontWeight="{x:Static views:BoardTypography.Heading}"/>
+                                                        <Border Grid.Column="1" Height="1" VerticalAlignment="Center" Background="{DynamicResource BoardRule}"/>
+                                                    </Grid>
+                                                    <views:PreparationRowPanel>
+                                                        <TextBlock Text="{Binding Course}" Foreground="#F2B56B" TextWrapping="Wrap"
+                                                                   FontSize="{Binding $parent[Window].DataContext.ReaderBodySize}"
+                                                                   LineHeight="{Binding $parent[Window].DataContext.ReaderLineHeight}"/>
+                                                        <StackPanel Spacing="4">
+                                                            <TextBlock Text="{Binding Groups}" Foreground="#B2D3E3" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Groups, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                       FontSize="{Binding $parent[Window].DataContext.ReaderNoteSize}"/>
+                                                            <TextBlock Text="{Binding Items}" Foreground="{DynamicResource ClassroomControlText}"
+                                                                       FontSize="{Binding $parent[Window].DataContext.ReaderBodySize}"
+                                                                       LineHeight="{Binding $parent[Window].DataContext.ReaderLineHeight}" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding Source}" Foreground="#C8CEC6" TextWrapping="Wrap"
+                                                                       IsVisible="{Binding Source, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                       FontSize="{Binding $parent[Window].DataContext.ReaderNoteSize}"/>
+                                                        </StackPanel>
+                                                    </views:PreparationRowPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailCorrection" Text="{Binding Detail.Correction, StringFormat='更正  {0}'}" TextWrapping="Wrap"
+                                               Foreground="#FFAE91" IsVisible="{Binding Detail.HasCorrection}" />
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailOptional" Foreground="#F5CD92" Text="{Binding Detail.Optional, StringFormat='选做  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Optional, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    <TextBlock AutomationProperties.AutomationId="DetailBring"
+                                    <TextBlock AutomationProperties.AutomationId="DetailBring" Foreground="#B6DCC7" FontSize="{Binding ReaderNoteSize}"
                                                TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Bring, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock.Text>
@@ -260,31 +314,38 @@
                                             </MultiBinding>
                                         </TextBlock.Text>
                                     </TextBlock>
-                                    <TextBlock Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
+                                    <TextBlock FontSize="{Binding ReaderNoteSize}" AutomationProperties.AutomationId="DetailSubmission" Foreground="#B2D3E3" Text="{Binding Detail.Submission, StringFormat='提交  {0}'}" TextWrapping="Wrap"
                                                IsVisible="{Binding Detail.Submission, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 </StackPanel>
                             </ScrollViewer>
 
                             <!-- Detail Footer -->
-                            <Border Grid.Row="2"
-                                    Padding="28,14"
-                                    Background="{DynamicResource ClassroomFieldSurface}"
-                                    BorderBrush="{DynamicResource ClassroomControlOutline}"
-                                    BorderThickness="0,1,0,0"
-                                    CornerRadius="0,0,14,14">
-                                <Button Classes="classroom-action quiet choice"
-                                        AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
-                                        HorizontalAlignment="Right"
-                                        MinWidth="112"
-                                        Command="{Binding CloseDetailCommand}"
-                                        Content="返回看板" />
+                            <Border x:Name="DetailFooter" Grid.Row="2" Classes="reader-bar">
+                                <views:ReaderDock x:Name="DetailActions" DockLeft="{Binding DockLeft}">
+                                    <Button x:Name="DetailReturn" Classes="classroom-action choice"
+                                            AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
+                                            Command="{Binding CloseDetailCommand}" Content="返回板面"/>
+                                    <views:ReaderSteps/>
+                                    <Button x:Name="DetailEdit" Classes="classroom-action quiet" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                            AutomationProperties.AutomationId="DetailEdit" IsVisible="{Binding ShowDetailEdit}"
+                                            Command="{Binding OpenCardCommand}" CommandParameter="{Binding Detail}" Content="修改作业"/>
+                                    <Button x:Name="DetailHistory" Classes="classroom-action quiet"
+                                            AutomationProperties.AutomationId="DetailHistory" IsVisible="{Binding ShowDetailHistory}"
+                                            Command="{Binding OpenHomeworkHistoryCommand}" CommandParameter="{Binding Detail}" Content="历史版本"/>
+                                    <Button x:Name="DetailUpdate" Classes="classroom-action quiet"
+                                            AutomationProperties.AutomationId="ReadUpdatedFromStart"
+                                            IsVisible="{Binding DetailUpdated}" Click="ReadUpdatedFromStart">
+                                        <TextBlock Text="{Binding DetailUpdateLabel}" Foreground="{DynamicResource ClassroomPrimaryFill}"
+                                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    </Button>
+                                </views:ReaderDock>
                             </Border>
                         </Grid>
                     </Border>
                 </Grid>
 
                 <views:HomeworkHistoryView x:Name="HistoryPanel" IsVisible="False" IsEnabled="False"
-                                           Margin="36,24" MaxWidth="1040"
+                                           Margin="36,24" MaxWidth="960"
                                            KeyboardNavigation.TabNavigation="Cycle" />
                 <views:NoticeWorkspace x:Name="NoticePanel" IsVisible="False" IsEnabled="False"
                                        KeyboardNavigation.TabNavigation="Cycle" />
@@ -292,8 +353,8 @@
                                         IsVisible="{Binding StartupLoginOpen}"
                                         KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>
-            <Button x:Name="KeyboardCloseEntry" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Top"
-                    Classes="classroom-action choice" MinHeight="44" MinWidth="112"
+            <Button x:Name="KeyboardCloseEntry" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Classes="classroom-action choice" Height="48" Width="128"
                     IsVisible="{Binding ShowLiveKeyboardClose}" Command="{Binding CloseEntryCommand}"
                     Content="收起录入" AutomationProperties.AutomationId="KeyboardCloseEntry"/>
         </Grid>

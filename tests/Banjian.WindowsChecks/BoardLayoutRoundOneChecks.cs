@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -33,6 +34,7 @@ internal static partial class DesktopChecks
                 window.Show();
                 await WaitForLayout();
                 Require(model.SyncLabel == "录入预览", "Opened the production recording preview with disposable samples", checks);
+                await CheckCardActions(window, model);
                 var compact = await Capture(window, "preview-1280x720");
                 await CheckReference(model, compact, 1280, 720);
 
@@ -82,6 +84,94 @@ internal static partial class DesktopChecks
         });
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
+
+        async Task CheckCardActions(MainWindow window, BoardViewModel model)
+        {
+            // Keep the six-subject fixture's full texts and type sizes when reserving the touch targets.
+            foreach (var (width, height, minimumFull, minimumSize) in new[]
+            {
+                (840, 600, 5, 18), (900, 600, 5, 20), (960, 600, 5, 20), (1024, 600, 4, 20),
+                (1080, 610, 6, 18), (1152, 648, 6, 20), (1366, 768, 6, 22), (1440, 900, 6, 28),
+                (1706, 1018, 6, 33), (1280, 720, 6, 22)
+            })
+            {
+                await ResizeTestViewport(window, width, height, CloakWindows);
+                await WaitForLayout();
+                var layout = ReadTypography(window);
+                int full = layout.Slots.Count(slot => !slot.Preview);
+                Require(layout.InkFits && layout.Pages == 1 && layout.Slots.Length == 6 && full >= minimumFull &&
+                    layout.BodySizes.Min() >= minimumSize,
+                    $"{width}×{height}: one page, {full} complete assignments, {layout.BodySizes.Min()} DIP", checks);
+                CheckActionClearance(window, checks, expected: 12);
+                if (width >= 1440)
+                {
+                    foreach (var card in CardButtons(window))
+                    {
+                        var item = (BoardCard)card.CommandParameter!;
+                        var title = VisibleText(card).First(t => Text(t) == item.Subject);
+                        double center = BoundsIn(title, window).Center.Y;
+                        var actions = window.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible &&
+                            b.Classes.Contains("homework-card-action") && Equals(b.CommandParameter, item)).ToArray();
+                        var deadline = card.GetVisualDescendants().OfType<StackPanel>().SingleOrDefault(p => p.Classes.Contains("board-deadline"));
+                        Require(actions.Length == 2 && actions.All(a => Math.Abs(BoundsIn(a, window).Center.Y - center) <= 1) &&
+                            (!item.HasDeadline || deadline != null && Math.Abs(BoundsIn(deadline, window).Center.Y - center) <= 1),
+                            $"{width}: {item.Subject} actions align with the title and inline deadline", checks);
+                    }
+                }
+                if (width == 1706)
+                {
+                    var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                    var tails = CardButtons(window).Select(card => card.Bounds.Height -
+                        ((Control)card.Content!).DesiredSize.Height - card.Padding.Top - card.Padding.Bottom).ToArray();
+                    Require(board.CaptureLayoutReplay().Pages[0].Template == "reference-spread" &&
+                            layout.BodySizes.Length == 1 && tails.Min() >= -1 && tails.Max() <= layout.BodySizes[0] * 3.5,
+                        $"Six full subjects share a body size with at most {tails.Max():F1} DIP unused below the content", checks);
+                    window.Width += 1 / window.RenderScaling;
+                    await WaitForLayout();
+                    var wider = ReadTypography(window);
+                    Require(wider.NativeClient.Width > layout.NativeClient.Width && wider.InkFits &&
+                            wider.Pages == 1 && wider.Slots.All(s => !s.Preview) && wider.BodySizes.SequenceEqual(layout.BodySizes) &&
+                            wider.Slots.Select(s => s.Subject).SequenceEqual(layout.Slots.Select(s => s.Subject)) &&
+                            wider.Slots.Zip(layout.Slots).All(pair => Math.Abs(pair.First.Bounds.X - pair.Second.Bounds.X) <= 2 &&
+                                Math.Abs(pair.First.Bounds.Y - pair.Second.Bounds.Y) <= 2),
+                        "One extra physical pixel keeps the same type and cuts", checks);
+                    await ResizeTestViewport(window, width, height, CloakWindows);
+                    await WaitForLayout();
+                    model.BoardDistanceCommand.Execute(null);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                    var far = ReadTypography(window);
+                    Require(far.InkFits && far.Pages == 1 && far.Slots.Length == 6 && far.Slots.All(s => !s.Preview) &&
+                            far.BodySizes.Min() >= layout.BodySizes[0],
+                        $"Distance mode keeps six full assignments at {far.BodySizes.Min()} DIP", checks);
+                    CheckActionClearance(window, checks, expected: 12);
+                    model.BoardOnePageCommand.Execute(null);
+                    await WaitForLayout();
+                    await WaitForNotice(() => !board.IsBoardAnimating);
+                }
+                if (width == 840)
+                {
+                    var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                    int restored = board.RestoredPlans;
+                    foreach (bool far in new[] { true, false, true, false })
+                    {
+                        (far ? model.BoardSecondaryTabCommand : model.BoardPrimaryTabCommand).Execute(null);
+                        await WaitForLayout();
+                        await WaitForNotice(() => !board.IsBoardAnimating);
+                    }
+                    var returned = ReadTypography(window);
+                    Require(board.RestoredPlans == restored + 3 && returned.InkFits &&
+                            layout.Slots.SequenceEqual(returned.Slots) && layout.BodySizes.SequenceEqual(returned.BodySizes),
+                        "Repeated mode switches preserve the narrow preview geometry and type sizes", checks);
+                    CheckActionClearance(window, checks, expected: 12);
+                    model.SetDockLeft(true);
+                    await WaitForLayout();
+                    CheckActionClearance(window, checks, expected: 12);
+                    model.SetDockLeft(false);
+                    await WaitForLayout();
+                }
+            }
+        }
 
         async Task CheckRoomyViewports(MainWindow window, BoardViewModel model)
         {
@@ -213,12 +303,42 @@ internal static partial class DesktopChecks
             var line = brand.TextLayout.TextLines.Single();
             var origin = brand.TranslatePoint(new Point(brand.Padding.Left, 0), header)!.Value;
             double trailingInk = origin.X + line.Start + line.Width - line.OverhangTrailing;
-            double separator = header.GetVisualChildren().OfType<Border>().Single().Bounds.Left;
-            Require(brand.Text == "BANJIAN" && line.Length >= brand.Text.Length && !line.HasCollapsed &&
+            double separator = header.GetVisualChildren().OfType<TextBlock>().Single(text => text.Name == "BoardClass").Bounds.Left;
+            Require(brand.Text == "Banjian" && line.Length >= brand.Text.Length && !line.HasCollapsed &&
                     !line.HasOverflowed && line.Extent > 0 && trailingInk <= separator - 1,
-                $"The italic BANJIAN line has seven complete glyphs and clears its divider ({brand.FontFamily.Name}; " +
+                $"The Banjian name has seven complete glyphs and clears the class name ({brand.FontFamily.Name}; " +
                 $"ink {trailingInk:g4} of {separator:g4} DIP, line length {line.Length}, collapsed {line.HasCollapsed}, overflowed {line.HasOverflowed})", checks);
         }
+    }
+
+    private static void CheckActionClearance(Window window, List<string> checks, int? expected = null)
+    {
+        var actions = window.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("homework-card-action")).ToArray();
+        bool Hits(Button button, Point point) => window.InputHitTest(point) is Visual hit &&
+            (hit == button || hit.GetVisualAncestors().Contains(button));
+
+        var cards = CardButtons(window).ToArray();
+        var lines = cards.SelectMany(VisibleText).SelectMany(t => Ink(t, window)).ToArray();
+        foreach (var action in actions)
+        {
+            var target = BoundsIn(action, window);
+            if (target.Width < 44 || target.Height < 44 || !Hits(action, target.Center) ||
+                !Hits(action, new Point(target.Center.X, target.Bottom - 2)))
+                throw new InvalidOperationException($"{window.ClientSize}: unreachable or undersized card action at {target}");
+            foreach (var line in lines)
+                if (line.Intersect(target) is { Width: > .1, Height: > .1 })
+                    throw new InvalidOperationException($"{window.ClientSize}: card action {target} overlaps text line {line}");
+        }
+        foreach (var card in cards)
+        {
+            var body = VisibleText(card).FirstOrDefault(t => t.Classes.Contains("homework-paragraph"));
+            if (body is null || Ink(body, window).FirstOrDefault() is not { Width: > 0 } first) continue;
+            if (!Hits(card, new Point(first.Right - 2, first.Top + 2)))
+                throw new InvalidOperationException($"{window.ClientSize}: first line does not open its assignment at {first}");
+        }
+        Require(actions.Length > 0 && (expected is null || actions.Length == expected),
+            $"{window.ClientSize}: {actions.Length} edit/history targets clear all assignment text", checks);
     }
 
     private static TextBlock VisibleNamedText(Window window, string name) => window.GetVisualDescendants().OfType<TextBlock>()

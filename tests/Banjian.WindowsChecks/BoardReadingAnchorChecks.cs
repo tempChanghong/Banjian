@@ -99,6 +99,20 @@ internal static partial class DesktopChecks
                     "Rebinding on the original day starts page one for the new classroom", checks);
                 if (configure is null) await Snapshot(window, output, "03-reading-new-class.png");
 
+                var firstPage = VisibleIds();
+                await Invoke(CardButtons(window).First());
+                await WaitForNotice(() => model.HasDetail && !board.IsReadingOverlayAnimating);
+                for (int i = 0; i < firstPage.Length && model.Detail is { } detail && firstPage.Contains(detail.RecordId) && model.CanReadNext; i++)
+                    model.MoveReader(1);
+                string target = model.Detail!.RecordId;
+                Require(!firstPage.Contains(target), "The reader can advance beyond the first board page", checks);
+                await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
+                await WaitForNotice(() => !board.IsReadingOverlayAnimating);
+                await WaitForLayout();
+                Require(previous.IsEnabled && CardButtons(window).Any(button => button.IsFocused &&
+                        button.CommandParameter is BoardCard card && card.RecordId == target),
+                    "Closing a reader after a page boundary reveals and focuses the last publication read", checks);
+
                 string[] VisibleIds() => CardButtons(board).Select(button => ((BoardCard)button.CommandParameter!).SubjectId).ToArray();
 
                 async Task Refresh(int count)

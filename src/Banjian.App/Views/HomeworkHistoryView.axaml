@@ -1,11 +1,16 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.HomeworkHistoryView"
              x:CompileBindings="False"
              KeyboardNavigation.TabNavigation="Cycle">
   <UserControl.Styles>
+    <StyleInclude Source="avares://Banjian.App/Styles/Blackboard.axaml"/>
     <Style Selector="Border#HistoryReaderFrame">
+      <Setter Property="BorderThickness" Value="2,0,0,0"/>
       <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
+    </Style>
+    <Style Selector="Border#HistoryReaderFrame.single">
+      <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
     <Style Selector="Border#HistoryReaderFrame:focus-within">
       <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
@@ -18,12 +23,12 @@
     </Style>
     <Style Selector="ListBox.history-rows ListBoxItem">
       <Setter Property="MinHeight" Value="54"/>
-      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="Margin" Value="0"/>
       <Setter Property="Padding" Value="10,8"/>
-      <Setter Property="Background" Value="{DynamicResource ClassroomFieldSurface}"/>
+      <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="{DynamicResource ClassroomControlOutline}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="CornerRadius" Value="0"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -34,11 +39,11 @@
       </Setter>
     </Style>
     <Style Selector="ListBox.history-rows ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#2D261F"/>
-      <Setter Property="BorderBrush" Value="#685846"/>
+      <Setter Property="Background" Value="#2B3530"/>
+      <Setter Property="BorderBrush" Value="#718277"/>
     </Style>
     <Style Selector="ListBox.history-rows ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#382E23"/>
+      <Setter Property="Background" Value="#383328"/>
       <Setter Property="BorderBrush" Value="{DynamicResource ClassroomPrimaryFill}"/>
     </Style>
     <Style Selector="ListBox.history-rows ListBoxItem:selected Border.selection-rail">
@@ -54,18 +59,20 @@
             Background="{DynamicResource ClassroomControlSurface}"
             BorderBrush="{DynamicResource ClassroomControlOutline}"
             BorderThickness="1"
-            CornerRadius="14">
-      <Grid RowDefinitions="Auto,Auto,*">
+            CornerRadius="12">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
         <!-- Header -->
-        <Border Grid.Row="0"
+        <Border x:Name="HistoryHeader" Grid.Row="0"
                 Padding="20,16,18,14"
                 BorderBrush="{DynamicResource ClassroomControlOutline}"
                 BorderThickness="0,0,0,1">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <StackPanel VerticalAlignment="Center" Spacing="3">
+          <Grid ColumnDefinitions="*">
+            <TextBlock x:Name="CompactSubject" VerticalAlignment="Center" FontSize="19" FontWeight="SemiBold"
+                       Text="{Binding HistoryTitle}" TextTrimming="CharacterEllipsis" IsVisible="False"/>
+            <StackPanel x:Name="FullHeading" VerticalAlignment="Center" Spacing="3">
               <TextBlock Text="{Binding HistoryTitle}"
                          FontSize="22"
-                         FontWeight="SemiBold"
+                         FontWeight="{x:Static views:BoardTypography.Heading}"
                          Foreground="{DynamicResource ClassroomControlText}"
                          TextTrimming="CharacterEllipsis"
                          MaxLines="1"/>
@@ -75,24 +82,6 @@
                          Foreground="{DynamicResource ClassroomControlMuted}"
                          TextTrimming="CharacterEllipsis"
                          MaxLines="1"/>
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Button x:Name="HistoryRetry"
-                      Classes="classroom-action quiet"
-                      MinWidth="68"
-                      MinHeight="44"
-                      Content="重试"
-                      IsVisible="{Binding HistoryCanRetry}"
-                      AutomationProperties.AutomationId="RetryHomeworkHistory"
-                      Command="{Binding RetryHomeworkHistoryCommand}"/>
-              <Button x:Name="HistoryClose"
-                      Classes="classroom-action quiet"
-                      MinWidth="68"
-                      MinHeight="44"
-                      Content="关闭"
-                      AutomationProperties.AutomationId="CloseHomeworkHistory"
-                      Command="{Binding CloseHomeworkHistoryCommand}"/>
             </StackPanel>
           </Grid>
         </Border>
@@ -107,10 +96,7 @@
                        Background="Transparent"
                        Foreground="{DynamicResource ClassroomPrimaryFill}"/>
           <Border IsVisible="{Binding HistoryStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                  Background="#2E251D"
-                  BorderBrush="{DynamicResource ClassroomControlOutline}"
-                  BorderThickness="0,0,0,1"
-                  Padding="20,8">
+                  Padding="20,6">
             <TextBlock Text="{Binding HistoryStatus}"
                        FontSize="14"
                        Foreground="{DynamicResource ClassroomPrimaryFill}"
@@ -120,10 +106,8 @@
         </StackPanel>
 
         <!-- Master-Detail Body -->
-        <Grid Grid.Row="2" ColumnDefinitions="196,*" ColumnSpacing="14" Margin="18,14,18,18">
-          <!-- Left: Independent History List + Fixed Bottom Load More -->
-          <Grid Grid.Column="0" RowDefinitions="*,Auto" RowSpacing="8">
-            <ListBox Grid.Row="0"
+        <Grid x:Name="HistoryColumns" Grid.Row="2" ColumnDefinitions="196,*" ColumnSpacing="14" Margin="18,14,18,18">
+          <ListBox x:Name="HistoryVersions" Grid.Column="0"
                      Classes="history-rows"
                      ItemsSource="{Binding HistoryRows}"
                      SelectedItem="{Binding SelectedHistoryRow, Mode=TwoWay}"
@@ -148,7 +132,6 @@
                                    Foreground="{DynamicResource ClassroomControlText}"
                                    TextTrimming="CharacterEllipsis"
                                    MaxLines="1"/>
-
                       </Grid>
                       <TextBlock Text="{Binding Subtitle}"
                                  IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -162,22 +145,9 @@
               </ListBox.ItemTemplate>
             </ListBox>
 
-            <Button Grid.Row="1"
-                    Classes="classroom-action quiet"
-                    HorizontalAlignment="Stretch"
-                    MinHeight="44"
-                    Content="加载更多"
-                    IsVisible="{Binding HistoryHasMore}"
-                    AutomationProperties.AutomationId="LoadMoreHomeworkHistory"
-                    Command="{Binding LoadMoreHomeworkHistoryCommand}"/>
-          </Grid>
-
           <!-- Right: Independent Long-Body Reader -->
           <Border x:Name="HistoryReaderFrame"
-                  Grid.Column="1"
-                  Background="{DynamicResource ClassroomFieldSurface}"
-                  BorderThickness="1"
-                  CornerRadius="10">
+                  Grid.Column="1">
             <ScrollViewer x:Name="HistoryReader"
                           Focusable="True"
                           FocusAdorner="{x:Null}"
@@ -187,15 +157,11 @@
                           AutomationProperties.Name="历史作业正文"
                           AutomationProperties.AutomationId="HomeworkHistoryReader">
               <StackPanel Spacing="12">
-                <StackPanel Spacing="4"
-                            IsVisible="{Binding SelectedHistoryRow, Converter={x:Static ObjectConverters.IsNotNull}}">
-                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <StackPanel Spacing="4" IsVisible="{Binding ShowHistoryVersionInfo}">
                     <TextBlock Text="{Binding SelectedHistoryRow.Label}"
-                               FontSize="16"
+                               FontSize="{Binding ReaderNoteSize}"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource ClassroomPrimaryFill}"/>
-
-                  </StackPanel>
                   <TextBlock Text="{Binding SelectedHistoryRow.Subtitle}"
                              IsVisible="{Binding SelectedHistoryRow.Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                              FontSize="14"
@@ -204,15 +170,47 @@
                 </StackPanel>
 
                 <TextBlock Text="{Binding HistoryBody}"
-                           FontSize="20"
-                           LineHeight="32"
-                           Foreground="#EEF0EC"
+                           FontSize="{Binding ReaderBodySize}"
+                           LineHeight="{Binding ReaderLineHeight}"
+                           Foreground="{DynamicResource ClassroomControlText}"
                            TextWrapping="Wrap"
                            AutomationProperties.AutomationId="HomeworkHistoryBody"/>
               </StackPanel>
             </ScrollViewer>
           </Border>
         </Grid>
+        <Border Grid.Row="3" Classes="reader-bar">
+          <views:ReaderDock x:Name="HistoryDock" DockLeft="{Binding DockLeft}">
+            <Button x:Name="HistoryClose"
+                      Classes="classroom-action choice"
+                      MinWidth="68"
+                      MinHeight="48"
+                      Content="{Binding HistoryReturnLabel}"
+                      AutomationProperties.AutomationId="CloseHomeworkHistory"
+                      Command="{Binding CloseHomeworkHistoryCommand}"/>
+            <views:ReaderSteps/>
+            <Button Classes="classroom-action quiet" Content="更早版本"
+                    IsVisible="{Binding HistoryHasMore}" AutomationProperties.AutomationId="LoadMoreHomeworkHistory"
+                    Command="{Binding LoadMoreHomeworkHistoryCommand}"/>
+            <Button x:Name="HistoryRetry"
+                      Classes="classroom-action quiet"
+                      MinWidth="68"
+                      MinHeight="48"
+                      Content="重试"
+                      IsVisible="{Binding HistoryCanRetry}"
+                      AutomationProperties.AutomationId="RetryHomeworkHistory"
+                      Command="{Binding RetryHomeworkHistoryCommand}"/>
+            <Button x:Name="HistoryUpdate" Classes="classroom-action quiet" MinHeight="48" HorizontalAlignment="Center"
+                    AutomationProperties.Name="{Binding HistoryUpdateLabel}" Command="{Binding ViewLatestHistoryCommand}" AutomationProperties.AutomationId="ViewLatestHistory"
+                    IsVisible="{Binding HistoryUpdateLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <Panel>
+                <TextBlock Text="{Binding HistoryUpdateLabel}" TextWrapping="Wrap" IsVisible="{Binding #FullHeading.IsVisible}"
+                           Foreground="{DynamicResource ClassroomPrimaryFill}" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock Text="看新版" IsVisible="{Binding #CompactSubject.IsVisible}" Foreground="{DynamicResource ClassroomPrimaryFill}"/>
+              </Panel>
+            </Button>
+          </views:ReaderDock>
+        </Border>
       </Grid>
     </Border>
   </Grid>

@@ -59,8 +59,8 @@ internal static partial class DesktopChecks
                     await Await(() => !window.IsQuickEntryAnimating, "open the editor");
                     var composer = Named<LiveHomeworkComposer>(window, "LiveComposer");
                     var form = Named<ScrollViewer>(window, "LiveFormScroll");
-                    var editor = Named<TextBox>(window, "LiveAssignmentEditor");
-                    var heading = Named<TextBlock>(window, "LiveBodyHeading");
+                    var editor = Named<LiveHomeworkComposer>(window, "LiveComposer").FindControl<TextBox>("LiveAssignmentEditor")!;
+                    var heading = composer.FindControl<TextBlock>("BodyHeading")!;
                     var close = Named<Button>(window, "LiveCloseEditor");
                     const string draft = "画出电路图，逐步说明选择测量位置的理由。";
 
@@ -69,9 +69,9 @@ internal static partial class DesktopChecks
                         $"{size}: selecting physics alone does not reveal an unchosen course group", checks);
                     if (width == 1280)
                     {
-                        Require(PreviewVisible(), $"{size}: the first two lines already fit before choosing a group", checks);
+                        Require(!editor.IsEffectivelyVisible, $"{size}: the picker waits for an explicit group", checks);
                         var still = await Record("already-visible", () => SelectGroup(touch: true));
-                        Require(model.CanEditLiveDraft && still.All(frame => !frame.Animating && frame.Offset <= 1) &&
+                        Require(model.CanEditLiveDraft && PreviewVisible() && still.All(frame => !frame.Animating && frame.Offset <= 1) &&
                                 FocusStaysOutOfEditor(),
                             $"{size}: choosing a visible group leaves the viewport and input focus in place", checks);
                         window.Close();
@@ -79,20 +79,15 @@ internal static partial class DesktopChecks
                         continue;
                     }
 
-                    bool simulatedInset = ExpectedOffset() < 24;
-                    if (simulatedInset)
-                    {
-                        // The sample board has only four subjects. Reduce its available height without
-                        // opening the native keyboard so the reveal path has real content to scroll.
-                        model.Resize(width, height, true, 160);
-                        await WaitForLayout();
-                    }
-                    Require(!PreviewVisible(), $"{size}: the course preview needs room ({(simulatedInset ? "simulated bottom inset" : "ordinary viewport")})", checks);
+                    // Keep a short real viewport after the compact picker expands into the editor.
+                    model.Resize(width, height, true, 160);
+                    await WaitForLayout();
+                    Require(!editor.IsEffectivelyVisible, $"{size}: the picker keeps the editor folded until selection", checks);
                     var group = model.LiveTargets[0];
                     var selectButton = Target(window, group.Scope);
                     if (!CloakWindows) selectButton.Focus();
-                    double exactOffset = ExpectedOffset();
                     var animated = await Record("valid-course", () => SelectGroup(touch: true));
+                    double exactOffset = ExpectedOffset();
                     Require(exactOffset > 0 && Math.Abs(form.Offset.Y - exactOffset) <= 2 && PreviewVisible() &&
                             animated.Any(frame => frame.Animating && frame.Offset > .1 && frame.Offset < exactOffset - .1) &&
                             animated.Zip(animated.Skip(1)).All(pair => pair.First.Offset <= pair.Second.Offset + .1),
@@ -147,11 +142,8 @@ internal static partial class DesktopChecks
                         $"{size}: a resize leaves the selected group in place and cancels the moving viewport", checks);
                     window.Height = height;
                     await WaitForLayout();
-                    if (simulatedInset)
-                    {
-                        model.Resize(width, height, true, 160);
-                        await WaitForLayout();
-                    }
+                    model.Resize(width, height, true, 160);
+                    await WaitForLayout();
 
                     await ResetCourse();
                     await Record("close", async () =>
@@ -182,8 +174,8 @@ internal static partial class DesktopChecks
 
                     await ResetCourse();
                     window.AnimationPreference = () => false;
-                    double reducedOffset = ExpectedOffset();
                     var reduced = await Record("reduced-motion", () => SelectGroup());
+                    double reducedOffset = ExpectedOffset();
                     Require(reducedOffset > 0 && Math.Abs(form.Offset.Y - reducedOffset) <= 2 && PreviewVisible() &&
                             reduced.All(frame => !frame.Animating) && FocusStaysOutOfEditor(),
                         $"{size}: reduced motion reaches the same preview in one step", checks);
@@ -257,8 +249,8 @@ internal static partial class DesktopChecks
                         double lines = editor.BorderThickness.Top + editor.Padding.Top + 2 * editor.LineHeight;
                         double end = editor.TranslatePoint(new Point(0, Math.Min(lines, editor.Bounds.Height)), form)!.Value.Y;
                         double limit = (model.LiveComposerCompact ? (Control)editor : heading).TranslatePoint(default, form)!.Value.Y;
-                        double delta = Math.Max(0, Math.Min(end - form.Viewport.Height, limit));
-                        return Math.Min(form.Offset.Y + delta, form.Extent.Height - form.Viewport.Height);
+                        double needed = form.Offset.Y + Math.Min(end - form.Viewport.Height, limit);
+                        return Math.Clamp(needed, 0, form.Extent.Height - form.Viewport.Height);
                     }
                 }
                 error = null;

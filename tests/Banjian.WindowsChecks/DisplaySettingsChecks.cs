@@ -85,6 +85,21 @@ internal static partial class DesktopChecks
                         board.CaptureLayoutReplay().Pages.Single().Slots.SequenceEqual(start.Pages.Single().Slots),
                     $"{size} setting the larger remote preference keeps the menu open and leaves One Page unchanged", checks);
                 SnapshotDisplay(display.Panel);
+                if (width == 840)
+                {
+                    using (File.Open(Path.Combine(profile, "board-display.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        await Invoke(DisplayItem(display.Panel, "DockSideLeft"));
+                        Require(display.Menu.IsOpen && model.DockLeft && model.HasBoardDisplayPreferenceNotice,
+                            "A locked preference file keeps the side for this session and explains the save failure", checks);
+                    }
+                    await Invoke(DisplayItem(display.Panel, "DockSideLeft"));
+                    Require(!display.Menu.IsOpen && !model.HasBoardDisplayPreferenceNotice &&
+                            new BoardDisplayPreferences(profile).Read() is { DockLeft: true, LargeDistanceText: true },
+                        "Choosing the same side retries the write without losing the font selection", checks);
+                    display = await OpenDisplay();
+                    await Invoke(DisplayItem(display.Panel, "DockSideRight"));
+                }
                 display.Menu.Hide();
                 await WaitForLayout();
 
@@ -117,7 +132,7 @@ internal static partial class DesktopChecks
                 await RefreshWork([shortWork with { Body = massive }]);
                 var preview = CardButtons(window).Single();
                 Require(board.CaptureLayoutReplay().Pages.Single().Slots.Single().Preview &&
-                        VisibleText(preview).Any(label => Text(label).Contains("阅读全文", StringComparison.Ordinal)),
+                        HasReadingCue(preview),
                     $"{size} one oversized assignment becomes a labelled continuation instead of vanishing", checks);
                 await Invoke(preview);
                 await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
@@ -146,6 +161,22 @@ internal static partial class DesktopChecks
                 Require(board.CaptureLayoutReplay().CurrentPage == 1,
                     $"{size} returning from the notice keeps the selected overflow page", checks);
                 await Snapshot(window, output, $"{size}-remote-overflow.png");
+                display = await OpenDisplay();
+                await Invoke(DisplayItem(display.Panel, "DockSideLeft"));
+                var pager = Named<Border>(window, "HomeworkPager");
+                var viewport = Named<Control>(window, "HomeworkMotionViewport");
+                Require(!display.Menu.IsOpen && model.DockLeft && model.BoardDistanceLargeActive &&
+                        (BoundsIn(Named<Control>(window, "BoardDock"), window).Contains(BoundsIn(pager, window).Center) ||
+                         Math.Abs(BoundsIn(pager, window).Left - BoundsIn(viewport, window).Left) < 1) &&
+                        BoundsIn(Named<Button>(window, "PreviousBoardPage"), window).Right <
+                            BoundsIn(Named<Button>(window, "NextBoardPage"), window).Left &&
+                        board.CaptureLayoutReplay().CurrentPage == 1 && model.BoardDistanceActive,
+                    $"{size} switching sides keeps page two, reading direction and the selected font", checks);
+                await Snapshot(window, output, $"{size}-left-overflow.png");
+                display = await OpenDisplay();
+                await Invoke(DisplayItem(display.Panel, "DockDistanceTextStandard"));
+                await Invoke(DisplayItem(display.Panel, "DockDistanceTextLarge"));
+                display.Menu.Hide();
                 windows.Add(new { size, viewport = WindowSize(window), standardBody, largeBody, manualPages = pages.Pages.Length });
 
                 async Task<(Flyout Menu, Control Panel)> OpenDisplay()
@@ -197,7 +228,7 @@ internal static partial class DesktopChecks
                     var assignmentLabels = VisibleText(assignment).ToArray();
                     Rect WindowBounds(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
                     Require(plan.Pages is [{ Slots: [var slot] }] &&
-                            (slot.Preview ? assignmentLabels.Any(label => Text(label).Contains("阅读全文", StringComparison.Ordinal))
+                            (slot.Preview ? HasReadingCue(assignment)
                                 : IsCompleteText(assignmentLabels, homework)) &&
                             VisibleText(schoolNotice).Any(label => Text(label).Contains(action, StringComparison.Ordinal) &&
                                 label.TextLayout.TextLines.All(line => !line.HasCollapsed && !line.HasOverflowed)) &&
@@ -222,18 +253,28 @@ internal static partial class DesktopChecks
             var (reopened, reopenedModel) = await Open(profile, width, height, BoardPresentation.Spread, client);
             try
             {
-                Require(reopenedModel.BoardOnePageActive && reopenedModel.BoardDistanceLargeActive,
-                    $"{size} reopening the same profile restores the text preference and always opens in One Page", checks);
+                Require(reopenedModel.BoardOnePageActive && reopenedModel.BoardDistanceLargeActive && reopenedModel.DockLeft &&
+                        BoundsIn(Named<Button>(reopened, "BoardPreviousDate"), reopened).X < width / 2,
+                    $"{size} reopening the same profile restores dock side and text preference and opens in One Page", checks);
             }
             finally { reopened.Close(); }
 
             if (width == 840)
             {
+                File.WriteAllText(Path.Combine(profile, "board-display.json"), "{\"largeDistanceText\":true}");
+                var (legacy, legacyModel) = await Open(profile, width, height, BoardPresentation.Spread, client);
+                try
+                {
+                    Require(!legacyModel.DockLeft && legacyModel.BoardDistanceLargeActive,
+                        "A legacy preference keeps its text size and defaults to the right", checks);
+                }
+                finally { legacy.Close(); }
+
                 File.WriteAllText(Path.Combine(profile, "board-display.json"), "{\"largeDistanceText\":\"damaged\"}");
                 var (recovered, recoveredModel) = await Open(profile, width, height, BoardPresentation.Spread, client);
                 try
                 {
-                    Require(recoveredModel.BoardOnePageActive && recoveredModel.BoardDistanceStandardActive,
+                    Require(recoveredModel.BoardOnePageActive && recoveredModel.BoardDistanceStandardActive && !recoveredModel.DockLeft,
                         "An unreadable font preference falls back to standard without blocking One Page", checks);
                 }
                 finally { recovered.Close(); }

@@ -1,0 +1,55 @@
+<UserControl xmlns:views="using:Banjian.Views" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Banjian.Views.DesignBoard" x:CompileBindings="False"
+             Background="{DynamicResource BoardPaper}" Foreground="{DynamicResource ClassroomControlText}">
+  <Grid x:Name="Sheet" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid x:Name="Mast" ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="14">
+        <Image x:Name="Mark" Source="avares://Banjian.App/Assets/banjian-titlebar.png" />
+        <TextBlock x:Name="Brand" Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}" FontWeight="Bold" VerticalAlignment="Center"/>
+        <TextBlock x:Name="Room" FontWeight="SemiBold" Text="{Binding ClassName}" VerticalAlignment="Center"/>
+      </StackPanel>
+      <Viewbox Grid.Column="1" x:Name="Flight" MaxWidth="390" Margin="24,6" Opacity=".8" IsHitTestVisible="False">
+        <Canvas Width="550" Height="102">
+          <Path Stroke="#C4C8B3" StrokeThickness="1.5" StrokeDashArray="4,6"
+                Data="M9 58 C77 14 123 49 185 68 S303 77 288 42 C275 13 234 24 246 51 S333 98 426 47"/>
+          <Path Stroke="#C4C8B3" StrokeThickness="1.5" Data="M122 28l1-10 4 9 9 1-9 4-1 9-4-8-10-2z M389 72l3 9m-6-3 9-4 M205 48l4 8m-6-1 8-6 M520 24l1 6m-4-2 7-2"/>
+          <Path Stroke="#F2B56B" StrokeThickness="2.2" StrokeJoin="Round"
+                Data="M427 32Q460 21 500 10L475 67 458 47 446 58 449 41Z M449 41L500 10 457 47 M447 56L458 47 M467 63l-9 9m3-11-7 5 M422 25l-13-3m20-3-7-9 M94 65q2 10 10 10-9 2-10 11-1-10-10-11 9-2 10-10z M340 18q1 10 9 11-9 1-10 11-1-9-9-11 9-1 10-11z"/>
+        </Canvas>
+      </Viewbox>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="20">
+        <TextBlock x:Name="Day" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center" />
+        <TextBlock x:Name="Clock" Text="19:42" FontWeight="Bold" FontFamily="{x:Static views:BoardTypography.Numbers}" VerticalAlignment="Center"/>
+      </StackPanel>
+    </Grid>
+    <Border Grid.Row="1" x:Name="NoticeBand" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,1">
+      <Button Classes="board-read" x:Name="Bulletin" Command="{Binding OpenDetailCommand}" AutomationProperties.AutomationId="PreviewNotice">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="18">
+          <TextBlock Text="学校通知" x:Name="NoticeKind" FontWeight="Bold" Foreground="{DynamicResource ClassroomPrimaryFill}" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" x:Name="NoticeLine" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ClassroomControlText}"/>
+          <TextBlock Grid.Column="2" x:Name="From" Text="教务处   ›" VerticalAlignment="Center" Foreground="{DynamicResource ClassroomControlMuted}"/>
+        </Grid>
+      </Button>
+    </Border>
+    <ScrollViewer Grid.Row="2" x:Name="Reader" HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    <Border Grid.Row="3" BorderBrush="{DynamicResource BoardRule}" BorderThickness="0,1,0,0" Padding="0,6">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <Button Classes="classroom-action segment" Classes.selected="{Binding BoardOnePageActive}"
+                  Content="整板" Command="{Binding BoardOnePageCommand}" AutomationProperties.AutomationId="PreviewBoard"/>
+          <Button Classes="classroom-action segment" Classes.selected="{Binding BoardDistanceActive}"
+                  Content="远观" Command="{Binding BoardDistanceCommand}" AutomationProperties.AutomationId="PreviewFar"/>
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="Supplies" HorizontalAlignment="Center" Classes="classroom-action quiet" Command="{Binding OpenDetailCommand}"
+                Foreground="#B5D9C8" AutomationProperties.AutomationId="PreviewSupplies"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+          <Button x:Name="Role" Classes="classroom-action choice"
+                  Click="ToggleRole" AutomationProperties.AutomationId="PreviewRole"/>
+          <Button x:Name="Entry" Classes="classroom-action primary" Content="录入作业" IsVisible="{Binding !PreviewReadOnly}"
+                  Command="{Binding OpenEntryCommand}" AutomationProperties.AutomationId="OpenEntry"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

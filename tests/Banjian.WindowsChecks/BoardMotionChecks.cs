@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -15,6 +16,19 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    private static bool HasReadingCue(Control card) =>
+        card.GetVisualDescendants().OfType<ClassroomIcon>().Any(icon => icon.IsEffectivelyVisible &&
+            icon.Bounds.Width >= 14 && !icon.IsHitTestVisible &&
+            AutomationProperties.GetAutomationId(icon) == "HomeworkDisclosure") ||
+        VisibleText(card).Any(label => Text(label).EndsWith('›') && label.TextLayout.TextLines.All(line => !line.HasCollapsed));
+
+    private static bool HasPageCounter(Window window, int count)
+    {
+        var status = Named<TextBlock>(window, "BoardPageStatus");
+        return status.IsEffectivelyVisible && status.Text?.EndsWith($" / {count}") == true &&
+            AutomationProperties.GetName(status)?.Contains("作业第") == true;
+    }
+
     private sealed record BoardMotionFrame(double Milliseconds, bool Animating, double X, double Y, double Opacity,
         string? Page, bool Distance, string Date, bool PagerEnabled);
 
@@ -68,6 +82,18 @@ internal static partial class DesktopChecks
                     var viewport = Named<Control>(window, "HomeworkMotionViewport");
                     var pager = Named<Control>(window, "HomeworkPager");
                     var status = Named<TextBlock>(window, "BoardPageStatus");
+                    var mark = Named<Border>(window, "BoardReadingMark");
+                    var normalInk = status.Foreground;
+                    bool pageEmphasized = false, markShown = false;
+                    status.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property == TextBlock.ForegroundProperty && status.Foreground != normalInk)
+                            pageEmphasized = true;
+                    };
+                    mark.PropertyChanged += (_, e) =>
+                    {
+                        if (e.Property == Visual.OpacityProperty && mark.Opacity > 0) markShown = true;
+                    };
                     var next = Named<Button>(window, "NextBoardPage");
                     var previous = Named<Button>(window, "PreviousBoardPage");
                     var onePage = Named<Button>(window, "BoardModeOnePage");
@@ -87,24 +113,54 @@ internal static partial class DesktopChecks
                             !viewport.GetVisualDescendants().Contains(pager),
                         $"{size}: initial data is static in a clipped canvas with a separate pager", checks);
 
+                    var feedOrder = model.AllCards.ToArray();
+                    void CheckPublicationNumbers()
+                    {
+                        var visible = CardButtons(window).ToArray();
+                        Require(visible.Length > 0 && visible.All(button =>
+                        {
+                            var item = (BoardCard)button.CommandParameter!;
+                            string number = $"第 {Array.IndexOf(feedOrder, item) + 1} 条";
+                            var labels = VisibleText(button).Select(Text).ToArray();
+                            return labels.Any(text => text.Contains(number)) &&
+                                (width != 840 || status.Text != firstPage || labels.Contains(item.Title)) &&
+                                Avalonia.Automation.AutomationProperties.GetName(button)?.Contains(number) == true;
+                        }), $"{size}: repeated course names have board-wide visual and accessible numbers on {status.Text}", checks);
+                    }
+                    CheckPublicationNumbers();
                     if (desktopCapture) await BeginCapture(window, size);
                     var forward = await Record("page-next", () => Tap(next));
+                    Require(pageEmphasized && status.Foreground == normalInk && !markShown,
+                        $"{size}: a page turn briefly emphasizes the new page number alone", checks);
                     Require(forward.Any(frame => frame.Animating && frame.X > .1) &&
                             forward.All(frame => frame.X >= -.1 && Math.Abs(frame.Y) < .1 && frame.PagerEnabled) &&
                             VisibleCard().SubjectId != first && model.BoardDateText == originalDate,
                         $"{size}: next page enters from the right and leaves pagination usable", checks);
+                    CheckPublicationNumbers();
                     var backward = await Record("page-previous", () => Tap(previous));
                     Require(backward.Any(frame => frame.Animating && frame.X < -.1) &&
                             backward.All(frame => frame.X <= .1 && Math.Abs(frame.Y) < .1) && VisibleCard().SubjectId == first &&
                             !previous.IsEnabled && model.BoardDateText == originalDate,
                         $"{size}: previous page enters from the left and restores the first page", checks);
 
+                    var originalLayout = board.CaptureLayoutReplay();
+                    var originalButtons = CardButtons(window).ToArray();
+                    int restored = board.RestoredPlans;
                     var toDistance = await Record("mode-distance", () => Tap(distance));
                     Require(model.BoardDistanceActive && VisibleCard().SubjectId == first && ModeEntrance(toDistance),
                         $"{size}: distance mode receives one entrance without horizontal drift", checks);
                     var toOnePage = await Record("mode-one-page", () => Tap(onePage));
                     Require(!model.BoardDistanceActive && VisibleCard().SubjectId == first && ModeEntrance(toOnePage),
                         $"{size}: one-page mode restores page one with the same neutral entrance", checks);
+
+                    Require(!markShown && !mark.IsHitTestVisible,
+                        $"{size}: automatic page anchors never flash a reading mark or intercept a tap", checks);
+                    var returned = board.CaptureLayoutReplay();
+                    Require(board.RestoredPlans == restored + 1 && returned.CurrentPage == originalLayout.CurrentPage &&
+                            returned.Pages.SelectMany(p => p.Slots).SequenceEqual(originalLayout.Pages.SelectMany(p => p.Slots)) &&
+                            !CardButtons(window).Intersect(originalButtons).Any(),
+                        $"{size}: round trip reuses geometry but recreates live actions", checks);
+                    CheckPublicationNumbers();
 
                     var reversed = await Record("quick-reversal", async () =>
                     {
@@ -153,14 +209,16 @@ internal static partial class DesktopChecks
                     window.AnimationPreference = () => true;
 
                     Rect pagerBounds = BoundsInWindow(pager);
-                    Require(Math.Abs(pagerBounds.Right - initialViewport.Right) <= 1 &&
+                    Require(firstDock.Contains(pagerBounds.Center) && pagerBounds.Right < firstDateButton.Left &&
                             pagerBounds.Top >= initialViewport.Bottom - 1 &&
-                            pagerBounds.Bottom <= firstDock.Top + 1 &&
-                            pagerBounds.Left > initialViewport.Left + initialViewport.Width / 2 &&
+                            previous.Content is ClassroomIcon prevIcon && prevIcon.Data == ClassroomIcon.PreviousPage &&
+                            next.Content is ClassroomIcon nextIcon && nextIcon.Data == ClassroomIcon.NextPage &&
+                            nextDate.Content is ClassroomIcon dateIcon && dateIcon.Data == ClassroomIcon.Next &&
+                            AutomationProperties.GetName(next) == "下一页作业" && AutomationProperties.GetName(previous) == "上一页作业" &&
                             next.Bounds.Width >= 44 && next.Bounds.Height >= 44 &&
                             previous.Bounds.Width >= 44 && previous.Bounds.Height >= 44 &&
-                            status.Text == $"作业 1 / {PageCount()}",
-                        $"{size}: homework pagination is distinct at the bottom right with full touch targets", checks);
+                            status.Text == $"1 / {PageCount()}",
+                        $"{size}: the dock has distinct page and date icons with full targets ({pagerBounds}, {firstDock}, {firstDateButton})", checks);
                     Require(BoundsInWindow(dock) == firstDock && BoundsInWindow(nextDate) == firstDateButton,
                         $"{size}: paging keeps the date dock and its buttons fixed", checks);
                     await Snapshot(window, output, $"{size}-homework-pager.png");
@@ -180,6 +238,51 @@ internal static partial class DesktopChecks
                             model.BoardDateText != originalDate && VisibleCard().SubjectId == model.AllCards[0].SubjectId &&
                             switchedDate.Any(frame => frame.Date != originalDate) && switchedDate.Where(frame => frame.Date != originalDate).All(IsStatic),
                         $"{size}: a date change interrupts motion and goes directly to page one", checks);
+
+                    window.AnimationPreference = () => false;
+                    await Invoke(Named<Button>(window, "RecallDock"));
+                    string selectedDate = model.BoardDateText;
+                    for (int page = 2; page <= 4; page++)
+                    {
+                        await TriggerBoardButton(next);
+                        Require(PageNumber() == page && model.BoardDateText == selectedDate,
+                            $"{size}: left page button advances only homework to page {page}", checks);
+                    }
+                    Require(model.DockLeft && BoundsInWindow(pager).Left > BoundsInWindow(nextDate).Right && BoundsInWindow(dock).Contains(BoundsInWindow(pager).Center) &&
+                        BoundsInWindow(previous).Right < BoundsInWindow(next).Left,
+                        $"{size}: left pagination keeps page actions in reading order", checks);
+                    await Snapshot(window, output, $"{size}-homework-pager-left.png");
+                    await Invoke(Named<Button>(window, "BoardToday"));
+                    await WaitForNotice(() => model.BoardDateText == originalDate && model.AllCards.Count == cardCount &&
+                        model.AllCards[0].Title == originalTitle && !previous.IsEnabled);
+                    await Invoke(Named<Button>(window, "RecallDock"));
+                    if (width == 840)
+                    {
+                        Require(next.Focus(NavigationMethod.Tab), "The docked next action accepts focus", checks);
+                        double minimum = window.MinWidth;
+                        window.MinWidth = 420;
+                        await ResizeTestViewport(window, 420, height, CloakWindows);
+                        // Simulate the remaining width when the entry and draft actions are also present.
+                        var slot = dock.GetVisualDescendants().OfType<Grid>().Single(c => c.Name == "PagerSlot");
+                        slot.MaxWidth = 150;
+                        await WaitForLayout();
+                        var narrow = BoundsInWindow(pager);
+                        Require(narrow.Top >= BoundsInWindow(viewport).Bottom - 1 && narrow.Bottom < BoundsInWindow(dock).Top &&
+                                narrow.Left >= 0 && narrow.Right <= window.ClientSize.Width && next.IsFocused &&
+                                next.Bounds.Width >= 44 && next.Bounds.Height >= 44,
+                            $"Narrow pager separates without clipping or losing focus ({narrow}, {BoundsInWindow(dock)}, {next.IsFocused})", checks);
+                        await Snapshot(window, output, "420-homework-pager.png");
+                        await TriggerBoardButton(next);
+                        Require(PageNumber() == 2 && model.BoardDateText == originalDate,
+                            "The second row still turns only the assignment page", checks);
+                        await TriggerBoardButton(previous);
+                        slot.ClearValue(Control.MaxWidthProperty);
+                        window.MinWidth = minimum;
+                        await ResizeTestViewport(window, width, height, CloakWindows);
+                        Require(BoundsInWindow(dock).Contains(BoundsInWindow(pager).Center) && PageNumber() == 1,
+                            "The same pager returns to the dock when space is available", checks);
+                    }
+                    window.AnimationPreference = () => true;
 
                     var refreshed = await Record("feed-refresh", async () =>
                     {
@@ -204,7 +307,9 @@ internal static partial class DesktopChecks
                         $"{size}: reselecting the current mode preserves a still canvas", checks);
 
                     window.AnimationPreference = () => false;
+                    int afterRefresh = board.RestoredPlans;
                     string? reducedAnchor = null;
+                    pageEmphasized = false;
                     var reduced = await Record("reduced-motion", async () =>
                     {
                         await TriggerBoardButton(next);
@@ -215,7 +320,10 @@ internal static partial class DesktopChecks
                         await TriggerBoardButton(distance);
                         await WaitForFrame(() => model.BoardDistanceActive && ContainsReducedAnchor());
                     });
-                    Require(reduced.All(IsStatic) && model.BoardDistanceActive && ContainsReducedAnchor(),
+                    Require(board.RestoredPlans == afterRefresh &&
+                            board.CaptureLayoutReplay().Pages.SelectMany(p => p.Slots).All(s => s.Subject != first),
+                        $"{size}: the previous distance plan is discarded after a feed change and resize", checks);
+                    Require(!pageEmphasized && mark.Opacity == 0 && reduced.All(IsStatic) && model.BoardDistanceActive && ContainsReducedAnchor(),
                         $"{size}: reduced motion switches layouts directly and preserves the reading card", checks);
 
                     await TriggerBoardButton(onePage);
@@ -246,9 +354,9 @@ internal static partial class DesktopChecks
                     }
                     var focusedArrow = width == 840 ? next : previous;
                     Require(focusedArrow.Focus(NavigationMethod.Tab) && focusedArrow.IsFocused,
-                        $"{size}: a paging arrow holds keyboard focus before the school feed shrinks", checks);
+                        $"{size}: a paging button holds keyboard focus before the school feed shrinks", checks);
                     double multiPageHeight = BoundsInWindow(viewport).Height;
-                    double pageBarHeight = BoundsInWindow(pager).Height;
+                    double pageBarHeight = BoundsInWindow(dock).Contains(BoundsInWindow(pager).Center) ? 0 : 56;
                     feed.Remove(model.AllCards.Skip(1).Select(card => card.SubjectId).ToArray());
                     await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
                     model.RefreshNoticesCommand.Execute(null);
