@@ -473,7 +473,7 @@ internal sealed partial class AdaptiveHomeworkBoard
                 rect.Width, rect.Height + (top ? first : saved - first)) };
             if (!IsShortened(slot)) return enlarged;
             var spec = ((HomeworkCardButton)slot.Button).Spec;
-            return FitPreviewInSlot(spec.Card, spec.Density, enlarged, reserve, compact: true);
+            return FitPreviewInSlot(spec.Card, spec.Density, enlarged, reserve);
         }).ToArray() };
     }
 

@@ -83,6 +83,14 @@ internal sealed partial class AdaptiveHomeworkBoard
             FindSingleOutlier(cards, Math.Floor(width / 2), densities[0]) is not null;
         // Do not multiply the search for each notice size or each emergency overflow prefix.
         var adaptive = sharesWithNotice || preserveOrder ? null : ColumnPlan.Create(cards, grids[0]);
+        var span = adaptive is null ? null : PlanSpan(cards, width, height);
+        if (!distance && adaptive is not null && width >= 1000 && height >= 400)
+        {
+            // Give the whole board the same breathing room before using dense presets.
+            Density[] comfortable = [new(22, 14, 8, 7, 12), new(20, 14, 8, 7, 12), new(18, 14, 8, 7, 12)];
+            if (span is not null) comfortable = [new(23, 14, 8, 7, 12), .. comfortable];
+            fullSizes = fullSizes.Concat(comfortable).OrderByDescending(d => d.Body).ThenByDescending(d => d.Inset);
+        }
         var candidates = fullSizes.Distinct().ToArray();
         for (int index = 0; index < candidates.Length; index++)
         {
@@ -126,8 +134,14 @@ internal sealed partial class AdaptiveHomeworkBoard
                 _onePageOutcome = "full";
                 return full.Layout;
             }
-            // Keep equal widths if tighter padding can still preserve the same type size.
-            if (adaptive is not null && (index + 1 == candidates.Length || candidates[index + 1].Body != density.Body) &&
+            bool lastAtSize = index + 1 == candidates.Length || candidates[index + 1].Body != density.Body;
+            if (span is not null && (density.Inset == 14 || lastAtSize && density.Body > 23) &&
+                FitSpan(cards, span, density, width, height, reserve) is { } across)
+            {
+                _onePageOutcome = "full";
+                return across;
+            }
+            if (adaptive is not null && (lastAtSize || density.Inset == 14) &&
                 FitColumns(cards, adaptive, density, width, height, reserve) is { } variable)
             {
                 _onePageOutcome = "full";
@@ -388,7 +402,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             return FitPreviewInSlot(cards[i], selected.Density, slot, reserve);
         }).ToArray() };
 
-    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, double reserve, bool compact = false)
+    private Placement FitPreviewInSlot(BoardCard card, Density density, Placement slot, double reserve)
     {
         double width = Math.Floor(slot.Bounds.Width);
         double height = slot.Bounds.Height - reserve;
@@ -401,7 +415,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         else if (height < density.Body * 8)
             density = density with { Inset = Math.Min(10, density.Inset), Vertical = Math.Min(5, density.Vertical),
                 Gap = Math.Min(3, density.Gap) };
-        var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items, compact);
+        var copy = new FittedPreview("", false, string.IsNullOrWhiteSpace(card.Bring) ? PreviewCarry.None : PreviewCarry.Items);
         Measured Measure(FittedPreview preview) => MeasureCard(card, density, true, width, fittedPreview: preview);
         Measured minimum = Measure(copy);
         if (minimum.Height > height && copy.Carry == PreviewCarry.Items)
@@ -522,6 +536,6 @@ internal sealed partial class AdaptiveHomeworkBoard
 
     private enum OnePageDetail { Full = -1, SubjectAndDeadline = 0, OneLinePreview = 1, TwoLinePreview = 2 }
     private enum PreviewCarry { None, Items, InReader }
-    private sealed record FittedPreview(string Body, bool ShowTitle, PreviewCarry Carry, bool CompactHeader);
+    private sealed record FittedPreview(string Body, bool ShowTitle, PreviewCarry Carry);
     private sealed record OnePageCandidate(Layout Layout, Density Density, bool[] Shortened, int Cut);
 }

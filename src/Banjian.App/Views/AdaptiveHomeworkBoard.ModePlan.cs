@@ -13,7 +13,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         double ReadingWidth, int PreviewLines, double AvailableWidth, FittedPreview? Fitted);
     private readonly record struct PlannedSlot(CardSpec Spec, Rect Bounds, bool JoinBelow, bool JoinRight, double TopInset);
     private sealed record PlannedNotice(Rect Bounds, bool IsSide, bool ActionOnly, bool Compact);
-    private sealed record PlannedPage(string Template, PlannedSlot[] Slots, PlannedNotice? Notice);
+    private sealed record PlannedPage(string Template, PlannedSlot[] Slots, PlannedNotice? Notice, SpanPlan? Span);
     private sealed record ModePlan(ReplayKey Key, SchoolNotice? Candidate, string? Outcome, PlannedPage[] Pages);
 
     private ModePlan? RememberMode(ReplayKey next)
@@ -27,7 +27,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         return new(key, _lastInlineCandidate, _onePageOutcome, pages.Select(page => new PlannedPage(page.Template,
             page.Cards.Select(slot => new PlannedSlot(((HomeworkCardButton)slot.Button).Spec, slot.Bounds,
                 slot.JoinBelow, slot.JoinRight, slot.TopInset)).ToArray(),
-            page.Notice is { } n ? new PlannedNotice(n.Bounds, n.IsSide, n.ActionOnly, n.Compact) : null)).ToArray());
+            page.Notice is { } n ? new PlannedNotice(n.Bounds, n.IsSide, n.ActionOnly, n.Compact) : null, page.Span)).ToArray());
     }
 
     private List<Layout>? RestoreMode(ReplayKey key, SchoolNotice? notice)
@@ -52,7 +52,7 @@ internal sealed partial class AdaptiveHomeworkBoard
                     s.AvailableWidth, s.Fitted);
                 cards.Add(new(button, slot.Bounds, slot.JoinBelow, slot.JoinRight, slot.TopInset));
             }
-            pages.Add(new(cards, page.Template, inline));
+            pages.Add(new(cards, page.Template, inline, page.Span));
         }
         _onePageOutcome = saved.Outcome;
         RestoredPlans++;

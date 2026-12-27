@@ -19,6 +19,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         protected override Type StyleKeyOverride => typeof(Button);
         public required CardSpec Spec { get; init; }
         public bool IsExcerpt { get; } = preview;
+        public bool StackedDeadline { get; init; }
         public CardActions Actions { get; } = actions;
         public Grid? ActionSurface { get; set; }
     }

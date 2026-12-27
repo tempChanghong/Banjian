@@ -274,6 +274,7 @@ internal sealed partial class AdaptiveHomeworkBoard
             .Concat(LeafTemplates.Get(cards.Count, width + 2 * reserve, longest).Where(t => t.Id == previousTemplate))
             .DistinctBy(t => t.Id).ToArray();
         var adaptive = adapt ? ColumnPlan.Create(cards, templates[0]) : null;
+        var span = adaptive is null ? null : PlanSpan(cards, width, height);
         foreach (var density in previews.Count == 0 ? GrowType(densities, width, height, cards.Count) : densities)
         {
             var reference = Place(cards, density, previews, width, height - reserve, referenceOnly: true);
@@ -293,6 +294,9 @@ internal sealed partial class AdaptiveHomeworkBoard
                 if (template.Id != previousTemplate &&
                     PlaceLeafRows(cards, template, density, previews, width, height, reserve) is { } fitted)
                     return fitted;
+            if (span is not null && density.Body <= densities[0].Body &&
+                FitSpan(cards, span, density, width, height, reserve) is { } across)
+                return across;
             if (adaptive is not null && density.Body <= densities[0].Body &&
                 FitColumns(cards, adaptive, density, width, height, reserve) is { } variable)
                 return variable;

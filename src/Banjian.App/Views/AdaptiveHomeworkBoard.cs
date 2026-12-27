@@ -487,7 +487,6 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         double inlineActionsHeight = HeaderMinimum(density.Gap);
         // Recover space only in the dense presets that would otherwise drop complete assignments.
         bool compactActions = inlineActionsWidth > 0 && density.Body <= 20 && density.Gap <= 3;
-        bool narrowHeader = effectiveWidth < 260 || effectiveWidth - inlineActionsWidth < 174;
 
         if (separateActions) content.Children.Add(new Border { Height = inlineActionsHeight });
 
@@ -539,6 +538,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             }
         }
 
+        bool stackedDeadline = false;
         // Shared dates go in the upper right: the right-hand header across, the first header in a stack.
         if (card.HasDeadline && (!density.CommonDeadline || density.Across == continued) &&
             (!linkOnly || density.MetadataFloor > 0))
@@ -574,14 +574,12 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 scope.MaxWidth = Math.Max(28, effectiveWidth - deadline.DesiredSize.Width - deadline.Spacing);
                 deadline.Children.Insert(0, scope);
             }
-            if (!narrowHeader || (continued && density.Across) || fittedPreview?.CompactHeader == true)
+            // Test the actual caption, sketch and date before taking a line away from the body.
+            head.Measure(Size.Infinity);
+            deadline.Measure(Size.Infinity);
+            if (head.DesiredSize.Width + deadline.DesiredSize.Width + 14 > effectiveWidth - inlineActionsWidth)
             {
-                head.Measure(Size.Infinity);
-                deadline.Measure(Size.Infinity);
-                narrowHeader = head.DesiredSize.Width + deadline.DesiredSize.Width + 14 > effectiveWidth - inlineActionsWidth;
-            }
-            if (narrowHeader)
-            {
+                stackedDeadline = true;
                 var stackedHeader = new StackPanel { Spacing = 4 };
                 stackedHeader.Children.Add(ReserveCardActions(head, inlineActionsWidth, HeaderMinimum(stackedHeader.Spacing)));
                 stackedHeader.Children.Add(deadline);
@@ -657,6 +655,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                     var text = Label(paragraph, bodySize, Ink, FontWeight.Normal, preview && fittedPreview is null ? previewLines : 0);
                     if (compactActions && !preview)
                         text.LineHeight = Math.Ceiling(bodySize * 1.25);
+                    else if (density.Spanning)
+                        text.LineHeight = Math.Ceiling(bodySize * 1.30);
                     text.Classes.Add("homework-paragraph");
                     if (density.Across && paragraph.Length <= 60 && !paragraph.Contains('\n'))
                         BalanceShortLines(text, effectiveWidth);
@@ -715,6 +715,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         var button = new HomeworkCardButton(tools, excerpt)
         {
             Spec = new(card, density, preview, linkOnly, readingWidth, previewLines, availableWidth, fittedPreview),
+            StackedDeadline = stackedDeadline,
             Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Top,
             Padding = new(density.Inset, density.Vertical),
@@ -863,8 +864,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
     private readonly record struct Density(double Body, double Inset, double Vertical, double Gap, double MetadataFloor = 0,
         bool FillReadingColumn = false, int Entry = 0, int Questions = 0, int Remaining = 0, bool ShortOptional = false,
         bool InlineGroup = false, bool SingleColumn = false, bool Across = false, bool Numbered = false, bool SharedConflict = false,
-        bool CommonDeadline = false, double HeaderHeight = 0);
+        bool CommonDeadline = false, double HeaderHeight = 0, bool Spanning = false);
     private readonly record struct Measured(Button Button, double Height);
     private readonly record struct Placement(Button Button, Rect Bounds, bool JoinBelow = false, bool JoinRight = false, double TopInset = 0);
-    private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current", InlineNoticePlacement? Notice = null);
+    private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current",
+        InlineNoticePlacement? Notice = null, SpanPlan? Span = null);
 }

@@ -17,10 +17,12 @@ internal static partial class DesktopChecks
         await CheckPreviewTierPriority(profile, output, checks);
 
         var subjects = LayoutSamples().Single(s => s.Name == "multi-long-readable").Cards;
-        // A wider first column now fits five paragraphs beside two four-paragraph assignments.
+        // The spanning layout now fits the former six-paragraph preview in full.
+        string five = LayoutSamples().Single(s => s.Name == "multi-long-page-turn").Cards[0].Body;
+        string paragraph = five.Split("\n\n")[0];
         var longAssignment = subjects[0] with
         {
-            Body = LayoutSamples().Single(s => s.Name == "multi-long-page-turn").Cards[0].Body,
+            Body = five + "\n\n" + paragraph,
             BringDate = "12 月 1 日"
         };
         subjects[0] = longAssignment;
@@ -33,13 +35,13 @@ internal static partial class DesktopChecks
             Require(plan.OnePageOutcome == "full" && plan.Pages is [{ Slots.Length: 6 }] &&
                     plan.Pages[0].Slots.All(s => !s.Preview) && CoversCanvas(formerLimit.Window) &&
                     UnexpectedBodyBreaks(formerLimit.Window) == 0,
-                "The former preview boundary shows all five paragraphs and the neighboring subjects", checks);
+                "The former preview boundary shows all six paragraphs and the neighboring subjects", checks);
         }
         finally { formerLimit.Window.Close(); }
 
         // Keep a genuinely longer entry for excerpt and reader focus coverage.
         subjects = subjects.ToArray();
-        longAssignment = longAssignment with { Body = longAssignment.Body + "\n\n" + longAssignment.Body.Split("\n\n")[0] };
+        longAssignment = longAssignment with { Body = longAssignment.Body + "\n\n" + paragraph };
         subjects[0] = longAssignment;
         var (window, model) = await Open(Path.Combine(profile, "mode-switch"), 1280, 720, BoardPresentation.Spread,
             trialCards: subjects, startReplay: true, layoutModes: true);

@@ -36,7 +36,7 @@ internal static partial class DesktopChecks
                     "画出小车的速度与时间关系图，标明单位和坐标原点。",
                     "订正实验报告，补充误差分析。预习下一节，写出配制溶液的主要操作步骤。",
                     "阅读教材中关于工业革命的两则材料，完成一份城市生活变化的对照表。分别从工作时间、家庭分工、居住条件三个角度，各找一处能说明变化的细节，注明材料出处。\n思考：假如你是当时的一名工人，你会怎样看待工厂制度？请选择一个角度，结合两条史实写一段短评。注意区分材料中的事实和自己的判断，不要只抄教材结论。\n下节课小组交流，每组推选一人发言，其他同学各准备一个问题。",
-                ], 20);
+                ], 23);
                 await CheckSize(840, 600);
                 await CheckSize(1280, 720);
             }
@@ -83,14 +83,34 @@ internal static partial class DesktopChecks
                         buttons.Length == rows.Length && CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
                     $"{key} keeps {rows.Length} complete assignments in order without gaps or overlaps", checks);
                 if (key == "classroom")
-                    Require(slots.Take(3).Select(s => s.Bounds.X).SequenceEqual(slots.Skip(3).Select(s => s.Bounds.X)),
-                        "The classroom example keeps both rows on shared dividers", checks);
+                {
+                    var boxes = slots.Select(s => s.Bounds).ToArray();
+                    Require(boxes[0].X == boxes[3].X && boxes[3].X == boxes[4].X &&
+                            boxes[0].Bottom == boxes[3].Y && boxes[3].Bottom == boxes[4].Y &&
+                            boxes[1].X == boxes[5].X && boxes[2].Right == boxes[5].Right &&
+                            boxes[1].Bottom == boxes[5].Y && boxes[2].Bottom == boxes[5].Y,
+                        "Three short assignments share the left column and history spans the two upper assignments", checks);
+                }
                 for (int i = 0; i < buttons.Length; i++)
                 {
                     var button = buttons[i];
                     var card = (BoardCard)button.CommandParameter!;
                     var labels = VisibleText(button).ToArray();
                     var paragraphs = labels.Where(t => t.Classes.Contains("homework-paragraph")).ToArray();
+                    if (key is "classroom" or "uneven")
+                    {
+                        var title = labels.Single(t => Text(t) == card.Subject);
+                        var due = labels.Single(t => Text(t) == card.BoardDeadline);
+                        var y = title.TranslatePoint(default, button)!.Value.Y;
+                        var date = due.TranslatePoint(default, button)!.Value;
+                        Require(date.Y >= y - 1 && date.Y + due.Bounds.Height <= y + title.Bounds.Height + 1 &&
+                                Math.Abs(date.X + due.Bounds.Width - button.Bounds.Width + button.Padding.Right) < 3,
+                            $"{key} {card.Subject} keeps the deadline beside the heading in the top right", checks);
+                        if (key == "classroom")
+                            Require(button.Padding is { Left: >= 14, Right: >= 14, Top: >= 8, Bottom: >= 8 } &&
+                                    button.Content is StackPanel { Spacing: >= 7 },
+                                $"{card.Subject} uses comfortable spacing throughout the spanning board", checks);
+                    }
                     Require(card.RecordId == rows[i].Id && string.Join("\n\n", paragraphs.Select(Text)) == bodies[i] &&
                             paragraphs.All(t => t.FontSize >= floor) && card.HasDeadline && card.Bring.Length > 0 &&
                             IsCompleteText(labels, card.BoardDeadline) &&
@@ -101,6 +121,25 @@ internal static partial class DesktopChecks
                         $"{key} {card.Subject} retains the original paragraphs at {floor} DIP or larger, deadline and carry item", checks);
                 }
                 windows.Add(new { key, plan.PlanMilliseconds, slots = slots.Select(s => s.Bounds.ToString()) });
+                if (key == "classroom")
+                {
+                    var revision = rows[0] with { Body = rows[0].Body.Replace("明早", "明天早读时") };
+                    feed.Homework = [revision, .. rows.Skip(1)];
+                    await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));
+                    model.RefreshNoticesCommand.Execute(null);
+                    await WaitForNotice(() => model.AllCards[0].Body == revision.Body);
+                    await WaitForLayout();
+                    var updated = board.CaptureLayoutReplay();
+                    Require(updated.Pages is [{ Slots: var after }] && after.SequenceEqual(slots) &&
+                            IsCompleteText(VisibleText(CardButtons(window).First()), revision.Body) &&
+                            CoversCanvas(window) && UnexpectedBodyBreaks(window) == 0,
+                        "A minor same-day edit updates the visible text without moving the six subjects", checks);
+                    await Invoke(Named<Button>(window, "BoardModeDistance"));
+                    await Invoke(Named<Button>(window, "BoardModeOnePage"));
+                    Require(board.CaptureLayoutReplay().Pages[0].Slots.SequenceEqual(slots) &&
+                            IsCompleteText(VisibleText(CardButtons(window).First()), revision.Body),
+                        "Returning from distance mode restores the revised spanning board", checks);
+                }
                 window.Width += 1 / window.RenderScaling;
                 await WaitForLayout();
                 var resized = board.CaptureLayoutReplay();
