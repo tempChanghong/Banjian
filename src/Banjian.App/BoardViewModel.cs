@@ -152,7 +152,25 @@ internal sealed partial class BoardViewModel : ViewState
             Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
     public Thickness LiveComposerMargin => new(0, 0, 0, LiveComposerInset);
 
-    public IReadOnlyList<BoardCard> AllCards { get; private set; } = [];
+    // Presentation only. Number before paging or filtering editable records, never by a slot on screen.
+    private readonly Dictionary<string, int> _publicationNumbers = new(StringComparer.Ordinal);
+    internal int PublicationNumber(BoardCard card) => _publicationNumbers.GetValueOrDefault(card.RecordId);
+
+    public IReadOnlyList<BoardCard> AllCards
+    {
+        get;
+        private set
+        {
+            field = value;
+            _publicationNumbers.Clear();
+            foreach (var rows in value.GroupBy(c => (c.Subject, c.Group)))
+            {
+                if (rows.Count() < 2) continue;
+                int position = 0;
+                foreach (var row in rows) _publicationNumbers[row.RecordId] = ++position;
+            }
+        }
+    } = [];
     public IEnumerable<BoardCard> FirstColumn => CardsInColumn(SpreadColumns, 0);
     public IEnumerable<BoardCard> SecondColumn => CardsInColumn(SpreadColumns, 1);
     public IEnumerable<BoardCard> ThirdColumn => CardsInColumn(SpreadColumns, 2);
@@ -430,7 +448,7 @@ internal sealed partial class BoardViewModel : ViewState
         item.CourseGroups, item.Optional, item.Bring, item.Submission,
         item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "", item.Correction)
     {
-        CourseId = item.SubjectId, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
+        CourseId = item.SubjectId, DueAt = item.DueAt, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
     };
 
     private BoardCard[] BuildTrialCards()

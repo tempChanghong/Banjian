@@ -9,14 +9,14 @@ internal sealed partial class AdaptiveHomeworkBoard
 {
     private static bool IsShortened(Placement slot) => slot.Button is HomeworkCardButton { IsExcerpt: true };
 
-    private static string PreviewLink(BoardCard card, FittedPreview copy)
+    private static string? HiddenFieldsLink(BoardCard card, FittedPreview copy)
     {
         var hidden = new List<string>();
         if (card.HasCorrection) hidden.Add("更正");
         if (card.Optional.Length > 0) hidden.Add("选做");
         if (copy.Carry == PreviewCarry.InReader) hidden.Add("需带");
         if (card.Submission.Length > 0) hidden.Add("提交");
-        return hidden.Count == 0 ? "节选 · 阅读全文 →" : $"另有{string.Join("、", hidden)} · 阅读全文 →";
+        return hidden.Count == 0 ? null : $"另有{string.Join("、", hidden)} · 阅读全文 →";
     }
 
     // Only break a run of individually numbered lines. Never infer exercises from prose.
@@ -144,12 +144,19 @@ internal sealed partial class AdaptiveHomeworkBoard
             25 + c.Body.Length + c.Title.Length + Math.Min(c.Optional.Length, 60) + c.Bring.Length +
             c.Submission.Length + c.Correction.Length + c.Group.Length)).ToArray();
         var slots = new List<Placement>();
+        // Compare source instants, not the minute-only text shown on the board.
+        static bool ShareDeadline(BoardCard[] group) => group.Length == 2 &&
+            group[0].Group.Length > 0 && group[1].Group.Length > 0 && group[0].Group != group[1].Group &&
+            group[0].DueAt is { } due && due == group[1].DueAt;
+
         Measured[] Measure(BoardCard[] group, double w)
         {
             bool numbered = group.Length > 1 && group.All(c => string.IsNullOrWhiteSpace(c.Group));
+            bool sharedConflict = numbered && group.All(c => c.ConflictingHomework);
             return group.Select((c, i) => MeasureCard(c, density with
             {
-                Entry = group.Length > 1 ? i + 1 : 0, Numbered = numbered,
+                Entry = group.Length > 1 ? i + 1 : 0, Numbered = numbered, SharedConflict = sharedConflict,
+                CommonDeadline = ShareDeadline(group),
                 ShortOptional = c.Optional.Length > MeasurementLimit
             }, false, Math.Floor(w))).ToArray();
         }
@@ -161,9 +168,10 @@ internal sealed partial class AdaptiveHomeworkBoard
             if (group.Length != 2 || string.IsNullOrWhiteSpace(group[0].Group) ||
                 string.IsNullOrWhiteSpace(group[1].Group) || group[0].Group.Trim() == group[1].Group.Trim() ||
                 w < Math.Max(560, density.Body * 20)) return null;
+            bool commonDeadline = ShareDeadline(group);
             Measured Column(int index, double width, double header = 0) => MeasureCard(group[index], density with
             {
-                Entry = index + 1, Across = true, HeaderHeight = header,
+                Entry = index + 1, Across = true, HeaderHeight = header, CommonDeadline = commonDeadline,
                 ShortOptional = group[index].Optional.Length > MeasurementLimit
             }, false, Math.Floor(width));
             static double Header(Measured item) => ((StackPanel)item.Button.Content!).Children[0].DesiredSize.Height;
@@ -177,7 +185,7 @@ internal sealed partial class AdaptiveHomeworkBoard
                 return new(a, b, left);
             }
             GroupPair? best = null;
-            foreach (double ratio in new[] { .5, .55, .45 })
+            foreach (double ratio in new[] { .5, .55, .45, .6 })
             {
                 double left = Math.Floor(w * ratio);
                 var candidate = Pair(left);

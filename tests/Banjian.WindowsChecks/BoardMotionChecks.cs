@@ -87,12 +87,28 @@ internal static partial class DesktopChecks
                             !viewport.GetVisualDescendants().Contains(pager),
                         $"{size}: initial data is static in a clipped canvas with a separate pager", checks);
 
+                    var feedOrder = model.AllCards.ToArray();
+                    void CheckPublicationNumbers()
+                    {
+                        var visible = CardButtons(window).ToArray();
+                        Require(visible.Length > 0 && visible.All(button =>
+                        {
+                            var item = (BoardCard)button.CommandParameter!;
+                            string number = $"第 {Array.IndexOf(feedOrder, item) + 1} 条";
+                            var labels = VisibleText(button).Select(Text).ToArray();
+                            return labels.Any(text => text.Contains(number)) &&
+                                (width != 840 || status.Text != firstPage || labels.Contains(item.Title)) &&
+                                Avalonia.Automation.AutomationProperties.GetName(button)?.Contains(number) == true;
+                        }), $"{size}: repeated course names have board-wide visual and accessible numbers on {status.Text}", checks);
+                    }
+                    CheckPublicationNumbers();
                     if (desktopCapture) await BeginCapture(window, size);
                     var forward = await Record("page-next", () => Tap(next));
                     Require(forward.Any(frame => frame.Animating && frame.X > .1) &&
                             forward.All(frame => frame.X >= -.1 && Math.Abs(frame.Y) < .1 && frame.PagerEnabled) &&
                             VisibleCard().SubjectId != first && model.BoardDateText == originalDate,
                         $"{size}: next page enters from the right and leaves pagination usable", checks);
+                    CheckPublicationNumbers();
                     var backward = await Record("page-previous", () => Tap(previous));
                     Require(backward.Any(frame => frame.Animating && frame.X < -.1) &&
                             backward.All(frame => frame.X <= .1 && Math.Abs(frame.Y) < .1) && VisibleCard().SubjectId == first &&

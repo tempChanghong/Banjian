@@ -180,10 +180,14 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                 if (expectedCount is { } expected && seen.Count != expected)
                     throw new InvalidDataException("作业板分页尚未完整返回。");
                 var current = assignments.Where(item => item.PublishAt <= generatedAt).ToArray();
-                var assigned = current.Where(item => !item.NoHomework)
-                    .SelectMany(item => visibleTargets[item.Id].Select(target => (item.SubjectId, target))).ToHashSet();
+                // Mark both sides of a disagreement. A board may show them on separate pages.
+                var conflicts = current.SelectMany(item => visibleTargets[item.Id]
+                        .Select(target => (item.SubjectId, target, item.NoHomework)))
+                    .GroupBy(row => (row.SubjectId, row.target))
+                    .Where(group => group.Any(row => row.NoHomework) && group.Any(row => !row.NoHomework))
+                    .Select(group => group.Key).ToHashSet();
                 return new(date,
-                    current.Select(item => item.NoHomework && visibleTargets[item.Id].Any(target => assigned.Contains((item.SubjectId, target)))
+                    current.Select(item => visibleTargets[item.Id].Any(target => conflicts.Contains((item.SubjectId, target)))
                             ? item with { ConflictingHomework = true } : item)
                         .OrderBy(item => item.CourseGroups.Length > 0)
                         .ThenBy(item => item.DueAt ?? DateTimeOffset.MaxValue)

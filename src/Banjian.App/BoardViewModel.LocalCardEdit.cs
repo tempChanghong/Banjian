@@ -76,15 +76,12 @@ internal sealed partial class BoardViewModel
         var rows = new List<EditOption>();
         if (Editing && !IsEditingBoardCard && !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit)
         {
-            var counts = AllCards.CountBy(card => (card.Subject, card.Group)).ToDictionary();
-            var positions = new Dictionary<(string, string), int>();
             foreach (var card in AllCards)
             {
-                var key = (card.Subject, card.Group);
-                int position = positions[key] = positions.GetValueOrDefault(key) + 1;
+                int position = PublicationNumber(card);
                 if (!CanEditBoardCard(card)) continue;
                 string label = string.IsNullOrWhiteSpace(card.Group) ? card.Subject : $"{card.Subject} · {card.Group}";
-                if (counts[key] > 1) label += $" · 第 {position} 条";
+                if (position > 0) label += $" · 第 {position} 条";
                 string summary = string.IsNullOrWhiteSpace(card.Body) ? card.Title : card.Body;
                 if (string.IsNullOrWhiteSpace(summary)) summary = card.Bring.Length > 0 ? $"需带 {card.Bring}" : "今日无作业";
                 rows.Add(new(card, label, summary.ReplaceLineEndings(" ")));

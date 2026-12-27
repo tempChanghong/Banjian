@@ -246,7 +246,7 @@
                                     </Template>
                                 </ScrollViewer.FocusAdorner>
                                 <StackPanel Spacing="11">
-                                    <TextBlock Text="同一班组还有作业，请核对两条记录。" Foreground="#FFAE91" TextWrapping="Wrap"
+                                    <TextBlock Text="同一班组同时收到作业和「无作业」通知，请向老师确认。" Foreground="#FFAE91" TextWrapping="Wrap"
                                                FontSize="{Binding ReaderNoteSize}" IsVisible="{Binding Detail.ConflictingHomework}"/>
                                     <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="{x:Static views:BoardTypography.Heading}"
                                                IsVisible="{Binding Detail.Title, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"

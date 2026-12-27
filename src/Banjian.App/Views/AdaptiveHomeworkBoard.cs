@@ -472,6 +472,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         bool numberedFollow = continued && density.Numbered;
         string caption = !continued ? card.Subject : numberedFollow || density.Across ? "" :
             card.Group.Length > 0 ? card.Group : $"第 {density.Entry} 项";
+        int number = _model!.PublicationNumber(card);
+        bool showNumber = number > 0 && !density.Numbered;
+        if (showNumber) caption += $" · 第 {number} 条";
         var heading = Label(caption, density.Body * (continued && !density.Across ? .8 : 1.04),
             continued ? Brush.Parse("#B2DBED") : HeadingInk, FontWeight.SemiBold);
         heading.TextWrapping = TextWrapping.Wrap;
@@ -481,7 +484,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         head.Children.Add(heading);
         if (density.Across) head.MinHeight = heading.LineHeight;
         if (!continued && effectiveWidth - inlineActionsWidth >= 210 &&
-            card.Subject.Length <= 4 && (card.Subject.Length + 1.6) * density.Body <= effectiveWidth - inlineActionsWidth)
+            card.Subject.Length <= 4 && (caption.Length + 1.6) * density.Body <= effectiveWidth - inlineActionsWidth)
         {
             // Only build the drawing for a layout that reaches the screen.
             var icon = new Border { Width = density.Body * 1.1, IsHitTestVisible = false };
@@ -502,7 +505,9 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             head.Children.Add(target);
         }
 
-        if (card.HasDeadline && (!linkOnly || density.MetadataFloor > 0))
+        // Shared dates go in the upper right: the right-hand header across, the first header in a stack.
+        if (card.HasDeadline && (!density.CommonDeadline || density.Across == continued) &&
+            (!linkOnly || density.MetadataFloor > 0))
         {
             var deadlineValue = Label(card.Deadline, Math.Max(density.MetadataFloor, density.Body * .62), Brush.Parse("#DEDFD5"), FontWeight.Bold);
             deadlineValue.FontFamily = Numbers;
@@ -521,19 +526,19 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             if (!card.Deadline.EndsWith('前'))
                 deadline.Children.Add(Label("截止", Math.Max(density.MetadataFloor, density.Body * .60), deadlineValue.Foreground!, FontWeight.SemiBold));
 
-            if (!narrowHeader)
+            // Keep the scope with the time even when the two groups occupy separate columns.
+            if (density.CommonDeadline)
+                deadline.Children.Insert(0, Label("共同", Math.Max(12, density.Body * .53), Muted, FontWeight.Medium));
+            else if ((density.Across || density.Entry == 1) && !inlineGroup && card.Group.Length > 0)
+            {
+                deadline.Measure(Size.Infinity);
+                var scope = Label(card.Group, Math.Max(12, density.Body * .53), Muted, FontWeight.Medium);
+                scope.MaxWidth = Math.Max(28, effectiveWidth - deadline.DesiredSize.Width - deadline.Spacing);
+                deadline.Children.Insert(0, scope);
+            }
+            if (!narrowHeader || (continued && density.Across))
             {
                 head.Measure(Size.Infinity);
-                // In a stack the first deadline can look like it applies to the whole subject.
-                // Name its group if the header has room, without costing a line of homework.
-                if (density.Entry == 1 && !density.Across && !inlineGroup && card.Group.Length > 0)
-                {
-                    var scope = Label(card.Group, Math.Max(12, density.Body * .53), Muted, FontWeight.Medium);
-                    deadline.Children.Insert(0, scope);
-                    deadline.Measure(Size.Infinity);
-                    if (head.DesiredSize.Width + deadline.DesiredSize.Width + 14 > effectiveWidth - inlineActionsWidth)
-                        deadline.Children.Remove(scope);
-                }
                 deadline.Measure(Size.Infinity);
                 narrowHeader = head.DesiredSize.Width + deadline.DesiredSize.Width + 14 > effectiveWidth - inlineActionsWidth;
             }
@@ -547,6 +552,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             else
             {
                 var header = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
+                if (density.Across && density.HeaderHeight > 0)
+                    deadline.VerticalAlignment = VerticalAlignment.Bottom;
                 header.Children.Add(head);
                 SetColumn(deadline, 1);
                 header.Children.Add(deadline);
@@ -565,6 +572,14 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 FontWeight.SemiBold, preview || linkOnly ? 1 : 0);
             ToolTip.SetTip(group, card.Group);
             content.Children.Add(group);
+        }
+
+        if (card.ConflictingHomework && (!density.SharedConflict || !continued))
+        {
+            var warning = Label(preview ? "安排有冲突，请核对" : "同时收到作业和「无作业」通知，请核对",
+                Math.Max(14, density.Body * .82), Brush.Parse("#FFAE91"), FontWeight.SemiBold);
+            warning.Classes.Add("homework-conflict");
+            content.Children.Add(warning);
         }
 
         var details = content;
@@ -587,8 +602,6 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
         if (!linkOnly)
         {
-            if (card.ConflictingHomework)
-                details.Children.Add(Label("同一班组另有作业，请核对", density.Body * .82, Brush.Parse("#FFAE91"), FontWeight.SemiBold));
             bool titleOnly = string.IsNullOrWhiteSpace(card.Body);
             if (fittedPreview?.ShowTitle != false && !string.IsNullOrWhiteSpace(card.Title))
                 details.Children.Add(Label(preview ? FirstTextElements(card.Title, 110) : card.Title,
@@ -632,7 +645,23 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             details.Children.Add(Label(density.ShortOptional ? "查看完整选做 · 阅读全文 →" : $"另有 {density.Remaining} 题 · 阅读全文 →",
                 Math.Max(15, density.Body * .76), Gold, FontWeight.SemiBold));
         else if (fittedPreview is not null)
-            details.Children.Add(Label(PreviewLink(card, fittedPreview), Math.Max(13, density.Body * .68), Muted, FontWeight.Medium));
+        {
+            double size = Math.Max(13, density.Body * .68);
+            string? link = HiddenFieldsLink(card, fittedPreview);
+            // If no text fits, use the link row for a hint. Keep hidden-field reminders intact.
+            if (showNumber && !fittedPreview.ShowTitle && fittedPreview.Body.Length == 0 &&
+                link is null && effectiveWidth >= size * 13)
+            {
+                var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+                string hint = string.IsNullOrWhiteSpace(card.Title) ? card.Body : card.Title;
+                row.Children.Add(Label(FirstTextElements(hint, 80).ReplaceLineEndings(" "), size, Muted, FontWeight.Medium, 1));
+                var read = Label("阅读全文 →", size, Gold, FontWeight.Medium);
+                SetColumn(read, 1);
+                row.Children.Add(read);
+                details.Children.Add(row);
+            }
+            else details.Children.Add(Label(link ?? "节选 · 阅读全文 →", size, Muted, FontWeight.Medium));
+        }
         else if (preview || linkOnly)
             details.Children.Add(Label(linkOnly && density.MetadataFloor > 0 ? "阅读全文 →" : "预览 · 阅读全文 →",
                 14, Gold, FontWeight.Medium));
@@ -646,9 +675,11 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             CommandParameter = card, Cursor = new(StandardCursorType.Hand),
             Template = InkTarget, Background = Brushes.Transparent, BorderThickness = new(0)
         };
-        AutomationProperties.SetName(button, opensEditor
-            ? $"修改作业，{card.Subject}{(string.IsNullOrWhiteSpace(card.Group) ? "" : $"，{card.Group}")}"
-            : $"{card.Subject}{(card.Group.Length == 0 ? "" : "，" + card.Group)}{(density.Entry > 0 ? $"，第 {density.Entry} 项" : "")}，{(excerpt ? "预览，阅读全文" : "打开全文")}");
+        string accessibleLabel = card.Subject + (card.Group.Length == 0 ? "" : $"，{card.Group}");
+        if (number > 0) accessibleLabel += $"，第 {number} 条";
+        if (card.ConflictingHomework) accessibleLabel += "，安排有冲突，请核对";
+        AutomationProperties.SetName(button, opensEditor ? $"修改作业，{accessibleLabel}"
+            : $"{accessibleLabel}，{(excerpt ? "预览，阅读全文" : "打开全文")}");
         return button;
     }
 
@@ -752,7 +783,8 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
 
     private readonly record struct Density(double Body, double Inset, double Vertical, double Gap, double MetadataFloor = 0,
         bool FillReadingColumn = false, int Entry = 0, int Questions = 0, int Remaining = 0, bool ShortOptional = false,
-        bool InlineGroup = false, bool SingleColumn = false, bool Across = false, bool Numbered = false, double HeaderHeight = 0);
+        bool InlineGroup = false, bool SingleColumn = false, bool Across = false, bool Numbered = false, bool SharedConflict = false,
+        bool CommonDeadline = false, double HeaderHeight = 0);
     private readonly record struct Measured(Button Button, double Height);
     private readonly record struct Placement(Button Button, Rect Bounds, bool JoinBelow = false, bool JoinRight = false);
     private sealed record Layout(IReadOnlyList<Placement> Cards, string Template = "current", InlineNoticePlacement? Notice = null);

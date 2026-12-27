@@ -66,12 +66,13 @@ internal static class SchoolReadChecks
             .Replace("[\"class\"]", "[\"class\",\"group\"]");
         board = await Read();
         Require(board.Assignments.Length == 2 &&
-            board.Assignments.Single(a => a.Id == "marker") is { NoHomework: true, ConflictingHomework: false } &&
+            board.Assignments.Single(a => a.Id == "marker").NoHomework && board.Assignments.All(a => !a.ConflictingHomework) &&
             board.Assignments.Single(a => a.Id == "task").Correction == "第七题改为第八题",
             "different targets and future work do not conflict with no-homework, and corrections survive");
         response = BoardResponse([marker, work]);
-        Require((await Read()).Assignments.Single(a => a.Id == "marker").ConflictingHomework,
-            "a visible assignment for the same subject and target flags the no-homework record");
+        board = await Read();
+        Require(board.Assignments.Length == 2 && board.Assignments.All(a => a.ConflictingHomework),
+            "both records carry the warning when a matching assignment and no-homework marker are separated");
         response = BoardResponse([marker.Replace("\"version\":1", "\"version\":2")]);
         Require(!(await Read()).Assignments.Single().NoHomework,
             "matching prose alone cannot create a no-homework marker");

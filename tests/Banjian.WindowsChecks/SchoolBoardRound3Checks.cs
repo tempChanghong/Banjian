@@ -123,6 +123,16 @@ internal static partial class DesktopChecks
                     window.MinHeight = 280;
                     await ResizeTestViewport(window, 420, 360, CloakWindows);
                     await Snapshot(window, output, "board-420.png");
+                    var math = CardButtons(window).Where(button => button.CommandParameter is BoardCard { Subject: "数学" }).ToArray();
+                    Require(math.Length == 2 && math.Select((button, index) =>
+                    {
+                        string number = $"第 {index + 1} 条";
+                        return VisibleText(button).Any(t => Text(t).Contains(number)) &&
+                            AutomationProperties.GetName(button)?.Contains(number) == true &&
+                            window.GetVisualDescendants().OfType<Button>().Where(action => action.IsEffectivelyVisible &&
+                                action.Classes.Contains("homework-card-action") && Equals(action.CommandParameter, button.CommandParameter))
+                                .All(action => AutomationProperties.GetName(action)?.Contains(number) == true);
+                    }).All(found => found), "the narrow overview distinguishes both math publications without opening them", checks);
                     var more = Named<Button>(window, "DockTools");
                     Require(BoundsIn(more, window).Left >= 0 && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
                         "compact actions stay on screen", checks);

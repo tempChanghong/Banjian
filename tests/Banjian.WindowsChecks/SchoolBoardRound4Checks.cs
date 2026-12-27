@@ -55,7 +55,7 @@ internal static partial class DesktopChecks
             var canvas = new Canvas();
             surface.Content = canvas;
             canvas.Children.Add(spread);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 10; i++)
             {
                 if (i != 0)
                 {
@@ -82,35 +82,59 @@ internal static partial class DesktopChecks
                     bitmap.Save(Path.Combine(output, key + ".png"), new PngBitmapEncoderOptions());
                     Require(slots.Select(s => s.Subject).Order().SequenceEqual(model.AllCards.Select(c => c.RecordId).Order()) &&
                         UnexpectedBodyBreaks(window) == 0 && CoversCanvas(window), key + " covers the board and preserves publication IDs", checks);
-                    if (i == 0)
+                    if (i == 0 || i >= 6)
+                    {
                         Require(slots.All(s => !s.Preview) && VisibleText(board).Count(t => Text(t) == "数学") == 1 &&
                             VisibleText(board).Count(t => Text(t) == "物理") == 1 &&
                             VisibleText(board).Any(t => Text(t).Contains("第 7 题改为第 8 题")) &&
                             VisibleText(board).Any(t => Text(t) == "实验 A 班") && VisibleText(board).Any(t => Text(t) == "实验 B 班"),
                             "one heading per course with separate tasks and groups", checks);
-                    if (i == 0)
-                    {
-                        var a = slots.Single(s => s.Subject == "p").Bounds;
-                        var b = slots.Single(s => s.Subject == "q").Bounds;
+                        // The feed sorts dated assignments first, so the B-only scenario starts with B.
+                        var physics = model.AllCards.Where(c => c.CourseId == "物理").ToArray();
+                        var a = slots.Single(s => s.Subject == physics[0].RecordId).Bounds;
+                        var b = slots.Single(s => s.Subject == physics[1].RecordId).Bounds;
                         var labels = VisibleText(board).ToArray();
                         bool sideBySide = a.Right <= b.Left && Math.Abs(a.Top - b.Top) < 1;
                         Require(w >= 1280 ? sideBySide : a.Bottom <= b.Top,
                             key + " switches between two columns and stacked groups at the same body size", checks);
+                        static bool InDeadline(TextBlock label) => label.Parent is StackPanel p && p.Classes.Contains("board-deadline");
                         if (sideBySide)
-                            Require(Math.Abs(BoundsIn(labels.Single(t => Text(t) == "实验 A 班"), board).Y -
-                                BoundsIn(labels.Single(t => Text(t) == "实验 B 班"), board).Y) <= 1,
-                                key + " aligns both group labels even when only one has a deadline", checks);
+                            Require(Math.Abs(BoundsIn(labels.Single(t => Text(t) == "实验 A 班" && !InDeadline(t)), board).Y -
+                                BoundsIn(labels.Single(t => Text(t) == "实验 B 班" && !InDeadline(t)), board).Y) <= 1,
+                                key + " keeps both group labels aligned", checks);
+                        var deadlines = physics.Select(card =>
+                        {
+                            var button = CardButtons(window).Single(b => Equals(b.CommandParameter, card));
+                            var times = VisibleText(button).Where(InDeadline).Select(Text).ToArray();
+                            return (card, times);
+                        }).ToArray();
+                        if (i == 7)
+                        {
+                            int header = sideBySide ? 1 : 0;
+                            Require(deadlines[1 - header].times.Length == 0 && deadlines[header].times.Contains("共同") &&
+                                deadlines[header].times.Contains(physics[header].Deadline), key + " shares one identical deadline", checks);
+                        }
                         else
-                            Require(labels.Any(t => Text(t) == "实验 A 班" && t.Parent is StackPanel panel &&
-                                    panel.Classes.Contains("board-deadline")),
-                                key + " identifies the group due when the classes share a column", checks);
+                            Require(deadlines.All(item => !item.card.HasDeadline ? item.times.Length == 0 :
+                                item.times.Contains(item.card.Deadline) && (item.times.Contains(item.card.Group) ||
+                                !sideBySide && item.card == physics[1])),
+                                key + " names the correct group on each deadline without changing its publication", checks);
                         Require(labels.Where(t => t.Classes.Contains("publication-index")).Select(Text).SequenceEqual(["1.", "2."]) &&
                             labels.Any(t => Text(t) == "第1条") && !labels.Any(t => Text(t) == "第 2 项"),
                             key + " numbers both math tasks and identifies which is due", checks);
                     }
                     if (i == 2)
-                        Require(model.AllCards.Single(c => c.NoHomework).ConflictingHomework &&
-                            VisibleText(board).Any(t => Text(t).Contains("请核对")), "overlapping no-work and homework remain visible", checks);
+                    {
+                        var labels = VisibleText(board).ToArray();
+                        var warning = labels.Single(t => t.Classes.Contains("homework-conflict"));
+                        Require(model.AllCards.Count(c => c.ConflictingHomework) == 2 &&
+                            Text(warning).Contains("请核对") && labels.Any(t => Text(t).Contains("实验手册")) &&
+                            new[] { "订正第 3 题。", "今日无作业" }.All(value =>
+                                BoundsIn(labels.Single(t => Text(t) == value), board).Y > BoundsIn(warning, board).Y),
+                            key + " puts one shared warning above both original records and preserves the preparation", checks);
+                    }
+                    else Require(!VisibleText(board).Any(t => t.Classes.Contains("homework-conflict")),
+                        key + " does not report a conflict on independent records", checks);
                     if (i == 3)
                         Require(slots.Count(s => s.Preview) == 1 && VisibleText(board).Any(t => Text(t).Contains("选做节选")),
                             "long optional field is marked without shortening other records", checks);
@@ -170,17 +194,18 @@ internal static partial class DesktopChecks
             string id = $"scene-{scene}";
             var chinese = TaskRow("y", "语文", "", "背诵《赤壁赋》第三段", hour: 56);
             var physics = TaskRow("p", "物理", "画出小车的速度与时间关系图。", group: "A",
-                notes: new { preparation = new { date, text = "直尺、记录本" } }, hour: 57);
+                notes: new { preparation = new { date, text = "直尺、记录本" } }, hour: scene is 6 or 9 ? null : 57);
             var marker = TaskRow("z", "化学", "本日该科目无作业。", "今日无作业",
                 notes: new { kind = "NO_HOMEWORK", version = 1, preparation = new { date, text = "实验手册" } });
             string optional = scene == 3 ? string.Concat(Enumerable.Repeat("尝试用图像说明结论，比较不同解法的适用条件。", 300))[..6000] : "试用图像解释第 9 题。";
-            string mathBody = scene < 4 ? "完成练习册第 82–83 页，第 8 题写出解题过程。" :
+            string mathBody = scene is not (4 or 5) ? "完成练习册第 82–83 页，第 8 题写出解题过程。" :
                 string.Join('\n', Enumerable.Range(1, scene == 4 ? 18 : 30).Select(n => $"{n}．完成第 {81 + n} 页的第 3、5、8 题，写出关键步骤。"));
             var math = TaskRow(id, "数学", mathBody, notes: new { optionalContent = optional, correctionReason = "第 7 题改为第 8 题。" }, hour: 8);
             object[] items = scene switch
             {
-                0 => [math, chinese, TaskRow("m2", "数学", "整理本周错题。", notes: new { submission = "周一交给组长" }),
-                    marker, physics, TaskRow("q", "物理", "订正实验报告，补充误差分析。", group: "B")],
+                0 or >= 6 => [math, chinese, TaskRow("m2", "数学", "整理本周错题。", notes: new { submission = "周一交给组长" }),
+                    marker, physics, TaskRow("q", "物理", "订正实验报告，补充误差分析。", group: "B",
+                        hour: scene switch { 6 or 7 => 57, 8 => 59, _ => null })],
                 1 => [TaskRow(id, "生物", "完成观察记录，标出细胞结构。", "显微镜实验", notes: new {
                     optionalContent = "比较两种细胞的结构。", preparation = new { date, text = "铅笔、橡皮" },
                     submission = "实验前交记录本" }, hour: 58), chinese, physics, TaskRow("e", "英语", "完成 Unit 5 阅读，摘录 5 个短语。")],

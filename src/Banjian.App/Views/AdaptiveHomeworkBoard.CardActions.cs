@@ -54,6 +54,8 @@ internal sealed partial class AdaptiveHomeworkBoard
     {
         string action = edit ? "修改作业" : "历史版本";
         string target = string.IsNullOrWhiteSpace(card.Group) ? card.Subject : $"{card.Subject} · {card.Group}";
+        int number = _model!.PublicationNumber(card);
+        if (number > 0) target += $" · 第 {number} 条";
         var icon = new ClassroomIcon { Data = edit ? ClassroomIcon.EditAssignment : ClassroomIcon.HomeworkHistory };
         var button = new Button
         {
@@ -70,7 +72,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         icon.Bind(ClassroomIcon.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
         AutomationProperties.SetAutomationId(button, edit ? "HomeworkEditAction" : "HomeworkHistoryAction");
         AutomationProperties.SetName(button, $"{action} · {target}");
-        ToolTip.SetTip(button, action);
+        ToolTip.SetTip(button, number > 0 ? $"{action} · {target}" : action);
         return button;
     }
 }
