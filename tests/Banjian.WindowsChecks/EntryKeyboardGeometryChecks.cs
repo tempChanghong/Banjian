@@ -176,6 +176,15 @@ internal static partial class DesktopChecks
                 Require(Caret().Top >= widePane.Bottom && CaretInsideForm() && editor.IsFocused &&
                         model.LiveComposerMargin.Bottom == 0 && form.Extent.Height > originalExtent.Height,
                     "A covered row at the top gains only the extra space it needs to clear the floating keyboard", checks);
+                double fullHeight = form.Viewport.Height;
+                footer.MinHeight = footer.Bounds.Height + 42;
+                await WaitForLayout();
+                Require(form.Viewport.Height < fullHeight - 30, "A taller footer shortens the floating keyboard viewport", checks);
+                footer.ClearValue(Control.MinHeightProperty);
+                await WaitForLayout();
+                Require(Math.Abs(form.Viewport.Height - fullHeight) <= 1 && CaretInsideForm() &&
+                        !widePane.Intersects(Caret()) && editor.IsFocused,
+                    "A shrinking footer releases the viewport while the same floating keyboard and caret stay active", checks);
                 var optional = Named<TextBox>(window, "LiveOptional");
                 Require(optional.Focus(), "Focus can move from the body to the optional text", checks);
                 await WaitForLayout();

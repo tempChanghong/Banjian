@@ -60,6 +60,7 @@ internal sealed partial class MainWindow
             {
                 if (version != _entryFocusVersion || !IsVisible || Model.EntryOpen || Model.NoticeCenterOpen || Model.HasDetail || Model.HistoryOpen)
                     return;
+                RevealReadingTarget(opener);
                 var buttons = BoardSurface.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
                 if (Model.SchoolEditFocusPublicationId is { } publicationId)
@@ -69,7 +70,8 @@ internal sealed partial class MainWindow
                     if ((result.FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == fromId) ??
                         result.FirstOrDefault(button => !button.Classes.Contains("homework-card-action")))?.Focus() == true) return;
                 }
-                if (opener is { } card && buttons.FirstOrDefault(button => button.Command == card.Command &&
+                if (opener is { } card && (card.Item is not BoardCard || card.Scope == Model.ReadingScope) &&
+                    buttons.FirstOrDefault(button => button.Command == card.Command &&
                     AutomationProperties.GetAutomationId(button) == AutomationProperties.GetAutomationId(card.Button) &&
                     SameBoardItem(button.CommandParameter, card.Item))?.Focus() == true) return;
                 if (opener?.Command == Model.OpenBoardEditsCommand &&

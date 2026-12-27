@@ -137,6 +137,18 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         }
     }
 
+    internal void RevealCard(string recordId)
+    {
+        if (!UseLeafFlow || _readingScope != _model?.ReadingScope || _lastReplayPages is not { Count: > 1 } pages) return;
+        int index = pages.FindIndex(page => page.Cards.Any(slot =>
+            slot.Button.CommandParameter is BoardCard card && card.RecordId == recordId));
+        if (index < 0 || index == _page) return;
+        _page = index;
+        _readingCardId = recordId;
+        _explicitReading = true;
+        Refresh(BoardNavigation.None);
+    }
+
     // Use the space measured between the two dock wings, independent of the current page number.
     internal void SetPagerHost(Border? host)
     {

@@ -27,6 +27,10 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         InitializeComponent();
         _bodyRevealMotion = new MotionProgress(ApplyBodyReveal);
         InitializeBodyReveal();
+        ComposerFooter.SizeChanged += OnKeyboardChromeChanged;
+        DockedKeys.SizeChanged += OnKeyboardChromeChanged;
+        RecoveryStrip.SizeChanged += OnKeyboardChromeChanged;
+        SchoolEditRecoveryStrip.SizeChanged += OnKeyboardChromeChanged;
         ExistingScroll.ScrollChanged += (_, _) =>
         {
             double end = ExistingScroll.Extent.Height - ExistingScroll.Viewport.Height;
@@ -226,8 +230,10 @@ internal sealed partial class LiveHomeworkComposer : UserControl
             (current != LiveAssignmentEditor && current != OptionalEditor && !QuickKeys.IsKeyboardFocusWithin)) return;
 
         var sequence = new List<Control> { LiveAssignmentEditor };
+        bool switchFirst = DockPanel.GetDock(SwitchDestination) == Dock.Left;
+        if (switchFirst) sequence.Add(SwitchDestination);
         sequence.AddRange(QuickInputGroups.GetVisualDescendants().OfType<Button>());
-        sequence.Add(SwitchDestination);
+        if (!switchFirst) sequence.Add(SwitchDestination);
         sequence.Add(OptionalEditor);
         sequence.RemoveAll(control => !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled || !control.Focusable);
         int index = sequence.IndexOf(current);

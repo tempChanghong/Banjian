@@ -128,6 +128,14 @@ internal sealed partial class LiveHomeworkComposer
 
     private bool HasFloatingKeyboardSpace => KeyboardSpaceBefore.Height > 0 || KeyboardSpaceAfter.Height > 0;
 
+    private void OnKeyboardChromeChanged(object? sender, SizeChangedEventArgs args)
+    {
+        // Footer warnings and recovery actions can resize without a new input-pane event.
+        if (_keyboardDocked || !HasKeyboardOverlap || args.NewSize.Height == args.PreviousSize.Height) return;
+        ResetFloatingKeyboardSpace(preservePosition: true);
+        Dispatcher.UIThread.Post(QueueKeyboardReveal, DispatcherPriority.Loaded);
+    }
+
     private bool LineStaysVisibleWithoutPadding(Rect line, Rect viewport)
     {
         double offset = FormScroll.Offset.Y;

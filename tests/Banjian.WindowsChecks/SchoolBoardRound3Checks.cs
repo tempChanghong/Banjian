@@ -441,6 +441,13 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
                 Require(origin.IsFocused, "Moving between articles returns focus to the original board action", checks);
+                await Invoke(origin);
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                await Invoke(Named<Button>(window, "NextReadingItem"));
+                await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                Require(CardButtons(window).Any(button => Equals(button.CommandParameter, model.AllCards[1]) && button.IsFocused),
+                    "Closing on the second publication returns focus to that publication, including repeated subjects", checks);
                 foreach (var card in model.AllCards.Where(c => c.Subject == "数学").ToArray())
                 {
                     await Invoke(CardButtons(window).Single(b => Equals(b.CommandParameter, card)));
@@ -513,6 +520,16 @@ internal static partial class DesktopChecks
                 Require(model.EditorText == second.Body && !model.PickingExisting &&
                         Named<Control>(window, "LiveEntrySurface").IsKeyboardFocusWithin,
                     "Direct edit opens the selected existing publication, even with a stored draft", checks);
+                var originalDate = model.LiveEntryDateText;
+                clock.Now = clock.Now.AddMinutes(2);
+                model.RefreshSchoolDate();
+                await WaitForNotice(() => feed.LastFeedDate == "2030-12-01" && model.AllCards.Count == 3);
+                Require(model.IsSchoolCardEditing && model.CanEditLiveDraft && model.EditorText == second.Body &&
+                        model.LiveEntryDateText == originalDate,
+                    "Midnight keeps an open publication editor on the original date while the board advances", checks);
+                clock.Now = clock.Now.AddMinutes(-2);
+                model.RefreshSchoolDate();
+                await WaitForNotice(() => feed.LastFeedDate == "2030-11-30" && model.AllCards.Count == 3);
                 await Invoke(Named<Button>(window, "LiveCloseEditor"));
                 await WaitForNotice(() => !window.IsQuickEntryAnimating);
                 await Invoke(entry);

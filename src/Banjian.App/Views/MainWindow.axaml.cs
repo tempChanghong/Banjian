@@ -418,7 +418,8 @@ internal sealed partial class MainWindow : Window
             };
     }
 
-    internal void RememberQuickEntryOpener(Button button) => _entryCardOpener = new(button, button.Command, button.CommandParameter);
+    internal void RememberQuickEntryOpener(Button button) =>
+        _entryCardOpener = new(button, button.Command, button.CommandParameter) { Scope = Model.ReadingScope };
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -488,6 +489,9 @@ internal sealed partial class MainWindow : Window
         PruneReaderOffsets();
         // A real assignment can also have the ID "preparations". Even an empty list is a separate reader.
         bool list = Model.IsReadingPreparations;
+        if (!list && Model.Detail is { } current && _boardOverlayOpener is { Item: BoardCard previous } opener &&
+            opener.Scope == Model.ReadingScope && current.RecordId != previous.RecordId)
+            _boardOverlayOpener = opener with { Item = current };
         _detailPositions.Switch(DetailReader, list ? null : Model.Detail?.RecordId);
         SyncPreparationPosition(list);
     }
@@ -540,6 +544,13 @@ internal sealed partial class MainWindow : Window
         }
     }
 
+    private void RevealReadingTarget(OverlayOpener? opener)
+    {
+        if (opener is { Item: BoardCard card } && opener.Scope == Model.ReadingScope &&
+            opener.Command == Model.OpenDetailCommand)
+            BoardSurface.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().FirstOrDefault()?.RevealCard(card.RecordId);
+    }
+
     private void RestoreBoardFocus(OverlayOpener? opener, BoardOverlay previous)
     {
         bool Available(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
@@ -551,6 +562,7 @@ internal sealed partial class MainWindow : Window
         if (opener is { } source && Available(source.Button) && source.Button.Command == source.Command &&
             SameBoardItem(source.Item, source.Button.CommandParameter) && source.Button.Focus()) return;
 
+        RevealReadingTarget(opener);
         Button[] buttons = BoardSurface.GetVisualDescendants().OfType<Button>().Where(Available).ToArray();
         // The list may have closed on midnight rollover, expiry or a resize that hid its badge.
         if (fromPreparations && buttons.FirstOrDefault(button =>

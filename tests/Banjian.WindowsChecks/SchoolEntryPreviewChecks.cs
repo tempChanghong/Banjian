@@ -152,6 +152,15 @@ internal static partial class DesktopChecks
                     foreach (var control in order[2..].Reverse())
                         control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab, KeyModifiers = KeyModifiers.Shift });
                     Require(firstWord.IsFocused, "Shift+Tab follows the same path in reverse", checks);
+                    model.SetDockLeft(true);
+                    await WaitForLayout();
+                    editor.Focus();
+                    editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                    Require(switcher.IsFocused, "Left dock puts the visible destination switch first in the Tab sequence", checks);
+                    switcher.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                    Require(firstWord.IsFocused, "Left dock continues from destination to the first phrase", checks);
+                    model.SetDockLeft(false);
+                    await WaitForLayout();
                     model.Resize(1280, 720, true, 240);
                     await WaitForLayout();
                     firstWord = Named<Button>(wide, "LivePhraseComplete");
