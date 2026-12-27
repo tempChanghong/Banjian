@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Banjian.Core;
 
@@ -38,7 +37,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         var pages = _lastReplayPages ?? throw new InvalidOperationException("No replay layout has been measured.");
         return new(_page, _replayPlans, _lastPlanMs, pages.Select((page, index) => new ReplayPage(page.Template,
             page.Cards.Select(p => new ReplaySlot(((BoardCard)p.Button.CommandParameter!).RecordId, index, p.Bounds,
-                (AutomationProperties.GetName(p.Button) ?? "").Contains("预览", StringComparison.Ordinal))).ToArray())).ToArray(), _onePageOutcome);
+                IsShortened(p))).ToArray())).ToArray(), _onePageOutcome);
     }
 
     private bool UseLeafFlow => _trackReplay ? _leafReplay : _model?.UsesClassroomLayout == true;
@@ -237,7 +236,7 @@ internal sealed partial class AdaptiveHomeworkBoard
         Density[] densities)
     {
         var cards = baseline.Cards.Select(slot => (BoardCard)slot.Button.CommandParameter!).ToArray();
-        var previews = baseline.Cards.Where(slot => AutomationProperties.GetName(slot.Button)?.Contains("预览", StringComparison.Ordinal) == true)
+        var previews = baseline.Cards.Where(IsShortened)
             .Select(slot => (BoardCard)slot.Button.CommandParameter!).ToHashSet();
         // Spend at most one regular size step on an important notice. Keep the preset's readable floor and homework contents.
         double bodyFloor = Math.Min(densities[1].Body, SmallestHomeworkBody(baseline));

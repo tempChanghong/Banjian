@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -70,6 +71,12 @@ internal static partial class DesktopChecks
                     spread.Height = h - 46;
                     await WaitForLayout();
                     await WaitForNotice(() => !board.IsBoardAnimating);
+                    if (i == 0 && w >= 1280)
+                    {
+                        var plane = spread.FindControl<Viewbox>("Flight")!;
+                        Require(plane.IsEffectivelyVisible && Math.Abs(BoundsIn(plane, spread).Center.X - spread.Bounds.Width / 2) < 1,
+                            $"{w}: the wide masthead keeps the plane centered after resizing", checks);
+                    }
                     var replay = board.CaptureLayoutReplay();
                     var slots = replay.Pages.SelectMany(page => page.Slots).ToArray();
                     var bodies = VisibleText(board).Where(t => t.Classes.Contains("homework-paragraph")).ToArray();
@@ -136,8 +143,14 @@ internal static partial class DesktopChecks
                     else Require(!VisibleText(board).Any(t => t.Classes.Contains("homework-conflict")),
                         key + " does not report a conflict on independent records", checks);
                     if (i == 3)
-                        Require(slots.Count(s => s.Preview) == 1 && VisibleText(board).Any(t => Text(t).Contains("选做节选")),
-                            "long optional field is marked without shortening other records", checks);
+                    {
+                        var optional = CardButtons(window).Single(b => b.CommandParameter is BoardCard { Subject: "数学" });
+                        var labels = VisibleText(optional).Select(Text).ToArray();
+                        Require(slots.Count(s => s.Preview) == 1 && labels.Any(t => t.Contains("选做节选")) &&
+                            labels.Single(t => t.Contains("阅读全文")) == "阅读全文 →" &&
+                            AutomationProperties.GetName(optional)?.EndsWith("选做节选，阅读全文", StringComparison.Ordinal) == true,
+                            key + " identifies the optional excerpt with one full reading action", checks);
+                    }
                     if (i is 4 or 5)
                     {
                         string shown = string.Join('\n', columns.Select(Text));
@@ -145,7 +158,8 @@ internal static partial class DesktopChecks
                         int remaining = body.Split('\n').Length - shown.Split('\n').Length;
                         Require(columns.Length == (w == 840 ? 1 : 2) && (i == 4 && w >= 1280 ? shown == body && slots.All(s => !s.Preview) :
                             remaining > 0 && body.StartsWith(shown + "\n", StringComparison.Ordinal) &&
-                            VisibleText(board).Any(t => Text(t).Contains($"另有 {remaining} 题"))),
+                            VisibleText(board).Any(t => Text(t) == $"另有 {remaining} 题 · 阅读全文 →") &&
+                            CardButtons(window).Any(b => AutomationProperties.GetName(b)?.Contains($"另有 {remaining} 题，阅读全文") == true)),
                             $"left then right in full question order, {remaining} remaining", checks);
                     }
                 }

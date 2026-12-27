@@ -38,6 +38,10 @@ internal sealed partial class BoardSpread : UserControl
             BrandSeparator.Height = Math.Round(25 * scale);
             BrandMark.IsVisible = width >= 530;
             BrandMark.Width = BrandMark.Height = 34 * scale;
+            BoardIdentity.ColumnSpacing = BrandMark.IsVisible ? 10 : 0;
+            // Balance the plane on wide boards. Without it, reserve the measured date and clock first.
+            Mast.ColumnDefinitions[2].Width = compact ? GridLength.Auto : GridLength.Star;
+            Mast.ColumnSpacing = compact ? 6 : 0;
             Flight.IsVisible = !compact;
             Flight.Width = 265 * scale;
             BoardBrand.FontSize = 29 * scale;

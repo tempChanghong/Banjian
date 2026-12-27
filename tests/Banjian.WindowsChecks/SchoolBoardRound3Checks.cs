@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Banjian;
@@ -9,6 +11,43 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    private static async Task CheckNarrowMasthead(Window window, string output, List<string> checks)
+    {
+        var spread = (BoardSpread)Named<ContentControl>(window, "BoardSurface").Content!;
+        var name = spread.FindControl<TextBlock>("BoardClass")!;
+        var date = spread.FindControl<TextBlock>("BoardMastheadDate")!;
+        var clock = spread.FindControl<TextBlock>("BoardClock")!;
+        var original = (name.Text, DateFont: date.FontFamily, ClockFont: clock.FontFamily);
+        void Check(bool longName)
+        {
+            var time = BoundsIn(clock, spread);
+            var day = BoundsIn(date, spread);
+            var group = BoundsIn(name, spread);
+            Require(clock.Text == "23:59" && time.Right <= spread.Bounds.Width - 7 &&
+                group.Width > 0 && group.Right + 8 <= day.Left && day.Right < time.Left &&
+                name.TextLayout.TextLines.Any(l => l.HasCollapsed) == longName &&
+                new[] { date, clock }.All(t => t.TextLayout.TextLines.All(l => !l.HasCollapsed && !l.HasOverflowed)),
+                $"420: class, date and 23:59 fit with a right inset (long name and fallback: {longName})", checks);
+        }
+
+        Check(false);
+        name.SetCurrentValue(TextBlock.TextProperty, "高二年级物理化学联合实验教学班（四班）");
+        date.FontFamily = clock.FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+        await WaitForLayout();
+        Check(true);
+        foreach (int percent in new[] { 100, 125, 150 })
+        {
+            double dpi = 96 * percent / 100d;
+            using var bitmap = new RenderTargetBitmap(PixelSize.FromSize(spread.Bounds.Size, percent / 100d), new Vector(dpi, dpi));
+            bitmap.Render(spread);
+            bitmap.Save(Path.Combine(output, $"narrow-fallback-{percent}.png"), new PngBitmapEncoderOptions());
+        }
+        name.SetCurrentValue(TextBlock.TextProperty, original.Text);
+        date.FontFamily = original.DateFont;
+        clock.FontFamily = original.ClockFont;
+        await WaitForLayout();
+    }
+
     private sealed class MidnightClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2030, 11, 30, 15, 59, 0, TimeSpan.Zero);
@@ -122,6 +161,7 @@ internal static partial class DesktopChecks
                     window.MinWidth = 420;
                     window.MinHeight = 280;
                     await ResizeTestViewport(window, 420, 360, CloakWindows);
+                    await CheckNarrowMasthead(window, output, checks);
                     await Snapshot(window, output, "board-420.png");
                     var math = CardButtons(window).Where(button => button.CommandParameter is BoardCard { Subject: "数学" }).ToArray();
                     Require(math.Length == 2 && math.Select((button, index) =>

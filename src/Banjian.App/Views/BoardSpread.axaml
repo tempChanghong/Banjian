@@ -186,7 +186,7 @@
 
 <Grid x:Name="Sheet" Margin="32,4,32,5" RowDefinitions="Auto,Auto,*,Auto">
   <Grid x:Name="Mast" IsVisible="{Binding !StudyDateInTitle}" Height="65" ColumnDefinitions="*,Auto,*">
-    <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10" VerticalAlignment="Center">
+    <Grid x:Name="BoardIdentity" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="10" VerticalAlignment="Center">
       <Image x:Name="BrandMark" Width="32" Height="32" Source="avares://Banjian.App/Assets/banjian-titlebar.png"/>
       <TextBlock Grid.Column="1" x:Name="BoardBrand" Text="Banjian" FontFamily="{x:Static views:BoardTypography.Numbers}"
                  FontWeight="Bold" FontSize="30" VerticalAlignment="Center" />

@@ -640,9 +640,10 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 AddField(details, "提交", card.Submission, density, Brush.Parse("#B2DBED"));
             }
         }
-        bool excerpt = preview || linkOnly || density.ShortOptional || density.Remaining > 0;
-        if (density.Remaining > 0 || density.ShortOptional)
-            details.Children.Add(Label(density.ShortOptional ? "查看完整选做 · 阅读全文 →" : $"另有 {density.Remaining} 题 · 阅读全文 →",
+        bool partialDetails = density.ShortOptional || density.Remaining > 0;
+        bool excerpt = preview || linkOnly || partialDetails;
+        if (partialDetails)
+            details.Children.Add(Label(density.Remaining > 0 ? $"另有 {density.Remaining} 题 · 阅读全文 →" : "阅读全文 →",
                 Math.Max(15, density.Body * .76), Gold, FontWeight.SemiBold));
         else if (fittedPreview is not null)
         {
@@ -678,8 +679,11 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         string accessibleLabel = card.Subject + (card.Group.Length == 0 ? "" : $"，{card.Group}");
         if (number > 0) accessibleLabel += $"，第 {number} 条";
         if (card.ConflictingHomework) accessibleLabel += "，安排有冲突，请核对";
-        AutomationProperties.SetName(button, opensEditor ? $"修改作业，{accessibleLabel}"
-            : $"{accessibleLabel}，{(excerpt ? "预览，阅读全文" : "打开全文")}");
+        if (density.ShortOptional) accessibleLabel += "，选做节选";
+        if (density.Remaining > 0) accessibleLabel += $"，另有 {density.Remaining} 题";
+        string readAction = partialDetails ? "阅读全文" :
+            excerpt ? "预览，阅读全文" : "打开全文";
+        AutomationProperties.SetName(button, opensEditor ? $"修改作业，{accessibleLabel}" : $"{accessibleLabel}，{readAction}");
         return button;
     }
 

@@ -417,19 +417,17 @@ internal sealed partial class AdaptiveHomeworkBoard
         {
             var before = original.Button;
             var after = candidate.Cards.FirstOrDefault(slot =>
-                Equals(slot.Button.CommandParameter, before.CommandParameter)).Button;
-            if (after is null || (!IsPreview(before) && IsPreview(after))) return false;
+                Equals(slot.Button.CommandParameter, before.CommandParameter));
+            if (after.Button is null || (!IsShortened(original) && IsShortened(after))) return false;
 
             var previous = HomeworkLabels(before).ToLookup(label => label.IsBody);
-            var next = HomeworkLabels(after).ToLookup(label => label.IsBody);
+            var next = HomeworkLabels(after.Button).ToLookup(label => label.IsBody);
             return previous[true].Count() <= next[true].Count() && previous[true].Zip(next[true]).All(pair =>
                        (!pair.First.Complete || pair.Second.Complete) &&
                        pair.Second.Text.StartsWith(pair.First.Text.TrimEnd('…'), StringComparison.Ordinal)) &&
                    previous[false].All(label => next[false].Any(candidateLabel =>
                        candidateLabel.Text == label.Text && (!label.Complete || candidateLabel.Complete)));
         });
-
-        static bool IsPreview(Button button) => AutomationProperties.GetName(button)?.Contains("预览", StringComparison.Ordinal) == true;
     }
 
     private static IEnumerable<(string Text, bool IsBody, bool Complete, double FontSize)> HomeworkLabels(Control control)
