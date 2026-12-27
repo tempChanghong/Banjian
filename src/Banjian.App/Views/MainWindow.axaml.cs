@@ -67,7 +67,8 @@ internal sealed partial class MainWindow : Window
         {
             bool compact = ClientSize.Height < 480 || ClientSize.Width < 680;
             DetailOverlay.Margin = HistoryPanel.Margin = new Thickness(compact ? 4 : 24);
-            DetailFooter.IsVisible = ClientSize.Height >= 420;
+            DetailFooter.IsVisible = ClientSize.Height >= 420 || ClientSize.Width >= 600;
+            if (DataContext is BoardViewModel) PlaceDetailActions();
             Grid.SetRow(DetailUpdate, compact ? 1 : 0);
             Grid.SetColumn(DetailUpdate, compact ? 0 : 1);
             Grid.SetColumnSpan(DetailUpdate, compact ? 4 : 1);
@@ -75,6 +76,7 @@ internal sealed partial class MainWindow : Window
             DetailReader.Padding = compact ? new Thickness(14, 6) : new Thickness(24, 18);
         };
         BoardSurface.AddHandler(Button.ClickEvent, BoardOverlayOpening);
+        DetailEdit.Click += (_, _) => _entryCardOpener = _boardOverlayOpener;
         DetailReader.KeyDown += ScrollAssignmentFromKeyboard;
         AddHandler(KeyDownEvent, HandleBoardOverlayKey, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -103,6 +105,7 @@ internal sealed partial class MainWindow : Window
             Model.BoardReaderClosingByUser += CaptureReadingExit;
             Model.PropertyChanged += OnBoardOverlayChanged;
             Model.FullScreenRequested += ToggleFullScreen;
+            PlaceDetailActions();
             ResizeContent();
             UpdateBoardOverlayFocus();
             SyncDetailScroll();
@@ -288,6 +291,8 @@ internal sealed partial class MainWindow : Window
         return true;
     }
 
+    private double _lastComposerWidth;
+
     private void ResizeContent()
     {
         if (DataContext is not BoardViewModel model) return;
@@ -297,19 +302,60 @@ internal sealed partial class MainWindow : Window
             : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
         double composerWidth = model.ComposerWidthFor(ClientSize.Width);
+        _lastComposerWidth = composerWidth;
         bool Covers(double left) => _inputPaneState == InputPaneState.Open && overlap.Height > 0 &&
             overlap.Bottom >= ClientSize.Height - 1 && overlap.Left <= left + 1 && overlap.Right >= left + composerWidth - 1;
         bool centered = Covers((ClientSize.Width - composerWidth) / 2);
-        bool docked = model.ShowLiveComposer ? model.ComposerAlignment switch
+        double left = model.ComposerAlignment switch
         {
-            Avalonia.Layout.HorizontalAlignment.Left => Covers(0),
-            Avalonia.Layout.HorizontalAlignment.Right => Covers(ClientSize.Width - composerWidth),
-            _ => centered
-        } : centered;
-        model.Resize(ClientSize.Width, ClientSize.Height, docked, docked ? overlap.Height : 0);
+            Avalonia.Layout.HorizontalAlignment.Left => 0,
+            Avalonia.Layout.HorizontalAlignment.Right => ClientSize.Width - composerWidth,
+            _ => (ClientSize.Width - composerWidth) / 2
+        };
+        // A half-width or floating pane can cover Save without covering the whole sheet.
+        // Leave unrelated floating panes to the caret-only scroll logic.
+        double footerHeight = composerWidth < 550 ? 116 : 72;
+        bool docked = model.ShowLiveComposer
+            ? overlap.Height > 0 && overlap.Right > left + 12 && overlap.Left < left + composerWidth - 12 &&
+                overlap.Bottom > ClientSize.Height - footerHeight
+            : centered;
+        double inset = docked ? ClientSize.Height - overlap.Top : 0;
+        model.Resize(ClientSize.Width, ClientSize.Height, docked, inset);
+        if (model.ShowLiveKeyboardClose) PlaceKeyboardClose(overlap);
         LiveComposer.AvoidKeyboard(overlap, docked, ClientSize);
         StartupLoginPanel.AvoidKeyboard(overlap, centered, ClientSize);
         NoticePanel.AvoidKeyboard(overlap, centered, ClientSize);
+    }
+
+    private void PlaceKeyboardClose(Rect pane)
+    {
+        // Prefer a free lower corner beside the keyboard. If it spans the screen,
+        // stay as low as possible on the chosen side in the strip above it.
+        double width = KeyboardCloseEntry.Width, height = KeyboardCloseEntry.Height;
+        double right = Math.Max(0, ClientSize.Width - width - 8);
+        double low = Math.Max(0, ClientSize.Height - height - 8);
+        double x = Model.DockLeft ? 8 : right;
+        double y = low;
+        if (pane.Intersects(new Rect(x, low, width, height)))
+        {
+            double other = Model.DockLeft ? right : 8;
+            if (!pane.Intersects(new Rect(other, low, width, height))) x = other;
+            else
+            {
+                y = Math.Max(0, pane.Top - height - 4);
+                if (Model.ShowWindowChrome && y < 44 && !Model.DockLeft)
+                    x = Math.Max(0, right - WindowActions.Bounds.Width);
+            }
+        }
+        KeyboardCloseEntry.Margin = new Thickness(x, y, 0, 0);
+    }
+
+    private void PlaceDetailActions()
+    {
+        DockPanel.SetDock(DetailActions, ClientSize.Width < 560 ? Dock.Bottom : Model.DockLeft ? Dock.Left : Dock.Right);
+        DetailActions.HorizontalAlignment = Model.DockAlignment;
+        DetailStepsHost.HorizontalAlignment = Model.DockLeft ? Avalonia.Layout.HorizontalAlignment.Right :
+            Avalonia.Layout.HorizontalAlignment.Left;
     }
 
     private void FinishMotionBeforeLayout()
@@ -351,8 +397,11 @@ internal sealed partial class MainWindow : Window
 
     private void OnBoardOverlayChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(BoardViewModel.DockLeft)) PlaceDetailActions();
         if (_inputPaneScreenArea is not null &&
-            args.PropertyName is nameof(BoardViewModel.EntryOpen) or nameof(BoardViewModel.ComposerAlignment))
+            (args.PropertyName is nameof(BoardViewModel.EntryOpen) or nameof(BoardViewModel.ComposerAlignment) or
+                nameof(BoardViewModel.PickingExisting) || args.PropertyName == nameof(BoardViewModel.ShowLiveWriting) &&
+                _lastComposerWidth != Model.LiveComposerWidth))
             ResizeContent();
         DiscardOutdatedReadingExit(args.PropertyName);
         if (args.PropertyName is nameof(BoardViewModel.AllCards) or nameof(BoardViewModel.BoardDateText))
@@ -430,6 +479,7 @@ internal sealed partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             if (version != _overlayFocusVersion || !IsVisible) return;
+            if (Model.EntryOpen) return;
             if (next == BoardOverlay.None) RestoreBoardFocus(opener, previous);
             else FocusBoardOverlay(previous);
         }, next == BoardOverlay.None ? DispatcherPriority.ContextIdle : DispatcherPriority.Loaded);
@@ -504,11 +554,13 @@ internal sealed partial class MainWindow : Window
         bool IsComposing(TextBox editor) =>
             editor.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => presenter.PreeditText is { Length: > 0 });
 
-        if (args.Key == Key.Tab && !ReferenceEquals(focused, KeyboardCloseEntry) &&
-            DataContext is BoardViewModel { ShowLiveKeyboardClose: true } &&
-            (focused is not TextBox entryEditor || !IsComposing(entryEditor)))
+        if (DataContext is BoardViewModel { ShowLiveKeyboardClose: true })
         {
-            args.Handled = KeyboardCloseEntry.Focus();
+            if (focused is TextBox entryEditor && IsComposing(entryEditor)) return;
+            if (args.Key == Key.Tab)
+                args.Handled = ReferenceEquals(focused, KeyboardCloseEntry) || KeyboardCloseEntry.Focus();
+            else if (args.Key != Key.Escape && focused?.GetVisualAncestors().Contains(LiveComposer) == true)
+                args.Handled = true;
             return;
         }
         if (_boardOverlay == BoardOverlay.None) return;

@@ -251,10 +251,25 @@ internal static partial class DesktopChecks
                         Bottom(normalPublish) <= tallDocked.Top + 1,
                     "Once both issues clear, the ordinary docked save and close controls and full body line still fit", checks);
 
+                var half = new Rect(window.ClientSize.Width - 230, window.ClientSize.Height - 205, 230, 205);
+                await InputPane(half);
+                Require(Bottom(normalPublish) <= half.Top + 1 && Bottom(normalClose) <= half.Top + 1 &&
+                        editor.IsFocused && editor.Text == draft, "A partial bottom keyboard clears the actions on the right", checks);
+                var floatingFooter = new Rect(half.X, half.Y, 190, 180);
+                await InputPane(floatingFooter);
+                Require(Bottom(normalPublish) <= floatingFooter.Top + 1 && editor.IsFocused,
+                    "A floating keyboard touching only the footer still leaves Save accessible", checks);
+                var sidePane = new Rect(175, 56, window.ClientSize.Width - 175, window.ClientSize.Height - 56);
+                await InputPane(sidePane);
+                var emergencyClose = Named<Button>(window, "KeyboardCloseEntry");
+                Require(emergencyClose.IsEffectivelyVisible && BoundsIn(emergencyClose, window).Right < sidePane.Left &&
+                    Bottom(emergencyClose) > window.ClientSize.Height - 16, "An extreme side keyboard leaves Close in the free bottom corner", checks);
+                await Snapshot(window, output, "12-close-beside-pane.png");
                 Rect almostCovered = new(0, 50, window.ClientSize.Width, window.ClientSize.Height - 50);
                 await InputPane(almostCovered);
-                var emergencyClose = Named<Button>(window, "KeyboardCloseEntry");
                 Require(emergencyClose.IsEffectivelyVisible && emergencyClose.Bounds.Height >= 44 &&
+                        BoundsIn(emergencyClose, window).Left > window.ClientSize.Width / 2 &&
+                        BoundsIn(emergencyClose, window).Right < BoundsIn(Named<Button>(window, "WindowMinimize"), window).Left &&
                         Bottom(emergencyClose) <= almostCovered.Top && !normalPublish.IsEffectivelyVisible && editor.IsFocused,
                     "With room only at the top, a full touch-size close control remains and the draft focus is not stolen", checks);
                 await Snapshot(window, output, "keyboard-close-simulated-occlusion.png");
@@ -277,6 +292,9 @@ internal static partial class DesktopChecks
                 Require(model.DockLeft && model.LiveComposerMargin.Bottom == 240 &&
                         Math.Abs(Bottom(footer) - leftPane.Top) <= 2 && BoundsIn(footer, window).Left <= 4,
                     "Opening on the left rechecks a keyboard already docked over that side", checks);
+                await InputPane(almostCovered);
+                Require(BoundsIn(emergencyClose, window).Left < 12 && Bottom(emergencyClose) <= almostCovered.Top,
+                    "With no lower space the close action follows the chosen left side", checks);
                 await InputPane(null);
                 Require(editor.Text == draft && model.BringText == materials && model.BringDateText == carryDate &&
                         !editor.IsFocused && GetForegroundWindow() == foreground,

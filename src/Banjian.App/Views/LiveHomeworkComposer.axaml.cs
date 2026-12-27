@@ -24,6 +24,13 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         InitializeComponent();
         _bodyRevealMotion = new MotionProgress(ApplyBodyReveal);
         InitializeBodyReveal();
+        ExistingScroll.ScrollChanged += (_, _) =>
+        {
+            double end = ExistingScroll.Extent.Height - ExistingScroll.Viewport.Height;
+            ExistingPaging.IsVisible = end > 1;
+            PreviousEdits.IsEnabled = ExistingScroll.Offset.Y > 1;
+            NextEdits.IsEnabled = ExistingScroll.Offset.Y < end - 1;
+        };
         AddHandler(PointerPressedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, GuardComposingEditor, RoutingStrategies.Tunnel);
@@ -84,6 +91,21 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         var choices = model.HasMultipleLiveTargets ? TargetChoices : SubjectChoices;
         var current = choices.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("selected"));
         current?.Focus(NavigationMethod.Tab);
+    }
+
+    private void EarlierEdits(object? sender, RoutedEventArgs args) => ExistingScroll.PageUp();
+    private void LaterEdits(object? sender, RoutedEventArgs args) => ExistingScroll.PageDown();
+
+    internal void SwitchExistingPicker(bool show)
+    {
+        CancelBodyReveal();
+        if (show) ExistingScroll.ScrollToHome();
+        int version = ++_openFocusVersion;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _openFocusVersion || !IsEffectivelyVisible) return;
+            if (!(show ? ReturnToEntry : PickExisting).Focus()) FormScroll.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     internal void Open(bool focusRecovery = false)

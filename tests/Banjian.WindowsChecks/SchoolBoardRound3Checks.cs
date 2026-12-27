@@ -88,6 +88,7 @@ internal static partial class DesktopChecks
                 await Invoke(materials);
                 Require(model.Detail?.Body.Contains("水彩笔、画纸") == true && !model.Detail.Body.Contains("跨日正文") &&
                     model.PreparationLabel == "需带 · 3", "cross-day materials open in the reader without unrelated homework", checks);
+                Require(!Named<Button>(window, "DetailEdit").IsEffectivelyVisible, "Materials are never an edit destination", checks);
                 model.CloseDetailCommand.Execute(null);
                 await WaitForLayout();
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
@@ -166,6 +167,58 @@ internal static partial class DesktopChecks
                     await Invoke(Named<Button>(window, "LiveCloseEditor"));
                 }
 
+                await Invoke(origin);
+                await WaitForNotice(() => !window.IsReadingOverlayAnimating);
+                await Invoke(Named<Button>(window, "NextReadingItem"));
+                await Invoke(Named<Button>(window, "NextReadingItem"));
+                Require(!Named<Button>(window, "DetailEdit").IsEffectivelyVisible,
+                    "A publication without edit access has no low edit button", checks);
+                await Invoke(Named<Button>(window, "PreviousReadingItem"));
+                var second = model.Detail!;
+                var edit = Named<Button>(window, "DetailEdit");
+                Require(edit.IsEffectivelyVisible && BoundsIn(edit, window).Center.X > width / 2 && edit.Bounds.Height >= 48,
+                    "An editable publication carries a reachable edit action at the foot of the reader", checks);
+                await Invoke(edit);
+                await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft && !window.IsReadingOverlayAnimating);
+                await WaitForLayout();
+                Require(!model.HasDetail && model.EditorText == second.Body && Named<Control>(window, "LiveEntrySurface").IsKeyboardFocusWithin,
+                    "Editing from the reader follows the second publication and retains input focus", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                await Recall(true);
+                await Invoke(entry);
+                await Invoke(SubjectButton(window, "数学"));
+                const string fresh = "新作业草稿，不能覆盖旧作业";
+                Named<TextBox>(window, "LiveAssignmentEditor").Text = fresh;
+                await WaitForLayout();
+                var picker = Named<Button>(window, "PickExisting");
+                await Invoke(picker);
+                Require(model.PickingExisting && model.EditOptions.Count == 2 &&
+                    model.EditOptions.Select(row => row.Label).Distinct().Count() == 2 &&
+                    model.EditOptions.All(row => row.Summary == row.Card.Body) &&
+                    BoundsIn(Named<Button>(window, "ReturnToEntry"), window).Left < 54,
+                    "The left picker distinguishes duplicate subjects and omits publications without edit access", checks);
+                await Snapshot(window, output, "12-existing-left.png");
+                await Invoke(Named<Button>(window, "ReturnToEntry"));
+                Require(!model.PickingExisting && model.EditorText == fresh && picker.IsFocused,
+                    "Returning to quick entry keeps the unpublished draft and restores the opener", checks);
+                await Invoke(picker);
+                var chosen = window.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.CommandParameter is BoardViewModel.EditOption row && row.Card == second);
+                await Invoke(chosen);
+                await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
+                Require(model.EditorText == second.Body && !model.PickingExisting,
+                    "The side picker loads the selected original, never the new draft", checks);
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                await Invoke(entry);
+                await Invoke(SubjectButton(window, "数学"));
+                Require(model.EditorText == fresh, "New homework remains separate after editing an existing publication", checks);
+                Named<TextBox>(window, "LiveAssignmentEditor").Text = "";
+                await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                await Recall(false);
+
                 truncated = true;
                 model.RefreshNoticesCommand.Execute(null);
                 await WaitForNotice(() => model.ShowBoardSyncRetry);
@@ -182,12 +235,16 @@ internal static partial class DesktopChecks
                 await Invoke(entry);
                 await Invoke(SubjectButton(window, "数学"));
                 Named<TextBox>(window, "LiveAssignmentEditor").Text = "换日保留";
+                await Invoke(Named<Button>(window, "PickExisting"));
+                var previousDay = model.EditOptions[0];
                 clock.Now = clock.Now.AddMinutes(2);
                 model.RefreshSchoolDate();
                 await WaitForNotice(() => feed.LastFeedDate == "2030-12-01" && model.AllCards.Count == 3);
                 Require(model.BoardDateIsToday && model.ClockText == "00:01" && model.EditorText == "换日保留" &&
                     model.EditableLiveSelection?.Scope.Date == new DateOnly(2030, 11, 30),
                     "returning by arrow follows today without retargeting the open draft", checks);
+                Require(!model.PickingExisting && !model.ShowExistingAction && !model.EditExistingCommand.CanExecute(previousDay),
+                    "A picker opened before midnight cannot act on a same-ID publication from the next board day", checks);
                 var pinned = new BoardViewModel(root, client, null, clock, studyDate: new DateOnly(2030, 11, 29));
                 Require(pinned.BoardDockDate == "11/29" && pinned.BoardDateContext == "自习指定",
                     "controlled study date is respected", checks);

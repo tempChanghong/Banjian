@@ -135,7 +135,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         double normal = GetLiveComposerWidth(width);
         if (IsDesignBoard || IsStudyEdit) return Math.Max(normal, Math.Min(700, width - 8));
-        return ShowLiveComposer && !ShowLiveWriting ? Math.Min(600, normal) : normal;
+        return ShowLiveComposer && (!ShowLiveWriting || PickingExisting) ? Math.Min(600, normal) : normal;
     }
     internal static double GetLiveComposerWidth(double windowWidth) => Math.Min(1120, windowWidth * .70);
     private double LiveComposerInset => _keyboardOpen ? _layout.KeyboardInset : 0;
@@ -216,6 +216,7 @@ internal sealed partial class BoardViewModel : ViewState
         OpenPreparationsCommand = Command(_ => OpenDetail(PreparationDetail), _ => !HistoryOpen && ShowPreparations);
         OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
         CloseDetailCommand = Command(_ => CloseDetail());
+        InitializeExistingEdits();
         InitializeBoardPresentation();
         InitializeHomeworkHistory();
         InitializeNotices(profile, noticeClient);
@@ -250,8 +251,10 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(LiveComposerMaxHeight));
         Changed(nameof(LiveComposerCompact));
         Changed(nameof(StackLiveFooter));
+        Changed(nameof(ShowExistingAction));
         Changed(nameof(LiveFooterDestination));
         Changed(nameof(ShowLiveKeyboardClose));
+        Changed(nameof(CanPublishLive));
         Changed(nameof(LiveEditorMinHeight));
         Changed(nameof(LiveEditorMaxHeight));
         Changed(nameof(LiveEditorVerticalScrollBarVisibility));
@@ -286,7 +289,8 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void DismissLiveComposer()
     {
-        if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
+        if (PickingExisting) SetPickingExisting(false);
+        else if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
         else CloseEntry();
     }
 
@@ -326,6 +330,7 @@ internal sealed partial class BoardViewModel : ViewState
         Detail = value as BoardCard;
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
+        Changed(nameof(ShowDetailEdit));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -337,6 +342,7 @@ internal sealed partial class BoardViewModel : ViewState
         Detail = null;
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
+        Changed(nameof(ShowDetailEdit));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -348,6 +354,7 @@ internal sealed partial class BoardViewModel : ViewState
         // A reopened editor may have exactly the same workspace, subject and target.
         _entrySession++;
         _section = section;
+        RefreshEditOptions();
         Changed(nameof(EntryOpen));
         Changed(nameof(Editing));
         Changed(nameof(ShowLiveComposer));
@@ -366,11 +373,13 @@ internal sealed partial class BoardViewModel : ViewState
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
         if (AllCards.SequenceEqual(cards))
         {
+            if (PickingExisting && _pickerScope != ReadingScope) SetPickingExisting(false);
             GuardHomeworkHistoryScope();
             return;
         }
         bool emptyChanged = (AllCards.Count == 0) != (cards.Count == 0);
         AllCards = cards;
+        RefreshEditOptions();
         if (_schoolNotices && emptyChanged) NotifyBoardSync();
         GuardHomeworkHistoryScope();
         if (!_readingPreparations && Detail is { } previous)
@@ -411,6 +420,7 @@ internal sealed partial class BoardViewModel : ViewState
         }
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
+        Changed(nameof(ShowDetailEdit));
         Changed(nameof(Detail));
         if (refreshed is null) Changed(nameof(HasDetail));
     }
@@ -442,9 +452,10 @@ internal sealed partial class BoardViewModel : ViewState
     private void UpdateLayout()
     {
         _layout = BoardLayout.Calculate(_width, _height, false, _keyboardInset, _keyboardOpen);
+        if (PickingExisting && LiveComposerCompact) SetPickingExisting(false);
         foreach (string property in new[] { nameof(BoardColumns), nameof(IsThreeColumn), nameof(IsTwoColumn), nameof(IsSingleColumn),
             nameof(LiveComposerMargin), nameof(LiveComposerWidth),
-            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose),
+            nameof(LiveComposerMaxHeight), nameof(LiveComposerCompact), nameof(StackLiveFooter), nameof(ShowExistingAction), nameof(LiveFooterDestination), nameof(ShowLiveKeyboardClose), nameof(CanPublishLive),
             nameof(LiveEditorMinHeight), nameof(LiveEditorMaxHeight), nameof(LiveEditorVerticalScrollBarVisibility),
             nameof(LiveSubjectColumns), nameof(LiveTargetColumns), nameof(LiveWordColumns) })
             Changed(property);

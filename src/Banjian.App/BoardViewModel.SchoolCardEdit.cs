@@ -407,6 +407,7 @@ internal sealed partial class BoardViewModel
             string.Join('\n', (_liveContext?.Choices ?? []).Select(item => $"{item.SubjectId}\t{item.TargetId}").Order(StringComparer.Ordinal)));
         if (availability == _schoolEditAvailability) return;
         _schoolEditAvailability = availability;
+        RefreshEditOptions();
         SchoolEditAvailabilityVersion++;
         Changed(nameof(SchoolEditAvailabilityVersion));
     }

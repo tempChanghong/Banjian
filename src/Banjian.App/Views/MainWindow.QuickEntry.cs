@@ -21,6 +21,11 @@ internal sealed partial class MainWindow
 
     private void OnEntryChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(BoardViewModel.PickingExisting))
+        {
+            LiveComposer.SwitchExistingPicker(Model.PickingExisting);
+            return;
+        }
         if (args.PropertyName == nameof(BoardViewModel.SchoolEditDiscardConfirmationOpen))
         {
             LiveComposer.FocusSchoolEditDiscardAction();

@@ -118,7 +118,7 @@
                     </Border>
 
                     <!-- Window Control Buttons (>= 44x44 DIP) -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <StackPanel x:Name="WindowActions" Grid.Column="1" Orientation="Horizontal">
                         <Button Classes="classroom-action quiet" Margin="0,0,4,0" Height="44" MinHeight="44"
                                 IsVisible="{Binding IsStudyEdit}" AutomationProperties.AutomationId="StudyEditReturn"
                                 Click="CloseClicked" Content="返回自习"/>
@@ -298,12 +298,19 @@
                                     BorderBrush="{DynamicResource ClassroomControlOutline}"
                                     BorderThickness="0,1,0,0"
                                     CornerRadius="0,0,14,14">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <views:ReaderSteps HorizontalAlignment="Left"/>
-                                    <Button Grid.Column="1" Classes="classroom-action quiet choice" MinHeight="44"
-                                            AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
-                                            Command="{Binding CloseDetailCommand}" Content="返回板面"/>
-                                </Grid>
+                                <DockPanel>
+                                    <StackPanel x:Name="DetailActions" Orientation="Horizontal" Spacing="8" DockPanel.Dock="Right">
+                                        <Button x:Name="DetailEdit" Classes="classroom-action choice" MinHeight="48"
+                                                AutomationProperties.AutomationId="DetailEdit" IsVisible="{Binding ShowDetailEdit}"
+                                                Command="{Binding OpenCardCommand}" CommandParameter="{Binding Detail}" Content="修改作业"/>
+                                        <Button Classes="classroom-action quiet choice" MinHeight="48"
+                                                AutomationProperties.AutomationId="ReturnFromAssignmentDetail"
+                                                Command="{Binding CloseDetailCommand}" Content="返回板面"/>
+                                    </StackPanel>
+                                    <Border x:Name="DetailStepsHost" HorizontalAlignment="Left">
+                                        <views:ReaderSteps/>
+                                    </Border>
+                                </DockPanel>
                             </Border>
                         </Grid>
                     </Border>
@@ -318,8 +325,8 @@
                                         IsVisible="{Binding StartupLoginOpen}"
                                         KeyboardNavigation.TabNavigation="Cycle" />
             </Grid>
-            <Button x:Name="KeyboardCloseEntry" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Top"
-                    Classes="classroom-action choice" MinHeight="44" MinWidth="112"
+            <Button x:Name="KeyboardCloseEntry" Grid.RowSpan="2" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Classes="classroom-action choice" Height="48" Width="128"
                     IsVisible="{Binding ShowLiveKeyboardClose}" Command="{Binding CloseEntryCommand}"
                     Content="收起录入" AutomationProperties.AutomationId="KeyboardCloseEntry"/>
         </Grid>

@@ -129,16 +129,16 @@ internal static partial class DesktopChecks
                     presenter.PreeditText = "nihao";
                     presenter.PreeditTextCursorPosition = 2;
                     // The preedit guard intentionally handles Click before the ordinary Invoke helper's listener.
-                    foreach (var guarded in new[] { switcher, SubjectButton(wide, "物理") })
+                    foreach (var guarded in new[] { switcher, SubjectButton(wide, "物理"), Named<Button>(wide, "PickExisting") })
                     {
                         ((IInvokeProvider)new ButtonAutomationPeer(guarded)).Invoke();
                         await WaitForLayout();
                     }
                     await Invoke(Named<Button>(wide, "LivePhraseComplete"));
                     Require(editor.IsFocused && presenter.PreeditText == "nihao" && editor.Text == "甲乙丙丁" &&
-                            model.CanEditLiveDraft && model.ActiveSubject == "数学" &&
+                            !model.PickingExisting && model.CanEditLiveDraft && model.ActiveSubject == "数学" &&
                             Named<TextBlock>(wide, "LiveQuickInputHint").IsEffectivelyVisible,
-                        "Pending composition blocks switching, selecting a subject and inserting words", checks);
+                        "Pending composition blocks switching, editing another assignment, choosing a subject and inserting words", checks);
                     presenter.PreeditText = null;
                     presenter.PreeditTextCursorPosition = null;
                     editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
@@ -183,6 +183,19 @@ internal static partial class DesktopChecks
                     !Named<Button>(wide, "LivePublish").IsEffectivelyEnabled,
                     "An otherwise valid local assignment can be edited while school publication is disabled", checks);
                 await Snapshot(wide, output, $"01-{scenario}-1280x720.png");
+                await Invoke(Named<Button>(wide, "PickExisting"));
+                Require(model.PickingExisting && model.EditOptions.Any(row => row.Card.Subject == "物理" &&
+                        row.Label.Contains("走班 A 组")) && !editor.IsEffectivelyVisible,
+                    "The right-side picker identifies the original course group", checks);
+                await Snapshot(wide, output, $"12-{scenario}-existing.png");
+                var choices = Named<ScrollViewer>(wide, "ExistingScroll");
+                await Invoke(Named<Button>(wide, "LaterEdits"));
+                Require(choices.Offset.Y > 0, "Lower controls can scroll to the remaining publications", checks);
+                await Invoke(Named<Button>(wide, "EarlierEdits"));
+                Require(choices.Offset.Y < 1, "Lower controls can return to the first publication", checks);
+                Require(model.Back() && !model.PickingExisting && model.EntryOpen && model.EditorText == draft,
+                    "Back from existing items leaves the original draft open", checks);
+                await WaitForLayout();
                 await Invoke(Named<Button>(wide, "LiveCloseEditor"));
                 Require(!model.ShowLiveComposer, "The composer can be collapsed in the same window", checks);
 

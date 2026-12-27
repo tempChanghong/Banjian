@@ -125,7 +125,7 @@ internal sealed partial class BoardViewModel
         }
     }
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
-    public bool CanPublishLive => !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
+    public bool CanPublishLive => !PickingExisting && !ShowLiveKeyboardClose && !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
         (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
         ? LocalCardDraft is { IsValid: true } edited && edited != _localCardEdit!.Original
         : _schoolNotices && _liveWorkspace is { } workspace &&
@@ -679,8 +679,10 @@ internal sealed partial class BoardViewModel
     {
         if (_liveDraftStorageError == message) return;
         _liveDraftStorageError = message;
+        if (HasLiveDraftStorageError) SetPickingExisting(false);
         Changed(nameof(LiveDraftStorageError));
         Changed(nameof(HasLiveDraftStorageError));
+        Changed(nameof(ShowExistingAction));
         Changed(nameof(ShowLiveChooseTargetHint));
         Changed(nameof(ShowLiveFooterStatus));
         RaiseCommandStates();
@@ -870,6 +872,8 @@ internal sealed partial class BoardViewModel
             nameof(SchoolEditDiscoveryStatus),
             nameof(LiveValidationText), nameof(HasLiveValidationText) })
             Changed(property);
+        if (PickingExisting && !MayPickExisting) SetPickingExisting(false);
+        Changed(nameof(ShowExistingAction));
         UpdateBoardRecovery();
         RaiseCommandStates();
     }
