@@ -12,6 +12,8 @@ public sealed record SchoolEntryContext(string SchoolId, string TermId, string B
 {
     public string? ClassName { get; init; }
     public bool SupportsPublication { get; init; } = true;
+    // Older read-only servers omit the capability. An explicit false is a verified denial.
+    public bool LegacyReadOnly { get; init; }
     public bool SupportsTerminalRejection { get; init; }
     public bool SupportsPublicationEditReceiptLookup { get; init; }
     public HomeworkQuickDeadline[] QuickDeadlines { get; init; } = HomeworkQuickDeadlines.Defaults;
@@ -75,6 +77,7 @@ public sealed partial class SchoolNoticeClient
             {
                 ClassName = className,
                 SupportsPublication = false,
+                LegacyReadOnly = capability.ValueKind == JsonValueKind.Undefined,
                 SupportsPublicationEditReceiptLookup = canEditWithReceipt,
                 QuickDeadlines = HomeworkQuickDeadlines.Defaults,
                 EditReceiptOrigin = canEditWithReceipt ? origin : null,

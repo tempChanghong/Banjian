@@ -578,18 +578,18 @@ internal static partial class DesktopChecks
                 await Press(materials);
                 await WaitForNotice(() => model.HasDetail && !window.IsReadingOverlayAnimating);
                 clock.ExpireCache();
-                await WaitForNotice(() => model.BoardSyncTitle == "缓存已过期" && !window.IsReadingOverlayAnimating);
+                await WaitForNotice(() => model.BoardSyncTitle == "上次同步的作业" && !window.IsReadingOverlayAnimating);
                 Require(!model.HasDetail && model.PreparationCount is null && !materials.IsEffectivelyVisible &&
-                        model.AllCards.Count == 0 && Named<Button>(window, "DockTools").IsFocused,
-                    "Expired reminders and homework clear together and restore focus to More", checks);
+                        model.AllCards.Count == 3 && !model.ShowBoardEditAction && Named<Button>(window, "DockTools").IsFocused,
+                    "Expired reminders restore focus to More while the three homework cards remain read-only", checks);
                 await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 await WaitForNotice(() => feed.LastFeedDate == "2030-11-29" && model.ShowBoardSyncRetry);
                 Require(model.BoardSyncTitle == "暂未同步作业" && !model.ShowPreparations && !model.HasDetail,
                     "An offline date with no data does not inherit another day's expired cache", checks);
                 await Snapshot(window, output, "offline-previous.png");
                 await Invoke(Named<Button>(window, "BoardToday"));
-                Require(model.BoardSyncTitle == "缓存已过期" && !model.ShowPreparations,
-                    "Returning offline to the expired date retains its warning without restoring stale content", checks);
+                Require(model.BoardSyncTitle == "上次同步的作业" && !model.ShowPreparations && model.AllCards.Count == 3,
+                    "Returning offline restores only that day's homework, without expired reminders", checks);
                 await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 truncated = false;
                 await WaitForNotice(() => model.RefreshNoticesCommand.CanExecute(null));

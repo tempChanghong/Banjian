@@ -13,6 +13,50 @@ internal sealed partial class BoardViewModel
     private string? _requestedTemporarySubject;
     private bool _showAllTemporary;
     private bool _entryCacheUnreadable;
+    private SchoolHomeworkCache? _homeworkCache;
+    private SchoolEntryContext? _homeworkContext;
+    private CachedHomework? OfflineHomework => _schoolNotices && _noticeScreen is not null &&
+        _noticeSnapshot?.Date != _boardDate ? _homeworkCache?.Find(_boardDate) : null;
+
+    // Bind to the school's catalogue, never to a temporary workspace opened to edit a local card.
+    private void BindHomeworkCache(SavedNoticeScreen saved, SchoolEntryContext context)
+    {
+        if (!_schoolNotices || saved != _noticeScreen || !saved.HasCompleteSession) return;
+        var previous = _homeworkContext;
+        _homeworkContext = context;
+        bool changedScope = previous is not null && previous != _temporaryContext &&
+            (previous.SchoolId != context.SchoolId || previous.BindingId != context.BindingId ||
+             previous.ClassId != context.ClassId || previous.TermId != context.TermId ||
+             previous.CredentialVersion != context.CredentialVersion);
+        if (changedScope)
+        {
+            CancelNoticeRequest();
+            if (!NoticeRateLimited) ResetNoticeNextRead();
+            _noticeSnapshot = null;
+            _expiredBoardDate = null;
+            SetNoticeStatus("正在重新读取学校作业板");
+            UpdateNoticeList();
+        }
+        if (!context.SupportsPublication && !context.LegacyReadOnly)
+        {
+            _homeworkCache?.Clear();
+            _homeworkCache = null;
+            return;
+        }
+        if (_homeworkCache is not null && !changedScope && previous != _temporaryContext)
+            return;
+        if (changedScope) _homeworkCache?.Clear();
+        _homeworkCache = new(_entryProfile, saved, context, SchoolToday);
+        // A first feed may have arrived before the verified catalogue.
+        if (_noticeSnapshot is { } snapshot) RememberHomework(snapshot);
+    }
+
+    private void RememberHomework(SchoolBoardSnapshot snapshot)
+    {
+        _homeworkCache?.RollTo(SchoolToday);
+        _homeworkCache?.Remember(new(snapshot.Date, snapshot.ObservedAt, snapshot.Assignments.Select(SchoolCard).ToArray()));
+    }
+
     public bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
     private LocalCheck? _comparison;
     private sealed record LocalCheck(SchoolEntryScope Scope, long Credential, SchoolEntryChoice Choice,
@@ -124,6 +168,7 @@ internal sealed partial class BoardViewModel
         _temporaryContext = SchoolEntryContextCache.LocalCatalogue(saved.Origin, session);
         SchoolEntryContext? cached = null;
         _entryCacheUnreadable = !RunLocal(() => cached = SchoolEntryContextCache.Load(_entryProfile, saved.Origin, session), clearFeedback: false);
+        if (!_entryCacheUnreadable) BindHomeworkCache(saved, cached ?? _temporaryContext);
         ApplyLiveContext(saved, cached ?? _temporaryContext);
     }
 
@@ -230,7 +275,7 @@ internal sealed partial class BoardViewModel
     {
         _nextDisplayCheck = null;
         var official = _noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
-            ? snapshot.Assignments.Select(SchoolCard) : [];
+            ? snapshot.Assignments.Select(SchoolCard) : OfflineHomework?.Cards ?? [];
         return [..official, ..CurrentDisplays().Select(item =>
         {
             var draft = item.Draft;

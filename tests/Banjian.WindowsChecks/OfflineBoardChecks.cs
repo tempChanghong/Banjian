@@ -26,6 +26,7 @@ internal static partial class DesktopChecks
         }
 
         await CheckWindow();
+        await CheckHomeworkContinuity(output, login, checks);
         CheckCacheFailures();
         CheckTemporaryMidnight();
         await CheckDraftIntent();
@@ -172,10 +173,11 @@ internal static partial class DesktopChecks
         model.DisplayLocalCommand.Execute(null);
         clock.Elapsed = TimeSpan.FromHours(1);
         model.RefreshSchoolDate();
-        Require(model.AllCards.Single().Body == "本机第二条", "A long outage does not expire local work", checks);
+        Require(model.AllCards.Count == 2 && model.AllCards.Any(c => c.Body == "本机第二条") &&
+            model.AllCards.Any(c => c.Body == "只改草稿"), "A long outage keeps the school copy and local work", checks);
         Math();
         model.WithdrawLocalCommand.Execute(null);
-        Require(model.AllCards.Count == 0 && feed.Attempts.Length == 1, "Withdrawal is local only", checks);
+        Require(model.AllCards.Single().Body == "只改草稿" && feed.Attempts.Length == 1, "Withdrawal is local only", checks);
         Math();
         model.DisplayLocalCommand.Execute(null);
         clock.Elapsed = TimeSpan.FromDays(1);

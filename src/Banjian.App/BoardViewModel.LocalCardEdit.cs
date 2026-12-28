@@ -39,6 +39,7 @@ internal sealed partial class BoardViewModel
             if (!_schoolNotices || IsStudyEdit) return "";
             if (ShowWaitingActions) return "请刷新作业板或向老师核实是否已撤下。关闭提示只影响本机。";
             if (card.RecordId.StartsWith("local:", StringComparison.Ordinal)) return "学校已接收，正在等待作业板刷新。";
+            if (OfflineHomework is not null) return "这是上次同步的学校作业，联网后才能修改。";
             return _liveContext?.SupportsPublicationEditReceiptLookup != true
                 ? "这台大屏当前只能阅读这条作业。"
                 : "无法确认这条作业对应的班级或修改权限，仅可阅读。";

@@ -211,8 +211,8 @@ internal static partial class DesktopChecks
                 await Snapshot(window, output, "08-offline-today.png");
                 await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 await WaitForNotice(() => model.NoticeStatus.Contains("上次同步", StringComparison.Ordinal));
-                Require(model.AllCards.Count == 0 && model.BoardEmptyText == "尚未取得这一天的作业",
-                    "Offline date change does not put cached assignments on the wrong date", checks);
+                Require(model.AllCards is [{ Title: "前一日数学" }] && model.BoardSyncTitle == "上次同步的作业",
+                    "An offline date change restores only that day's saved homework", checks);
                 await Snapshot(window, output, "09-offline-other-date.png");
                 await Control("online");
                 await Control("withdraw");
@@ -239,11 +239,11 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => !model.NoticeCenterOpen && !window.IsReadingOverlayAnimating);
 
                 clock.Advance(TimeSpan.FromMinutes(5));
-                await WaitForNotice(() => model.AllCards.Count == 0 && model.Notices.Count == 0 &&
-                    model.BoardSyncTitle == "缓存已过期");
-                AssertBoardSyncStatus(window, "缓存已过期", retry: true, checks);
-                Require(model.NoticeConnectionActive && !CardButtons(window).Any(),
-                    "An expired cache removes stale school content while the original binding remains active", checks);
+                await WaitForNotice(() => model.AllCards.Count == 2 && model.Notices.Count == 0 &&
+                    model.BoardSyncTitle == "上次同步的作业");
+                AssertBoardSyncStatus(window, "上次同步的作业", retry: true, checks);
+                Require(model.NoticeConnectionActive && CardButtons(window).Any() && !model.ShowBoardEditAction,
+                    "Notices expire while homework remains visible without school editing rights", checks);
                 await Snapshot(window, output, "11-cache-expired.png");
 
                 await Control("online");

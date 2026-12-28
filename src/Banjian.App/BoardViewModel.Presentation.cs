@@ -45,7 +45,7 @@ internal sealed partial class BoardViewModel
     public bool CanOpenBoardSchoolConnection => !_entryPreview && !IsStudyCompanion;
     public bool ShowBoardConnect => CanOpenBoardSchoolConnection && !_schoolNotices;
     internal bool UsesClassroomLayout => _entryPreview || _schoolNotices || IsStudyCompanion;
-    internal bool HasBoardForSelectedDate => !_schoolNotices || _noticeSnapshot?.Date == _boardDate;
+    internal bool HasBoardForSelectedDate => !_schoolNotices || _noticeSnapshot?.Date == _boardDate || OfflineHomework is not null;
     public string BoardEmptyText => IsStudyCompanion ? "本场暂无可显示的作业" : !HasBoardForSelectedDate
         ? (_noticeScreen is null ? "连接学校后查看作业" : "尚未取得这一天的作业")
         : BoardDateIsToday ? "今天还没有作业" : "这一天还没有作业";
@@ -55,6 +55,7 @@ internal sealed partial class BoardViewModel
     private BoardSyncState BoardSync => !_schoolNotices ? BoardSyncState.Hidden
         : _noticeScreen is null ? BoardSyncState.Reconnect
         : _noticeRefresh.RateLimited ? BoardSyncState.RateLimited
+        : OfflineHomework is not null ? BoardSyncState.Cached
         : _expiredBoardDate == _boardDate ? BoardSyncState.Expired
         : _noticeReadFailed ? HasBoardForSelectedDate ? BoardSyncState.Cached : BoardSyncState.Unavailable
         : !HasBoardForSelectedDate ? BoardSyncState.Reading
@@ -73,6 +74,7 @@ internal sealed partial class BoardViewModel
         BoardSyncState.Reading => "正在读取作业",
         BoardSyncState.EmptyWithNotices => BoardEmptyText,
         BoardSyncState.Unavailable => "暂未同步作业",
+        BoardSyncState.Cached when OfflineHomework is not null => "上次同步的作业",
         BoardSyncState.Cached => "连接中断 · 正在显示缓存",
         BoardSyncState.RateLimited => "学校暂时限制刷新",
         BoardSyncState.Expired => "缓存已过期",
@@ -81,7 +83,11 @@ internal sealed partial class BoardViewModel
     };
     public string BoardSyncDetail => !HasBoardForSelectedDate && AllCards.Count > 0 ? "学校作业尚未同步，联网后请手动核对。" : BoardSync switch
     {
+        BoardSyncState.Unavailable when ShowNewEntryAction => "尚未同步，可继续录入并在本机展示。",
         BoardSyncState.Unavailable => "尚未取得这一天的作业，正在等待重试。",
+        BoardSyncState.Cached or BoardSyncState.RateLimited when OfflineHomework is { } copy =>
+            $"{copy.ObservedAt.ToOffset(HomeworkQuickDeadlines.SchoolOffset):M/d HH:mm} · {(copy.Cards.Length == 0 ? "当时暂无作业" : "学校副本仅供查看")} · " +
+            (NoticeRateLimited ? "稍后自动重试" : _noticeReadFailed ? "等待重连" : "正在同步"),
         BoardSyncState.Cached => $"上次同步 {_noticeSnapshot?.ObservedAt.ToOffset(TimeSpan.FromHours(8)):HH:mm}",
         BoardSyncState.RateLimited => HasBoardForSelectedDate
             ? "正在显示上次同步的内容，稍后自动重试。"
@@ -181,6 +187,7 @@ internal sealed partial class BoardViewModel
         DateOnly today = SchoolToday;
         if (today == _lastSchoolToday) return;
         _lastSchoolToday = today;
+        _homeworkCache?.RollTo(today);
         Changed(nameof(LiveQuickDeadlines));
         if (_boardDate == today && _studyDate is null) _followSchoolToday = true;
         Changed(nameof(BoardDateContext));
@@ -188,6 +195,8 @@ internal sealed partial class BoardViewModel
             ChangeBoardDate(today);
         else
         {
+            UpdateBoard();
+            NotifyBoardSync();
             Changed(nameof(BoardDateIsToday));
             Changed(nameof(BoardDockTodayLabel));
             Changed(nameof(BoardEmptyText));

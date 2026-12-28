@@ -427,6 +427,9 @@ internal sealed partial class BoardViewModel
     {
         var screen = EntryScreen;
         if (_liveScreen == screen) return;
+        _homeworkCache?.Clear();
+        _homeworkCache = null;
+        _homeworkContext = null;
         ExpireSchoolCardEditScope();
         if ((_liveWorkspace is not null || IsEditingBoardCard) && !FlushDrafts())
         {
@@ -568,15 +571,21 @@ internal sealed partial class BoardViewModel
 
     private bool ApplyVerifiedLiveContext(SavedNoticeScreen saved, SchoolScreenSession session, SchoolEntryContext context)
     {
+        BindHomeworkCache(saved, context);
         if (TemporaryEntry && Editing && context.SupportsPublication)
         {
             // Never replace the active text box when the connection flickers back.
             RunLocal(() => SchoolEntryContextCache.Save(_entryProfile, saved.Origin, session, context), clearFeedback: false);
             _deferredCatalogue = context;
+            UpdateBoard();
             return false;
         }
         _deferredCatalogue = null;
-        if (!ApplyLiveContext(saved, context)) return false;
+        if (!ApplyLiveContext(saved, context))
+        {
+            UpdateBoard();
+            return false;
+        }
         UpdateBoard();
         RunLocal(() => SchoolEntryContextCache.Save(_entryProfile, saved.Origin, session, context), clearFeedback: false);
         return true;

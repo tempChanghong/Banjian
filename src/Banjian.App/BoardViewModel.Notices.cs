@@ -149,7 +149,8 @@ internal sealed partial class BoardViewModel
     public string NoticeStatus => _noticeStatus;
     public string NoticeBandStatus => _noticeBandStatus;
     public bool ShowNoticeBandStatus => HasNotice && _noticeBandStatus.Length > 0;
-    public string NoticeBandEmptyText => HasNoticeStatus ? NoticeStatus : NoticeEmptyText;
+    public string NoticeBandEmptyText => _noticeReadFailed && OfflineHomework is not null
+        ? "学校通知暂未更新" : HasNoticeStatus ? NoticeStatus : NoticeEmptyText;
     internal event Action? NoticeListChanging;
 
     internal void SetLayoutReplayNotices(IReadOnlyList<SchoolNotice> notices)
@@ -403,7 +404,7 @@ internal sealed partial class BoardViewModel
         try
         {
             SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(new Uri(saved.Origin), session, date, request.Token);
-            if (_noticeRequest != request || _boardDate != date) return;
+            if (_noticeRequest != request || _boardDate != date || _noticeScreen != saved) return;
             long receivedAt = _schoolClock.GetTimestamp();
             if (_noticeSnapshot is { } previous)
             {
@@ -412,6 +413,7 @@ internal sealed partial class BoardViewModel
             }
             RetireConfirmed(snapshot);
             _noticeSnapshot = snapshot;
+            RememberHomework(snapshot);
             _expiredBoardDate = null;
             _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
@@ -439,6 +441,7 @@ internal sealed partial class BoardViewModel
             {
                 if (failure is { IsKvFailure: true } && (scopeChanged || failure.Status == HttpStatusCode.Forbidden))
                     RetireConfirmed(null);
+                _homeworkCache?.Clear();
                 _noticeSnapshot = null;
                 _expiredBoardDate = null;
             }
@@ -464,6 +467,7 @@ internal sealed partial class BoardViewModel
     private void ShowNoticeReadFailure()
     {
         string status = NoticeRateLimited ? RateLimitedBoardStatus :
+            OfflineHomework is not null ? "连接中断 · 学校作业为上次同步的副本" :
             _expiredBoardDate == _boardDate ? ExpiredBoardStatus :
             _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
             _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";

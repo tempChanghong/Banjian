@@ -415,6 +415,7 @@ internal sealed partial class BoardViewModel : ViewState
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
         if (AllCards.SequenceEqual(cards))
         {
+            RefreshEditOptions();
             if (PickingExisting && _pickerScope != ReadingScope) LeaveExistingPicker();
             GuardHomeworkHistoryScope();
             return;
