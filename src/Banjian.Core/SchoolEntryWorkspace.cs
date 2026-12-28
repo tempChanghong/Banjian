@@ -8,8 +8,17 @@ public enum SchoolEntryState { Unsent, Pending, Saved, Rejected }
 public sealed record SchoolEntryOperation(Guid RequestId, SchoolEntryDraft Draft, SchoolEntryChoice Choice, SchoolEntryState State,
     bool Recovered = false, string Error = "");
 
+// A deliberate display copy. Autosave can change the editor without exposing unfinished text.
+public sealed record LocalDisplay(SchoolEntryChoice Choice, SchoolEntryDraft Draft, long CredentialVersion,
+    Guid Id, bool Accepted = false);
+
+public sealed record TemporaryTransfer(Guid Id, SchoolEntryScope Destination, string SubjectId);
+
 public sealed record SchoolEntryStateFile(SchoolEntryScope Scope, SchoolEntryDraft[] Drafts, SchoolEntryOperation[] Results)
 {
+    public TemporaryTransfer? Transfer { get; init; }
+    public Guid[] CompletedTransfers { get; init; } = [];
+    public LocalDisplay[] Displays { get; init; } = [];
     // Older files have IDs only. Names are for recovery display, never for routing a submission.
     public SchoolEntryChoice[] DraftLabels { get; init; } = [];
 }
@@ -22,6 +31,7 @@ public sealed class SchoolEntryWorkspace
 
     public SchoolEntryScope Scope => _state.Scope;
     public IReadOnlyList<SchoolEntryDraft> Drafts => _state.Drafts;
+    public IReadOnlyList<LocalDisplay> Displays => _state.Displays;
     public IReadOnlyList<SchoolEntryOperation> Results => _state.Results;
     public IReadOnlyList<SchoolEntryChoice> DraftLabels => _state.DraftLabels;
     public bool HasUnresolved => _state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent);
@@ -36,6 +46,15 @@ public sealed class SchoolEntryWorkspace
         var initial = new SchoolEntryStateFile(scope, initialDrafts?.ToArray() ?? [], []);
         _state = _file.Read(() => initial);
         Validate(_state, scope);
+        if (_state.Transfer is { } transfer)
+        {
+            // A power loss can occur between any two file replacements. Resolve the intent
+            // before exposing the source again, including on a fully offline restart.
+            var destination = new LocalJsonFile<SchoolEntryStateFile>(
+                Path.Combine(profile, "school-homework", FileName(transfer.Destination))).ReadExisting();
+            if (destination is not null) Validate(destination, transfer.Destination);
+            FinishTransfer(transfer, destination?.CompletedTransfers.Contains(transfer.Id) == true);
+        }
         // An existing empty file also counts as migrated, so clearing a draft is permanent.
         if (ReferenceEquals(_state, initial) && initial.Drafts.Length > 0)
             Save(initial);
@@ -46,7 +65,15 @@ public sealed class SchoolEntryWorkspace
 
     private static void Validate(SchoolEntryStateFile state, SchoolEntryScope scope)
     {
-        if (state.Scope != scope || state.Drafts is null || state.Results is null ||
+        if (state.CompletedTransfers is null || state.Transfer is { } transfer &&
+            (scope.TermId != "local-only" || transfer.Destination is not { } target || transfer.Id == Guid.Empty ||
+             target.SchoolId != scope.SchoolId || target.BindingId != scope.BindingId || target.Date != scope.Date ||
+             target.Origin != scope.Origin || target.TermId == "local-only") ||
+            state.Scope != scope || state.Drafts is null || state.Results is null ||
+            state.Displays is null || state.Displays.Any(d => d is null || d.Id == Guid.Empty ||
+                d.CredentialVersion < 1 || d.Choice is null || !IsDraft(d.Draft) || !d.Draft.IsValid ||
+                !IsTarget(d.Draft, d.Choice)) ||
+            state.Displays.DistinctBy(d => (d.Choice.SubjectId, d.Choice.TargetId)).Count() != state.Displays.Length ||
             state.DraftLabels is null || state.DraftLabels.Any(choice => choice is null) ||
             state.Drafts.Any(draft => !IsDraft(draft)) ||
             state.Drafts.Select(draft => (draft.SubjectId, draft.TargetId)).Distinct().Count() != state.Drafts.Length ||
@@ -79,6 +106,7 @@ public sealed class SchoolEntryWorkspace
                 // A hash alone cannot identify the school or date of an unreadable file.
                 continue;
             }
+            if (state.Transfer is not null) continue;
             if (state.Drafts.Length > 0 || state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent))
                 yield return state;
         }
@@ -101,10 +129,66 @@ public sealed class SchoolEntryWorkspace
         if (_dirty) Save(_state);
     }
 
+    public void Display(SchoolEntryChoice choice, long credentialVersion)
+    {
+        var draft = Drafts.SingleOrDefault(d => IsTarget(d, choice));
+        if (draft is not { IsValid: true } || credentialVersion < 1 || HasUnresolvedFor(choice))
+            throw new InvalidDataException("请先核对作业内容和提交状态。");
+        var previous = Displays.SingleOrDefault(d => IsTarget(d.Draft, choice));
+        var display = new LocalDisplay(choice, draft, credentialVersion, previous?.Id ?? Guid.NewGuid());
+        Save(_state with { Displays = [..Displays.Where(d => d != previous), display] });
+    }
+
+    public void TransferTo(SchoolEntryWorkspace book, SchoolEntryDraft draft, SchoolEntryChoice choice, long credential)
+    {
+        var display = Displays.SingleOrDefault(d => SameTarget(d.Draft, draft));
+        if (Scope.TermId != "local-only" || book.Scope.TermId == Scope.TermId || credential < 1 ||
+            Scope.Origin != book.Scope.Origin || Scope.BindingId != book.Scope.BindingId ||
+            Scope.SchoolId != book.Scope.SchoolId || Scope.Date != book.Scope.Date ||
+            _state.Transfer is not null || Results.Count != 0 ||
+            !(Drafts.Contains(draft) || display?.Draft == draft) || book.HasUnresolvedFor(choice) ||
+            book.Drafts.Any(d => IsTarget(d, choice)) || book.Displays.Any(d => IsTarget(d.Draft, choice)))
+            throw new InvalidDataException("本机记录已变化，请重新核对。");
+
+        SchoolEntryDraft Map(SchoolEntryDraft d) => d with { SubjectId = choice.SubjectId, TargetId = choice.TargetId };
+        var transfer = new TemporaryTransfer(Guid.NewGuid(), book.Scope, draft.SubjectId);
+        Save(_state with { Transfer = transfer });
+        var target = book._state;
+        book.Save(target with
+        {
+            CompletedTransfers = [..target.CompletedTransfers, transfer.Id],
+            Drafts = [..target.Drafts, Map(draft)],
+            DraftLabels = [..target.DraftLabels, choice],
+            Displays = display is null ? target.Displays :
+                [..target.Displays, new LocalDisplay(choice, Map(display.Draft), credential, display.Id)]
+        });
+        FinishTransfer(transfer, true);
+    }
+
+    private void FinishTransfer(TemporaryTransfer transfer, bool committed) => Save(_state with
+    {
+        Transfer = null,
+        Drafts = committed ? Drafts.Where(d => d.SubjectId != transfer.SubjectId).ToArray() : _state.Drafts,
+        Displays = committed ? Displays.Where(d => d.Choice.SubjectId != transfer.SubjectId).ToArray() : _state.Displays
+    });
+
+    public void Withdraw(LocalDisplay display)
+    {
+        if (!Displays.Contains(display)) return;
+        Save(_state with { Displays = Displays.Where(d => d != display).ToArray() });
+    }
+
+    // Called only for a complete feed request started after the corresponding receipt.
+    public void RetireAcceptedDisplays(IReadOnlyCollection<Guid> ids)
+    {
+        var remaining = Displays.Where(d => !d.Accepted || !ids.Contains(d.Id)).ToArray();
+        if (remaining.Length != Displays.Count) Save(_state with { Displays = remaining });
+    }
+
     public SchoolEntryOperation Queue(SchoolEntryChoice choice)
     {
         var draft = _state.Drafts.SingleOrDefault(item => IsTarget(item, choice));
-        if (HasUnresolvedFor(choice) || draft is null || !draft.IsValid)
+        if (Scope.TermId == "local-only" || HasUnresolvedFor(choice) || draft is null || !draft.IsValid)
             throw new InvalidDataException("当前作业无法发布，原草稿已保留。");
         var queued = new SchoolEntryOperation(Guid.NewGuid(), Normalize(draft), choice, SchoolEntryState.Unsent);
         // Keep the last settled operation per target, including across application restarts.
@@ -130,6 +214,9 @@ public sealed class SchoolEntryWorkspace
         Save(_state with
         {
             Results = _state.Results.Select(item => item.RequestId == requestId ? updated : item).ToArray(),
+            Displays = state == SchoolEntryState.Saved
+                ? Displays.Select(d => IsTarget(d.Draft, updated.Choice) ? d with { Accepted = true } : d).ToArray()
+                : _state.Displays,
             Drafts = state == SchoolEntryState.Saved
                 ? _state.Drafts.Where(item => Normalize(item) != Normalize(updated.Draft)).ToArray()
                 : _state.Drafts
@@ -173,6 +260,15 @@ public static class SchoolEntryContextCache
         string directory = Path.Combine(profile, "school-homework");
         return (Path.Combine(directory, "targets-" + key + ".json"),
             Path.Combine(directory, "entry-disabled-" + key + ".json"));
+    }
+
+    public static SchoolEntryContext LocalCatalogue(string origin, SchoolScreenSession session)
+    {
+        string key = Path.GetFileNameWithoutExtension(CachePaths("", origin, session).Targets);
+        string[] subjects = ["语文", "数学", "英语", "物理", "化学", "生物", "政治", "历史", "地理", "其他"];
+        return new(session.SchoolId, "local-only", session.BindingId, key, 1,
+            subjects.Select(name => new SchoolEntryChoice($"local:{name}", name, "local-only", "仅本机", false)).ToArray())
+            { ClassName = session.ClassName };
     }
 
     public static SchoolEntryContext? Load(string profile, string origin, SchoolScreenSession session)

@@ -312,7 +312,14 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void DismissLiveComposer()
     {
-        if (PickingExisting) LeaveExistingPicker(byUser: true);
+        if (ShowLocalReview)
+        {
+            if (HasLiveJob) return;
+            _comparison = null;
+            SetFeedback("");
+            UpdateLiveEntry();
+        }
+        else if (PickingExisting) LeaveExistingPicker(byUser: true);
         else if (SchoolEditDiscardConfirmationOpen) SetSchoolEditDiscardConfirmation(false);
         else CloseEntry();
     }
@@ -328,6 +335,7 @@ internal sealed partial class BoardViewModel : ViewState
         ResetSchoolCardEditor();
         ChangeSection(Section.Board);
         UpdateLiveDate();
+        if (_schoolNotices) UpdateBoard();
     }
 
     private void CloseDetail()
@@ -376,6 +384,7 @@ internal sealed partial class BoardViewModel : ViewState
     {
         // A reopened editor may have exactly the same workspace, subject and target.
         _entrySession++;
+        _comparison = null;
         _section = section;
         SetPickingExisting(section == Section.BoardPicker);
         Changed(nameof(PickerReturnLabel));
@@ -393,8 +402,7 @@ internal sealed partial class BoardViewModel : ViewState
         RefreshPreparations();
         UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
-            ? (_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
-                ? snapshot.Assignments.Select(SchoolCard).ToArray() : [])
+            ? SchoolAndLocalCards()
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
         if (AllCards.SequenceEqual(cards))
         {

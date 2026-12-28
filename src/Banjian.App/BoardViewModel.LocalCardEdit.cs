@@ -18,7 +18,12 @@ internal sealed partial class BoardViewModel
     private SchoolEntryChoice? CardEditChoice => _schoolCardEdit?.Choice ?? _localCardEdit?.Choice;
     private SchoolEntryDraft? CardEditDraft => IsSchoolCardEditing ? SchoolCardDraft : LocalCardDraft;
 
-    public bool CanEditBoardCard(BoardCard card) => _schoolNotices ? CanOpenSchoolCardEdit(card) : !PreviewReadOnly &&
+    public bool CanEditBoardCard(BoardCard card) => CanPickPublishedCard(card) ||
+        (_schoolNotices && !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit &&
+         card.RecordId.StartsWith("local:", StringComparison.Ordinal) &&
+         CurrentDisplays().Any(d => !d.Accepted && $"local:{d.Id:N}" == card.RecordId));
+
+    private bool CanPickPublishedCard(BoardCard card) => _schoolNotices ? CanOpenSchoolCardEdit(card) : !PreviewReadOnly &&
         _boardDate == TrialBoard.Scope.Date && _localBoardEdits is not null && FindLocalCardChoice(card) is not null;
 
     public bool ShowDetailEdit => !_readingPreparations && !IsStudyCompanion && !IsStudyEdit && !PreviewReadOnly &&
@@ -34,7 +39,7 @@ internal sealed partial class BoardViewModel
     private bool MayPickExisting => EntryOpen && CanSelectExisting &&
         (Editing || (ShowNewEntryAction && !HasLiveDraftStorageError));
     public bool ShowBoardEditAction => !LiveComposerCompact && ShowNewEntryAction && CanSelectExisting && !HasLiveDraftStorageError &&
-        AllCards.Any(CanEditBoardCard);
+        AllCards.Any(CanPickPublishedCard);
     public string PickerReturnLabel => _section == Section.BoardPicker ? "返回作业板" : "返回录入";
     public ICommand OpenBoardEditsCommand { get; private set; } = null!;
     public bool ShowExistingAction => Editing && MayPickExisting && !LiveComposerCompact &&
@@ -89,6 +94,7 @@ internal sealed partial class BoardViewModel
         if (PickingExisting == value) return;
         PickingExisting = value;
         Changed(nameof(PickingExisting));
+        Changed(nameof(ShowRegularComposer));
         Changed(nameof(CanPublishLive));
         Changed(nameof(LiveComposerWidth));
         RaiseCommandStates();
@@ -103,7 +109,7 @@ internal sealed partial class BoardViewModel
             foreach (var card in AllCards)
             {
                 int position = PublicationNumber(card);
-                if (!CanEditBoardCard(card)) continue;
+                if (!CanPickPublishedCard(card)) continue;
                 string label = string.IsNullOrWhiteSpace(card.Group) ? card.Subject : $"{card.Subject} · {card.Group}";
                 if (position > 0) label += $" · 第 {position} 条";
                 string summary = string.IsNullOrWhiteSpace(card.Body) ? card.Title : card.Body;
@@ -139,6 +145,7 @@ internal sealed partial class BoardViewModel
     {
         if (PreviewReadOnly || NoticeCenterOpen || HistoryOpen || !AllCards.Contains(card)) return;
         if (fromPicker ? !MayPickExisting || !CanEditBoardCard(card) : EntryOpen) return;
+        if (_schoolNotices && !fromPicker && OpenDisplay(card)) return;
         if (_schoolNotices && CanOpenSchoolCardEdit(card))
         {
             OpenSchoolCardEdit(card);
