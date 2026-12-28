@@ -173,6 +173,7 @@ try
     HomeworkDeadlineChecks.Run();
     await SchoolReadChecks.RunAsync();
     NoticeRefreshScheduleChecks.Run();
+    TextEditingChecks.Run(profile);
 
     Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout, fault-tolerant recovery timing and school board reads.");
 }

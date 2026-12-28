@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:system="using:System"
+             xmlns:system="using:System" xmlns:views="using:Banjian.Views"
              x:Class="Banjian.Views.SchoolAccessFields" x:CompileBindings="False">
   <UserControl.Resources>
     <system:Double x:Key="TextControlPlaceholderOpacity">1</system:Double>
@@ -35,7 +35,7 @@
     </Border>
     <StackPanel Spacing="4" IsVisible="{Binding !ShowStartupPresetCard}">
       <TextBlock Text="学校服务器地址" Classes="field-label"/>
-      <TextBox x:Name="Server" Text="{Binding NoticeServer}" Classes="classroom-field"
+      <views:ClassroomTextBox x:Name="Server" Text="{Binding NoticeServer}" Classes="classroom-field"
                AutomationProperties.Name="学校服务器 HTTPS 地址" PlaceholderText="https://school.example.edu"/>
     </StackPanel>
     <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowServerOptions}" ColumnSpacing="8">
@@ -50,12 +50,12 @@
     <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
       <StackPanel Spacing="4">
         <TextBlock Text="学校代码" Classes="field-label"/>
-        <TextBox x:Name="SchoolCode" Text="{Binding NoticeSchoolCode}" Classes="classroom-field"
+        <views:ClassroomTextBox x:Name="SchoolCode" Text="{Binding NoticeSchoolCode}" Classes="classroom-field"
                  AutomationProperties.Name="学校代码"/>
       </StackPanel>
       <StackPanel Grid.Column="1" Spacing="4">
         <TextBlock Text="大屏账号" Classes="field-label"/>
-        <TextBox x:Name="Account" Text="{Binding NoticeLoginCode}" Classes="classroom-field"
+        <views:ClassroomTextBox x:Name="Account" Text="{Binding NoticeLoginCode}" Classes="classroom-field"
                  AutomationProperties.Name="大屏账号"/>
       </StackPanel>
     </Grid>
@@ -64,7 +64,7 @@
         <TextBlock Text="PIN" Classes="field-label"/>
         <TextBlock Text="4–8 位数字" Foreground="{DynamicResource ClassroomControlMuted}" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBox x:Name="Pin" Text="{Binding NoticePin}" PasswordChar="●" MaxLength="8"
+      <views:ClassroomTextBox x:Name="Pin" Text="{Binding NoticePin}" PasswordChar="●" MaxLength="8"
                Classes="classroom-field" AutomationProperties.Name="PIN，4 至 8 位数字"/>
     </StackPanel>
     <TextBlock x:Name="KeyboardHelp" IsVisible="False" TextWrapping="Wrap" Foreground="#FFBE9F"

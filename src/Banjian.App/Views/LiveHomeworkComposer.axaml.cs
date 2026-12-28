@@ -47,7 +47,16 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         AddHandler(PointerPressedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, GuardQuickWordPointer, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, GuardComposingEditor, RoutingStrategies.Tunnel);
-        AddHandler(GotFocusEvent, (_, _) => QueueKeyboardReveal(), RoutingStrategies.Bubble);
+        LiveAssignmentEditor.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.SelectionStartProperty || e.Property == TextBox.SelectionEndProperty ||
+                e.Property == TextBox.TextProperty) UpdateQuickAction();
+        };
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (e.Source is TextBox field && field != LiveAssignmentEditor) CollapseBodySelection();
+            QueueKeyboardReveal();
+        }, RoutingStrategies.Bubble);
         AddHandler(LostFocusEvent, (_, _) =>
         {
             ClearQuickInputHint();
@@ -164,6 +173,8 @@ internal sealed partial class LiveHomeworkComposer : UserControl
 
     internal void Close()
     {
+        CollapseBodySelection();
+        foreach (var field in this.GetVisualDescendants().OfType<ClassroomTextBox>()) field.ContextFlyout?.Hide();
         _openFocusVersion++;
         _pickerPosition = null;
         _draftBeforePicker = null;
@@ -188,9 +199,8 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         }, DispatcherPriority.Loaded);
     }
 
-    private static TextPresenter? GetPreedit(TextBox editor) => editor.IsFocused
-        ? editor.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault(presenter => presenter.PreeditText is { Length: > 0 })
-        : null;
+    private static TextPresenter? GetPreedit(TextBox editor) =>
+        editor.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault(presenter => presenter.PreeditText is { Length: > 0 });
 
     private TextPresenter? GetActivePreedit() => IsKeyboardFocusWithin &&
         TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox editor ? GetPreedit(editor) : null;
@@ -243,17 +253,41 @@ internal sealed partial class LiveHomeworkComposer : UserControl
             args.Handled = sequence[next].Focus(NavigationMethod.Tab);
     }
 
+    private void UpdateQuickAction()
+    {
+        string selected = LiveAssignmentEditor.SelectedText;
+        string action = selected.Length == 0 ? "插入正文" : "替换选中文字";
+        if (selected.Length > 60)
+        {
+            var words = new System.Globalization.StringInfo(selected);
+            if (words.LengthInTextElements > 60) selected = words.SubstringByTextElements(0, 60) + "…";
+        }
+        QuickActionLabel.Classes.Set("replacing", selected.Length > 0);
+        QuickActionLabel.Text = selected.Length == 0 ? action :
+            $"{action}  「{selected.ReplaceLineEndings(" ↵ ")}」";
+        Avalonia.Automation.AutomationProperties.SetName(QuickInputGroups, action);
+    }
+
+    private void CollapseBodySelection()
+    {
+        if (LiveAssignmentEditor.SelectionStart == LiveAssignmentEditor.SelectionEnd ||
+            GetPreedit(LiveAssignmentEditor) is not null) return;
+        LiveAssignmentEditor.SelectionStart = LiveAssignmentEditor.SelectionEnd;
+    }
+
     private void InsertWord(object? sender, RoutedEventArgs args)
     {
         if (DataContext is not BoardViewModel { CanEditLiveDraft: true } || !LiveAssignmentEditor.IsEffectivelyEnabled ||
             LiveAssignmentEditor.IsReadOnly || sender is not Button { Tag: string word }) return;
-        if (GetActivePreedit() is { } presenter)
+        if ((GetActivePreedit() ?? GetPreedit(LiveAssignmentEditor)) is { } presenter)
         {
             ShowQuickInputHint(presenter);
             return;
         }
 
         ClearQuickInputHint();
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox field && field != LiveAssignmentEditor)
+            CollapseBodySelection();
         LiveAssignmentEditor.Focus();
         LiveAssignmentEditor.SelectedText = word;
     }

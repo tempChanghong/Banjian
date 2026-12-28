@@ -104,6 +104,14 @@ internal static partial class DesktopChecks
                     "A floating keyboard over the active line scrolls it to a visible area without compressing the sheet or moving input", checks);
 
                 var unchanged = form.Offset;
+                editor.ContextFlyout!.ShowAt(editor);
+                await WaitForLayout();
+                var menu = BoundsIn((StackPanel)((Flyout)editor.ContextFlyout).Content!, window);
+                Require(new Rect(window.ClientSize).Contains(menu) && !menu.Intersects(floating) &&
+                    !menu.Intersects(Caret()) && editor.IsFocused && form.Offset == unchanged,
+                    "The edit menu stays inside the window, clear of the caret and floating keyboard", checks);
+                await Snapshot(window, output, "selection-menu.png");
+                editor.ContextFlyout.Hide();
                 await InputPane(floating);
                 Require(form.Offset == unchanged && editor.CaretIndex == 1 && editor.IsFocused,
                     "Repeating the same geometry after the visible line moved does not scroll again", checks);

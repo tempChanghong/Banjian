@@ -88,7 +88,7 @@ internal sealed partial class BoardViewModel
                 !RunLocal(() => book.RetireAcceptedDisplays([display.Id]))) return;
             CloseDetail();
             UpdateBoard();
-        }, card => card == Detail && ShowWaitingActions);
+        }, card => ReferenceEquals(card, Detail) && ShowWaitingActions);
         DisplayLocalCommand = Command(_ => ChangeDisplay(false), _ => ShowLocalActions && !ShowLocalReview && CanSaveLocally);
         ReviewLocalCommand = Command(_ =>
         {

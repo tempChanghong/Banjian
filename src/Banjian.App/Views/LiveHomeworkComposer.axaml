@@ -96,6 +96,10 @@
             <Setter Property="FontSize" Value="18.4"/>
             <Setter Property="LineHeight" Value="29.4"/>
         </Style>
+        <Style Selector="TextBlock#QuickActionLabel.replacing">
+            <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
         <Style Selector="Border.field-caption">
             <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
             <Setter Property="Margin" Value="12,-8,0,0"/>
@@ -424,7 +428,8 @@
                                        IsVisible="{Binding !LiveDestinationNeedsConfirmation}"/>
                         </StackPanel>
                         <Grid>
-                            <TextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
+                            <views:ClassroomTextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
+                                     ClearSelectionOnLostFocus="False" IsInactiveSelectionHighlightEnabled="True"
                                      AutomationProperties.AutomationId="LiveAssignmentEditor" AutomationProperties.Name="作业内容"
                                      Text="{Binding EditorText, Mode=TwoWay}" PlaceholderText="作业内容"
                                      MinHeight="{Binding LiveEditorMinHeight}" MaxHeight="{Binding LiveEditorMaxHeight}"
@@ -439,7 +444,7 @@
                         <StackPanel x:Name="InlineKeys" Margin="0,6"/>
                         <Border Height="16" IsVisible="{Binding ShowLiveDraftReview}"/>
                         <Grid>
-                            <TextBox x:Name="OptionalEditor" Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasLiveOptionalText}"
+                            <views:ClassroomTextBox x:Name="OptionalEditor" Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasLiveOptionalText}"
                                      AutomationProperties.AutomationId="LiveOptional"
                                      AutomationProperties.Name="选做内容" MaxLength="6000"
                                      AcceptsReturn="True" IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
@@ -453,7 +458,7 @@
                     <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}" AutomationProperties.AutomationId="LivePreparation">
                         <TextBlock Classes="form-section" Text="需带清单" Margin="0"/>
                         <Grid>
-                            <TextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasBringText}"
+                            <views:ClassroomTextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasBringText}"
                                      AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
                                      MaxLength="500" AcceptsReturn="True"
                                      IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
@@ -465,7 +470,7 @@
                         <StackPanel x:Name="CarryDateSection" Spacing="7" IsVisible="{Binding HasBringText}">
                             <TextBlock Text="携带日期" FontSize="14" Foreground="#C3C6C1"/>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBox x:Name="CarryDateInput" Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
+                                <views:ClassroomTextBox x:Name="CarryDateInput" Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
                                          AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
                                          IsReadOnly="{Binding !CanEditLiveDraft}"
                                          Text="{Binding BringDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -476,7 +481,7 @@
                                             <Binding Path="HasBringText"/>
                                         </MultiBinding>
                                     </TextBox.IsEnabled>
-                                </TextBox>
+                                </views:ClassroomTextBox>
                                 <Button x:Name="BringCalendarButton" Grid.Column="1" Content="选日期" Classes="classroom-action choice" MinHeight="48"
                                         IsEnabled="{Binding CanChooseLiveBringDate}" IsVisible="{Binding ShowLiveFieldActions}"
                                         AutomationProperties.AutomationId="LiveBringCalendar" AutomationProperties.Name="从日历选择携带日期">
@@ -633,7 +638,8 @@
             <StackPanel x:Name="DockedKeys" Grid.Row="2" Margin="17,0">
                 <StackPanel x:Name="QuickKeys" Margin="0,0,0,4" IsVisible="{Binding ShowLiveQuickKeys}">
                     <Border Height="1" Margin="4,0,4,5" Background="{DynamicResource ClassroomControlOutline}"/>
-                    <TextBlock Text="插入正文" Foreground="{DynamicResource ClassroomControlMuted}" FontSize="13"
+                    <TextBlock x:Name="QuickActionLabel" Text="插入正文" FontSize="13"
+                               AutomationProperties.AutomationId="QuickActionLabel" TextTrimming="CharacterEllipsis"
                                Margin="4,0,4,2"/>
                     <TextBlock x:Name="QuickInputHint" IsVisible="False" Margin="4,0,4,6"
                                AutomationProperties.AutomationId="LiveQuickInputHint"
