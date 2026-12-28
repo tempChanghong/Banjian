@@ -19,7 +19,7 @@ internal static partial class DesktopChecks
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
         string profile = NewProfile();
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
 
         using var stop = new CancellationTokenSource();
         using var feed = new EntryDestinationFeed();

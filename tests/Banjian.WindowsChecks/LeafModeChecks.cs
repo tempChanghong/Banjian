@@ -165,12 +165,13 @@ internal static partial class DesktopChecks
                     VisibleText(window).Any(text => text.Text == "紧急 · " + refreshedTitle),
                 "A long urgent notice refresh preserves the long-work preview and all neighboring slots", checks);
             preview = WidePreview();
-            Require(preview.Focus(), "The expanded preview remains a keyboard focus target", checks);
-            await Invoke(preview);
+            var read = ReaderFor(window, preview);
+            Require(read.Focus(), "The expanded preview remains a keyboard focus target", checks);
+            await Invoke(read);
             Require(Named<TextBlock>(window, "FullAssignmentBody").Text == longAssignment.Body,
                 "The expanded preview opens the exact original in the reader", checks);
             await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
-            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), WidePreview()) &&
+            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), ReaderFor(window, WidePreview())) &&
                     board.CaptureLayoutReplay().Pages[0].Slots.SequenceEqual(one.Pages[0].Slots),
                 "Closing the reader returns focus to the same preview without moving the board", checks);
             await Invoke(Named<Button>(window, "BoardModeDistance"));
@@ -229,7 +230,7 @@ internal static partial class DesktopChecks
             Require(await AtHeight(shortHeight) == "preview",
                 $"Just below the measured cutoff ({edge.Window.ClientSize.Height:F1} DIP window) mode uses a marked preview", checks);
             await Snapshot(edge.Window, output, "cutoff-preview.png");
-            await Invoke(CardButtons(edge.Window).Single());
+            await Invoke(ReaderFor(edge.Window, CardButtons(edge.Window).Single()));
             Require(Named<TextBlock>(edge.Window, "FullAssignmentBody").Text == fixedLines.Body,
                 "The cutoff preserves the exact full text in its reader", checks);
         }
@@ -277,7 +278,7 @@ internal static partial class DesktopChecks
             Require(HasReadingCue(preview),
                 "The compact preview keeps a visible full-text action", checks);
             await Snapshot(window, output, "preview-tier-narrow.png");
-            await Invoke(preview);
+            await Invoke(ReaderFor(window, preview));
             Require(Named<TextBlock>(window, "FullAssignmentBody").Text == cards[^1].Body,
                 "The narrow preview opens its unchanged full assignment", checks);
         }

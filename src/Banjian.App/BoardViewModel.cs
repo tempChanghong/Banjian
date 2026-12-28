@@ -235,7 +235,8 @@ internal sealed partial class BoardViewModel : ViewState
         CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
         OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !PreviewReadOnly && !HistoryOpen && value is BoardCard);
         OpenPreparationsCommand = Command(_ => OpenDetail(PreparationDetail), _ => !HistoryOpen && ShowPreparations);
-        OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
+        OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard card &&
+            (!_schoolNotices || ReferenceEquals(card, PreparationDetail) || AllCards.Contains(card)));
         CloseDetailCommand = Command(_ => CloseDetail());
         InitializeExistingEdits();
         InitializeBoardPresentation();
@@ -362,6 +363,8 @@ internal sealed partial class BoardViewModel : ViewState
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
+        Changed(nameof(DetailReadOnlyReason));
+        Changed(nameof(ShowWaitingActions));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -371,6 +374,7 @@ internal sealed partial class BoardViewModel : ViewState
         AcknowledgeDetailUpdate();
         _readingPreparations = false;
         Detail = null;
+        Changed(nameof(ShowWaitingActions));
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
@@ -385,6 +389,11 @@ internal sealed partial class BoardViewModel : ViewState
         // A reopened editor may have exactly the same workspace, subject and target.
         _entrySession++;
         _comparison = null;
+        if (section == Section.Board)
+        {
+            _requestedTemporarySubject = null;
+            _showAllTemporary = false;
+        }
         _section = section;
         SetPickingExisting(section == Section.BoardPicker);
         Changed(nameof(PickerReturnLabel));
@@ -406,6 +415,7 @@ internal sealed partial class BoardViewModel : ViewState
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
         if (AllCards.SequenceEqual(cards))
         {
+            RefreshEditOptions();
             if (PickingExisting && _pickerScope != ReadingScope) LeaveExistingPicker();
             GuardHomeworkHistoryScope();
             return;
@@ -454,6 +464,8 @@ internal sealed partial class BoardViewModel : ViewState
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
+        Changed(nameof(DetailReadOnlyReason));
+        Changed(nameof(ShowWaitingActions));
         Changed(nameof(Detail));
         if (refreshed is null) Changed(nameof(HasDetail));
     }

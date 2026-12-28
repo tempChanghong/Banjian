@@ -74,6 +74,9 @@ internal sealed partial class LiveHomeworkComposer
             double limit = model.LiveComposerCompact && LiveAssignmentEditor.TranslatePoint(default, FormScroll) is { } editor
                 ? editor.Y
                 : heading.Y;
+            // On selection the first recovery offer must not scroll past the top of the form.
+            if (model.ShowTemporaryItems && WritingFields.TranslatePoint(default, FormScroll) is { } offers)
+                limit = Math.Min(limit, offers.Y);
             double delta = Math.Min(end.Y - FormScroll.Viewport.Height, limit);
             double start = FormScroll.Offset.Y;
             double target = Math.Min(start + delta, Math.Max(0, FormScroll.Extent.Height - FormScroll.Viewport.Height));

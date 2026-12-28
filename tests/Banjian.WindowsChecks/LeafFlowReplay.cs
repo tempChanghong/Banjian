@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -19,7 +18,7 @@ internal static partial class DesktopChecks
         var runs = new List<LeafRun>();
         var checks = new List<string>();
         string? failure = null;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try
@@ -161,8 +160,10 @@ internal static partial class DesktopChecks
 
     private static int UnexpectedBodyBreaks(Window window)
     {
-        return CardButtons(window).Where(button => AutomationProperties.GetName(button) is { } name &&
-                (name.EndsWith("打开全文", StringComparison.Ordinal) || name.StartsWith("修改作业，", StringComparison.Ordinal)))
+        // A primary edit action can now represent either a complete assignment or a preview.
+        var layout = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single().CaptureLayoutReplay();
+        var previews = layout.Pages[layout.CurrentPage].Slots.Where(slot => slot.Preview).Select(slot => slot.Subject).ToHashSet();
+        return CardButtons(window).Where(button => !previews.Contains(((BoardCard)button.CommandParameter!).RecordId))
             .SelectMany(button => button.GetVisualDescendants().OfType<TextBlock>())
             .Count(text => text.IsEffectivelyVisible && text.Classes.Contains("homework-paragraph") &&
                 (!IsCompleteText([text], text.Text!) || text.TextLayout.Height > text.Bounds.Height + 1 ||

@@ -71,6 +71,27 @@ try
     var physics = new SchoolEntryChoice("physics", "物理", "course", "物理 A 组", true);
     var mathDraft = new SchoolEntryDraft("math", "class", " 数学原稿 ", "", "", "");
     var physicsDraft = new SchoolEntryDraft("physics", "course", "物理原稿", "", "", "");
+    var localProfile = Path.Combine(profile, "local-draft-intent");
+    var localBook = new SchoolEntryWorkspace(localProfile, liveScope);
+    localBook.Stage(mathDraft, math, credential: 1, localOnly: true);
+    localBook.Stage(physicsDraft, physics, credential: 1);
+    localBook.Flush();
+    localBook = new(localProfile, liveScope);
+    RequireThrows<InvalidDataException>(() => localBook.Queue(math), "an undisplayed local draft cannot enter the ordinary queue");
+    RequireThrows<InvalidDataException>(() => localBook.Display(math, 2), "a different credential cannot expose the old draft");
+    localBook.ConfirmDestination(math, 2);
+    localBook.Display(math, 2);
+    localBook.Withdraw(localBook.Displays.Single());
+    var revised = mathDraft with { Body = "核对后又修改" };
+    localBook.Stage(revised, math, credential: 2);
+    RequireThrows<InvalidDataException>(() => localBook.Queue(math, mathDraft), "withdrawal and revision invalidate the reviewed text");
+    Require(localBook.Results.Count == 0 && localBook.Queue(physics).Draft == physicsDraft,
+        "local protection creates no request and leaves other destinations independent");
+    var approved = localBook.Queue(math, revised);
+    localBook.Begin(approved.RequestId);
+    localBook.Accept(approved.RequestId);
+    Require(new SchoolEntryWorkspace(localProfile, liveScope).Destination(math) is null,
+        "acceptance retires the matching draft intent");
     var live = new SchoolEntryWorkspace(profile, liveScope);
     live.Stage(mathDraft);
     live.Stage(physicsDraft with { Body = "", Optional = "还没填完正文" });
@@ -152,6 +173,7 @@ try
     HomeworkDeadlineChecks.Run();
     await SchoolReadChecks.RunAsync();
     NoticeRefreshScheduleChecks.Run();
+    TextEditingChecks.Run(profile);
 
     Console.WriteLine("PASS: classroom drafts, original receipts, scope, interruption, layout, fault-tolerant recovery timing and school board reads.");
 }

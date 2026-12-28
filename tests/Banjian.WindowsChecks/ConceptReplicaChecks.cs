@@ -80,25 +80,7 @@ internal static partial class DesktopChecks
             sample.Window.Height += 720 - view.Bounds.Height;
             await WaitForLayout();
             var clock = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "BoardClock");
-            var brand = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "BoardBrand");
-            var subjectName = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "历史");
-            bool clockFont = Font(clock, "Century Gothic", "Segoe UI", FontWeight.Bold);
-            bool brandFont = Font(brand, "Century Gothic", "Segoe UI", FontWeight.Bold);
-            var body = VisibleText(view).First(t => t.Classes.Contains("homework-paragraph"));
-            bool bodyFont = Font(body, "MiSans", "Microsoft YaHei", Banjian.Views.BoardTypography.Reading);
-            bool subjectFont = Font(subjectName, "MiSans", "Microsoft YaHei", Banjian.Views.BoardTypography.Heading);
-            Require(clockFont && clock.FontStyle == FontStyle.Normal && brandFont && brand.FontStyle == FontStyle.Normal && subjectFont && bodyFont,
-                "Reference typography selects the available primary faces or readable Windows fallbacks", checks);
-            var fallback = new TextBlock
-            {
-                Text = "完成练习册", FontFamily = new FontFamily("Banjian Missing Face, Microsoft YaHei UI"),
-                FontWeight = FontWeight.Normal, FontSize = body.FontSize
-            };
-            fallback.Measure(Size.Infinity);
-            var fallbackRuns = fallback.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
-            Require(fallbackRuns.Length > 0 && fallbackRuns.All(run => run.GlyphRun.GlyphTypeface.FamilyName
-                    .StartsWith("Microsoft YaHei", StringComparison.OrdinalIgnoreCase)),
-                "An unavailable primary face falls back to legible Windows Chinese text", checks);
+            CheckBoardFonts(sample.Window, "历史", checks);
             var canvas = Named<Canvas>(sample.Window, "HomeworkCanvas");
             var canvasStart = canvas.TranslatePoint(new Point(), view)!.Value;
             Require(Math.Abs(canvasStart.X - 32) <= 2 && Math.Abs(canvasStart.Y - 122) <= 6 && CoversCanvas(sample.Window),
@@ -139,7 +121,11 @@ internal static partial class DesktopChecks
         var buttons = dock.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible)
             .Select(b => new Rect(b.TranslatePoint(new Point(), window)!.Value, b.Bounds.Size))
             .OrderBy(rect => rect.X).ToArray();
-        Require(buttons.Length == 11 && buttons.All(rect => rect.Width >= 48 && rect.Height >= 48 &&
+        // The wide trial board also has a dedicated edit button next to quick entry.
+        bool wide = window.ClientSize.Width >= 1080;
+        Require(buttons.Length == (wide ? 12 : 11) && dock.GetVisualDescendants().OfType<Button>().Any(b =>
+                b.IsEffectivelyVisible && AutomationProperties.GetAutomationId(b) == "OpenBoardEdits") == wide &&
+                buttons.All(rect => rect.Width >= 48 && rect.Height >= 48 &&
                 Math.Abs(rect.Center.Y - dockRect.Center.Y) <= 1) &&
                 buttons.Zip(buttons.Skip(1)).All(pair => pair.Second.X - pair.First.Right >= 3) &&
                 buttons[0].Left >= dockRect.Left - 1 && buttons[^1].Right <= dockRect.Right + 1 &&
@@ -288,19 +274,80 @@ internal static partial class DesktopChecks
         return .2126 * Linear(color.R / 255.0) + .7152 * Linear(color.G / 255.0) + .0722 * Linear(color.B / 255.0);
     }
 
-    private static bool Font(TextBlock text, string family, string fallback, FontWeight weight)
+    private static void CheckBoardFonts(Window window, string subject, List<string> checks)
     {
-        var runs = text.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
-        if (text.FontWeight != weight || runs.Length == 0) return false;
-        var faces = runs.Select(run => run.GlyphRun.GlyphTypeface).ToArray();
-        Console.WriteLine($"{text.Name ?? text.Text}: {string.Join(", ", faces.Select(face => $"{face.FamilyName} {face.Weight}"))}");
-        // Validate the family list used for this script, then check the actual Windows glyphs.
-        // Some Century Gothic installations expose the bold face as DemiBold.
-        bool primaryAvailable = FontManager.Current.SystemFonts.Any(font =>
-            string.Equals(font.Name, family, StringComparison.OrdinalIgnoreCase));
-        return text.FontFamily.Name.StartsWith(family, StringComparison.OrdinalIgnoreCase) &&
-            faces.All(face => (face.FamilyName.StartsWith(family, StringComparison.OrdinalIgnoreCase) ||
-                !primaryAvailable && face.FamilyName.StartsWith(fallback, StringComparison.OrdinalIgnoreCase)) &&
-                (weight == Banjian.Views.BoardTypography.Reading ? (int)face.Weight is >= 305 and <= 450 : (int)face.Weight >= 500));
+        var labels = VisibleText(window).ToArray();
+        var clock = labels.Single(t => t.Name == "BoardClock");
+        var brand = labels.Single(t => t.Name == "BoardBrand");
+        var heading = labels.Single(t => t.Text == subject);
+        var body = labels.First(t => t.Classes.Contains("homework-paragraph"));
+        var mode = VisibleText(Named<Button>(window, "BoardModeDistance")).Single();
+        var entry = VisibleText(Named<Button>(window, "OpenEntry")).Single();
+
+        // Installed MiSans (including the variable font) must not mask missing published assets.
+        const string assets = "avares://Banjian.App/Assets/Fonts/MiSans";
+        Require(new[] { "Medium", "Demibold", "Semibold" }.All(cut =>
+                Avalonia.Platform.AssetLoader.Exists(new Uri($"{assets}/MiSans-{cut}.otf"))),
+            "All three MiSans cuts are embedded in Banjian.App", checks);
+        Require(MiSans(body, 380) && MiSans(heading, 520) && MiSans(mode, 450) && MiSans(entry, 450),
+            "Actual glyphs use MiSans Medium for homework, Semibold for subjects and Demibold for the dock", checks);
+        // A listed Windows family may not provide a usable face on the classroom image.
+        // Shape a separate sample without the board's fallback list before checking the real runs.
+        var preferred = new TextBlock
+        {
+            Text = "Banjian 0123456789:", FontFamily = new FontFamily("Century Gothic"),
+            FontWeight = FontWeight.Bold, FontSize = clock.FontSize
+        };
+        preferred.Measure(Size.Infinity);
+        var preferredFaces = Faces(preferred);
+        string latinFamily = preferredFaces.Length > 0 && preferredFaces.All(f =>
+            f.FamilyName.StartsWith("Century Gothic", StringComparison.OrdinalIgnoreCase) && (int)f.Weight >= 500)
+            ? "Century Gothic" : "Segoe UI";
+        Require(BrandFace(clock) && BrandFace(brand),
+            "Brand and clock prefer Century Gothic with Segoe UI fallback", checks);
+
+        var date = labels.Single(t => t.Name == "BoardMastheadDate");
+        var dateFaces = Faces(date);
+        Require(dateFaces.Any(f => f.FamilyName.StartsWith("MiSans", StringComparison.OrdinalIgnoreCase)) &&
+                dateFaces.Any(f => f.FamilyName.StartsWith(latinFamily, StringComparison.OrdinalIgnoreCase)) &&
+                dateFaces.All(f => (int)f.Weight >= 500) && date.TextLayout.TextLines is [{ HasCollapsed: false }],
+            "Mixed dates keep the clock face for digits and embedded MiSans for Chinese", checks);
+
+        var fallback = new TextBlock
+        {
+            Text = "明早 08:00 前", FontFamily = new FontFamily("Banjian Missing Face, Segoe UI"),
+            FontWeight = FontWeight.Bold, FontSize = date.FontSize
+        };
+        fallback.Measure(Size.Infinity);
+        var fallbackFaces = Faces(fallback);
+        Require(fallbackFaces.Any(f => f.FamilyName.StartsWith("Segoe UI", StringComparison.OrdinalIgnoreCase)) &&
+                fallbackFaces.Any(f => f.FamilyName.StartsWith("MiSans", StringComparison.OrdinalIgnoreCase)) &&
+                fallbackFaces.All(f => (int)f.Weight >= 500),
+            "A missing Latin font keeps the deadline readable in Segoe UI and embedded MiSans", checks);
+
+        static bool MiSans(TextBlock text, int weight)
+        {
+            var faces = Faces(text);
+            return text.FontFamily.Key?.Source == new Uri(assets) && (int)text.FontWeight == weight &&
+                faces.Length > 0 && faces.All(f => f.FamilyName.StartsWith("MiSans", StringComparison.OrdinalIgnoreCase)
+                    && (int)f.Weight == weight);
+        }
+
+        bool BrandFace(TextBlock text)
+        {
+            var faces = Faces(text);
+            // Some Century Gothic installations expose the bold face as DemiBold.
+            return text.FontStyle == FontStyle.Normal && text.FontWeight == FontWeight.Bold && faces.Length > 0 &&
+                faces.All(f => f.FamilyName.StartsWith(latinFamily,
+                    StringComparison.OrdinalIgnoreCase) && (int)f.Weight >= 500);
+        }
+
+        static GlyphTypeface[] Faces(TextBlock text)
+        {
+            var faces = text.TextLayout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>()
+                .Select(run => run.GlyphRun.GlyphTypeface).Distinct().ToArray();
+            Console.WriteLine($"{text.Name ?? text.Text}: {text.FontFamily.Key?.Source} {string.Join(", ", faces.Select(f => $"{f.FamilyName} {(int)f.Weight}"))}");
+            return faces;
+        }
     }
 }

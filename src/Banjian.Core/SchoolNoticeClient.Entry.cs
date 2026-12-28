@@ -12,6 +12,8 @@ public sealed record SchoolEntryContext(string SchoolId, string TermId, string B
 {
     public string? ClassName { get; init; }
     public bool SupportsPublication { get; init; } = true;
+    // Older read-only servers omit the capability. An explicit false is a verified denial.
+    public bool LegacyReadOnly { get; init; }
     public bool SupportsTerminalRejection { get; init; }
     public bool SupportsPublicationEditReceiptLookup { get; init; }
     public HomeworkQuickDeadline[] QuickDeadlines { get; init; } = HomeworkQuickDeadlines.Defaults;
@@ -75,6 +77,7 @@ public sealed partial class SchoolNoticeClient
             {
                 ClassName = className,
                 SupportsPublication = false,
+                LegacyReadOnly = capability.ValueKind == JsonValueKind.Undefined,
                 SupportsPublicationEditReceiptLookup = canEditWithReceipt,
                 QuickDeadlines = HomeworkQuickDeadlines.Defaults,
                 EditReceiptOrigin = canEditWithReceipt ? origin : null,
@@ -124,7 +127,7 @@ public sealed partial class SchoolNoticeClient
         };
     }
 
-    public async Task SubmitEntryAsync(Uri origin, SchoolScreenSession session, SchoolEntryScope scope,
+    public async Task<string?> SubmitEntryAsync(Uri origin, SchoolScreenSession session, SchoolEntryScope scope,
         SchoolEntryOperation operation, CancellationToken cancellation, bool terminalRejection = false)
     {
         SchoolEntryDraft draft = operation.Draft;
@@ -148,6 +151,9 @@ public sealed partial class SchoolNoticeClient
         if (RequiredString(publication, "creationRequestId") != operation.RequestId.ToString("N") ||
             RequiredString(publication, "creationScreenBindingId") != scope.BindingId)
             throw new InvalidDataException("提交回复与原编号不一致。");
+        // Older servers echo the request but omit the publication ID.
+        return publication.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String &&
+            !string.IsNullOrWhiteSpace(id.GetString()) ? id.GetString() : null;
     }
 
     public async Task<SchoolEntryReceipt?> FindEntryAsync(Uri origin, SchoolScreenSession session, Guid requestId,

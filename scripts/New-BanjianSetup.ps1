@@ -140,6 +140,7 @@ try {
     }
 
     foreach ($required in @('Banjian.App.exe', 'Banjian.App.dll', 'Banjian.App.deps.json', 'Banjian.App.runtimeconfig.json',
+            'Assets/Fonts/MiSans/LICENSE.pdf', 'Assets/Fonts/MiSans/SOURCE.md',
             'Banjian.Core.dll', 'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll')) {
         $path = Join-Path $published $required
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "The self-contained package is missing $required." }

@@ -19,7 +19,7 @@ internal static partial class DesktopChecks
         Directory.CreateDirectory(output);
         string profile = Path.Combine(output, "board-reading-profile-" + Guid.NewGuid().ToString("N"));
         var builder = AppBuilder.Configure(() => new App { Profile = profile });
-        if (configure is null) builder.UsePlatformDetect().SetupWithoutStarting();
+        if (configure is null) builder.UseBoardDesktop().SetupWithoutStarting();
         else configure(builder).SetupWithoutStarting();
 
         using var stop = new CancellationTokenSource();

@@ -1,0 +1,38 @@
+<Project>
+  <PropertyGroup>
+    <_MiSansCache>$(MSBuildProjectDirectory)/../../.tools/misans-4.009/MiSans.zip</_MiSansCache>
+    <_MiSansZip Condition="'$(MiSansArchive)' == ''">$(_MiSansCache)</_MiSansZip>
+    <_MiSansZip Condition="'$(MiSansArchive)' != ''">$(MiSansArchive)</_MiSansZip>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="Assets/Fonts/MiSans/LICENSE.pdf;Assets/Fonts/MiSans/SOURCE.md"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Declare the generated resources before Avalonia computes its incremental input hash. -->
+  <Target Name="PrepareMiSans" BeforeTargets="AddAvaloniaResources" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_MiSansInput>$(_MiSansZip)</_MiSansInput>
+      <_MiSansInput Condition="'$(MiSansArchive)' == '' and !Exists('$(_MiSansZip)')">$(IntermediateOutputPath)MiSans.zip</_MiSansInput>
+    </PropertyGroup>
+    <DownloadFile Condition="'$(_MiSansInput)' != '$(_MiSansZip)'"
+                  SourceUrl="https://hyperos.mi.com/font-download/MiSans.zip"
+                  DestinationFolder="$(IntermediateOutputPath)" DestinationFileName="MiSans.zip" />
+    <VerifyFileHash File="$(_MiSansInput)" Algorithm="SHA256"
+                    Hash="B6AA1FC827035922612DF8EDF36E5609BCA1C5441E25CD57572204569B7B81D9" />
+    <Move Condition="'$(_MiSansInput)' != '$(_MiSansZip)'" SourceFiles="$(_MiSansInput)" DestinationFiles="$(_MiSansZip)" />
+
+    <ItemGroup>
+      <_MiSansFace Include="MiSans/otf/MiSans-Medium.otf" Hash="F9239C75FA0A661B788916250C6D4AD0D52D8A643F1CE2A9142F6588D4D2CB64" />
+      <_MiSansFace Include="MiSans/otf/MiSans-Demibold.otf" Hash="63BFD7731EA4AB343023230FE4FA010734FAD7AF12C5F9EAAD2146A5DD2628EA" />
+      <_MiSansFace Include="MiSans/otf/MiSans-Semibold.otf" Hash="8A194C3E7F6813F73A2C68988BF77483296268416FB0C1D0870338A0B23B8C9A" />
+    </ItemGroup>
+    <Unzip SourceFiles="$(_MiSansZip)" DestinationFolder="$(IntermediateOutputPath)" Include="@(_MiSansFace)" />
+    <VerifyFileHash File="$(IntermediateOutputPath)%(_MiSansFace.Identity)" Algorithm="SHA256" Hash="%(_MiSansFace.Hash)" />
+    <ItemGroup>
+      <FileWrites Include="@(_MiSansFace->'$(IntermediateOutputPath)%(Identity)')" />
+      <AvaloniaResource Include="$(IntermediateOutputPath)%(_MiSansFace.Identity)"
+                        Link="Assets/Fonts/MiSans/%(_MiSansFace.Filename)%(_MiSansFace.Extension)" />
+    </ItemGroup>
+  </Target>
+</Project>

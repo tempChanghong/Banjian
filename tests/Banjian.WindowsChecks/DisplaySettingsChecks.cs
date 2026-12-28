@@ -16,7 +16,7 @@ internal static partial class DesktopChecks
     {
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
-        AppBuilder.Configure(() => new App { Profile = output }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = output }).UseBoardDesktop().SetupWithoutStarting();
 
         using var stop = new CancellationTokenSource();
         var checks = new List<string>();
@@ -57,7 +57,7 @@ internal static partial class DesktopChecks
             var notice = new NoticeReadingFeed.NoticeRowData("display-notice", "实验课资料收交安排",
                 action + "\n\n" + string.Join("\n\n", Enumerable.Range(1, 24)
                     .Select(index => $"第 {index} 项，请把资料按班级整理。")), "URGENT");
-            var shortWork = new NoticeReadingFeed.HomeworkRow("display-math", "数学", "完成练习册第 82 页。", false);
+            var shortWork = new NoticeReadingFeed.HomeworkRow("display-math", "数学", "完成试卷 T14,16,17,20-22,26,28,34,35 明天交", false);
             string homework = string.Join("\n", Enumerable.Range(1, 6)
                 .Select(index => $"第 {index} 项，整理观测数据并核对实验记录。"));
             var workWithSteps = shortWork with { Body = homework };
@@ -72,6 +72,10 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => model.AllCards is [{ Body: var body }] && body == shortWork.Body && model.Notices.Count == 1);
                 await WaitForLayout();
                 var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+                CheckBoardFonts(window, "数学", checks);
+                var paragraph = VisibleText(board).Single(t => t.Text == shortWork.Body);
+                Require(WholeTextFits(paragraph, board, window),
+                    $"{size} mixed Chinese and Latin question numbers fit without clipping", checks);
                 var start = board.CaptureLayoutReplay();
                 Require(model.BoardOnePageActive && model.BoardDistanceStandardActive && start.OnePageOutcome == "full",
                     $"{size} a new profile opens in One Page with the standard remote preference", checks);
@@ -104,6 +108,11 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
 
                 await Invoke(Named<Button>(window, "BoardModeDistance"));
+                var remoteText = VisibleText(board).Single(t => t.Text == shortWork.Body);
+                Require(WholeTextFits(remoteText, board, window) &&
+                        remoteText.FontFamily == paragraph.FontFamily && remoteText.FontWeight == paragraph.FontWeight,
+                    $"{size} Remote preserves the mixed homework face and fits all question numbers", checks);
+                await Snapshot(window, output, $"remote-fonts-{size}.png");
                 double largeBody = VisibleBodySize();
                 display = await OpenDisplay();
                 await Invoke(DisplayItem(display.Panel, "DockDistanceTextStandard"));

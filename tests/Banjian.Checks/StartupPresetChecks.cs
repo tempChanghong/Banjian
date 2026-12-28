@@ -244,6 +244,13 @@ internal static class StartupPresetChecks
             text.Contains("NPSCHOOLACCESS", StringComparison.Ordinal) &&
             text.Contains("--provision-school-access", StringComparison.Ordinal),
             "the installer declares the capability marker and school-access delivery hook");
+        var delivery = text[text.IndexOf("function DeliverSchoolAccess", StringComparison.Ordinal)..];
+        Require(delivery.Contains("Result := Length(Preset) = 0;") &&
+            delivery.Contains("Result := ResultCode = 0;") && delivery.Contains("SchoolPending := not DeliverSchoolAccess;") &&
+            delivery.Contains("WizardForm.FinishedLabel.Caption := CustomMessage('SchoolPending')") &&
+            delivery.Split('\n').Where(line => line.Contains("Log(")).Single().Trim() ==
+                "Log('Banjian installed. School setup pending.');",
+            "missing presets are optional and delivery failures have a visible, content-free setup status");
     }
 
     private static string FindRepositoryFile(string relative)

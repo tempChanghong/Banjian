@@ -291,6 +291,8 @@ internal sealed partial class MainWindow : Window
 
     private double _lastComposerWidth;
 
+    internal Rect KeyboardBounds { get; private set; }
+
     private void ResizeContent()
     {
         if (DataContext is not BoardViewModel model) return;
@@ -299,6 +301,7 @@ internal sealed partial class MainWindow : Window
             ? new Rect(this.PointToClient(screen.TopLeft), this.PointToClient(screen.BottomRight))
             : default;
         Rect overlap = area.Intersect(new Rect(ClientSize));
+        KeyboardBounds = overlap;
         double composerWidth = model.ComposerWidthFor(ClientSize.Width);
         _lastComposerWidth = composerWidth;
         bool Covers(double left) => _inputPaneState == InputPaneState.Open && overlap.Height > 0 &&

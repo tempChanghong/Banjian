@@ -149,7 +149,8 @@ internal sealed partial class BoardViewModel
     public string NoticeStatus => _noticeStatus;
     public string NoticeBandStatus => _noticeBandStatus;
     public bool ShowNoticeBandStatus => HasNotice && _noticeBandStatus.Length > 0;
-    public string NoticeBandEmptyText => HasNoticeStatus ? NoticeStatus : NoticeEmptyText;
+    public string NoticeBandEmptyText => _noticeReadFailed && OfflineHomework is not null
+        ? "学校通知暂未更新" : HasNoticeStatus ? NoticeStatus : NoticeEmptyText;
     internal event Action? NoticeListChanging;
 
     internal void SetLayoutReplayNotices(IReadOnlyList<SchoolNotice> notices)
@@ -390,22 +391,29 @@ internal sealed partial class BoardViewModel
     {
         if (!CanRefreshNotices() || _noticeScreen is not { Session: { } session } saved) return;
         using var request = BeginNoticeRequest();
+        DateOnly date = _boardDate;
+        var book = _liveWorkspace;
+        var accepted = book?.Displays.Where(d => d.Accepted).ToArray();
+        void RetireConfirmed(SchoolBoardSnapshot? board)
+        {
+            if (accepted is not { Length: > 0 } || book != _liveWorkspace || book!.Scope.Date != date ||
+                _noticeScreen != saved || _boardDate != date) return;
+            var ids = accepted.Where(d => board is null || d.IsResolvedBy(board)).Select(d => d.Id).ToArray();
+            if (ids.Length > 0) RunLocal(() => book.RetireAcceptedDisplays(ids), clearFeedback: false);
+        }
         try
         {
-            DateOnly date = _boardDate;
-            var book = _liveWorkspace;
-            var accepted = book?.Displays.Where(d => d.Accepted).Select(d => d.Id).ToArray();
             SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(new Uri(saved.Origin), session, date, request.Token);
-            if (_noticeRequest != request || _boardDate != date) return;
+            if (_noticeRequest != request || _boardDate != date || _noticeScreen != saved) return;
             long receivedAt = _schoolClock.GetTimestamp();
             if (_noticeSnapshot is { } previous)
             {
                 DateTimeOffset previousNow = previous.ObservedAt + _schoolClock.GetElapsedTime(_noticeReceivedAt, receivedAt);
                 if (previousNow > snapshot.ObservedAt) snapshot = snapshot with { ObservedAt = previousNow };
             }
-            if (accepted is { Length: > 0 } && book == _liveWorkspace && book!.Scope.Date == date)
-                RunLocal(() => book.RetireAcceptedDisplays(accepted), clearFeedback: false);
+            RetireConfirmed(snapshot);
             _noticeSnapshot = snapshot;
+            RememberHomework(snapshot);
             _expiredBoardDate = null;
             _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
@@ -419,6 +427,7 @@ internal sealed partial class BoardViewModel
         }
         catch (SchoolNoticeException error) when (_noticeRequest == request && error.IsBindingRevoked)
         {
+            RetireConfirmed(null);
             InvalidateNoticeScreen(saved);
         }
         catch (Exception error) when (IsNoticeReadError(error))
@@ -430,6 +439,9 @@ internal sealed partial class BoardViewModel
                 or { Status: HttpStatusCode.UnprocessableEntity, Code: "TERM_NOT_ACTIVE" or "CROSS_TERM_TARGETS" };
             if (scopeChanged || failure is { Status: HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized })
             {
+                if (failure is { IsKvFailure: true } && (scopeChanged || failure.Status == HttpStatusCode.Forbidden))
+                    RetireConfirmed(null);
+                _homeworkCache?.Clear();
                 _noticeSnapshot = null;
                 _expiredBoardDate = null;
             }
@@ -455,6 +467,7 @@ internal sealed partial class BoardViewModel
     private void ShowNoticeReadFailure()
     {
         string status = NoticeRateLimited ? RateLimitedBoardStatus :
+            OfflineHomework is not null ? "连接中断 · 学校作业为上次同步的副本" :
             _expiredBoardDate == _boardDate ? ExpiredBoardStatus :
             _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
             _noticeSnapshot.Date == _boardDate ? "连接中断 · 上次同步" : "连接中断 · 通知为上次同步";
@@ -669,6 +682,7 @@ internal sealed partial class BoardViewModel
     private void SetNoticeStatus(string status, string bandStatus = "", bool readFailed = false)
     {
         if (_noticeStatus == status && _noticeBandStatus == bandStatus && _noticeReadFailed == readFailed) return;
+        bool availabilityChanged = HasNoticeStatus != (status.Length > 0);
         _noticeStatus = status;
         _noticeBandStatus = bandStatus;
         _noticeReadFailed = readFailed;
@@ -679,6 +693,7 @@ internal sealed partial class BoardViewModel
         Changed(nameof(HasNoticeStatus));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(ShowNoticeEmpty));
+        if (availabilityChanged && Editing && !IsEditingBoardCard) UpdateLiveEntry();
         NotifyBoardSync();
     }
 

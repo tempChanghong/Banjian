@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.1.6" />
     <ProjectReference Include="../../src/Banjian.Core/Banjian.Core.csproj" />
     <ProjectReference Include="../../src/Banjian.App/Banjian.App.csproj" />
   </ItemGroup>

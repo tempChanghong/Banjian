@@ -76,7 +76,7 @@ internal static partial class DesktopChecks
         MainWindow? window = null;
         string? error = null;
         object? outcome = null;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try
@@ -115,12 +115,12 @@ internal static partial class DesktopChecks
             await WaitForNotice(() => FindEditButton(board, fixture.Edit.PublicationId) is { IsEffectivelyEnabled: true });
             var publicationCard = CardButtons(board).Single(button => button.CommandParameter is BoardCard card &&
                 card.SubjectId == fixture.Edit.PublicationId);
-            await Invoke(publicationCard);
+            await Invoke(ReaderFor(board, publicationCard));
             await WaitForNotice(() => model.HasDetail && !board.IsReadingOverlayAnimating);
             var edit = Named<Button>(board, "DetailEdit");
             Require(model.Detail?.RecordId == fixture.Edit.PublicationId && !model.EntryOpen &&
                     edit.IsEffectivelyVisible && edit.IsEffectivelyEnabled,
-                "The school card opens its publication in the reader with an available edit action", checks);
+                "The separate reader opens the original publication with an available edit action", checks);
             await Invoke(edit);
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
             var editor = Named<TextBox>(board, "LiveAssignmentEditor");

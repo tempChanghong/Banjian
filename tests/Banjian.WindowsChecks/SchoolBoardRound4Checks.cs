@@ -14,7 +14,7 @@ internal static partial class DesktopChecks
     {
         Directory.CreateDirectory(output);
         string root = Path.Combine(output, "profile-" + Guid.NewGuid().ToString("N"));
-        AppBuilder.Configure(() => new App { Profile = root }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = root }).UseBoardDesktop().SetupWithoutStarting();
         using var stop = new CancellationTokenSource();
         var checks = new List<string>();
         var clock = new MidnightClock();

@@ -88,7 +88,7 @@ internal sealed class SchoolNoticeProfile(string profile)
         return Convert.ToHexStringLower(HMACSHA256.HashData(seed, Encoding.UTF8.GetBytes(scope)))[..32];
     }
 
-    private static void SaveFile(string target, byte[] bytes)
+    internal static void SaveFile(string target, byte[] bytes)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         string pending = target + "." + Guid.NewGuid().ToString("N") + ".tmp";

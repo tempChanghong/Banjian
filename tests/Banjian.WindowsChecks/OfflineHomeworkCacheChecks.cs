@@ -1,0 +1,144 @@
+using Banjian;
+using Banjian.Core;
+
+internal static partial class DesktopChecks
+{
+    private sealed class ContinuityClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2030, 11, 30, 8, 20, 0, TimeSpan.Zero);
+        public int Seconds { get; set; }
+        public override long GetTimestamp() => Seconds * TimestampFrequency;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static async Task CheckHomeworkContinuity(string output, SavedNoticeScreen login, List<string> checks)
+    {
+        string profile = Path.Combine(output, "continuity-" + Guid.NewGuid().ToString("N"));
+        var credentials = new SchoolNoticeProfile(profile);
+        credentials.Save(login);
+        var clock = new ContinuityClock();
+        using var feed = new EntryReceiptFeed();
+        using var http = new HttpClient(feed, disposeHandler: false);
+        BoardViewModel OpenBoard() => new(profile, new SchoolNoticeClient(http), null, clock,
+            startup: new StartupSchoolContext(StartupLoginPolicy.Auto, () => null));
+        feed.BoardResponse = date => new
+        {
+            boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room" },
+            nextAfterId = (string?)null, items = new[] { new
+            {
+                id = "cached", status = "PUBLISHED", type = "ASSIGNMENT", boardDate = date, title = "学校",
+                content = "已同步的数学", subject = new { id = "math", name = "数学" }, publishAt = clock.Now,
+                targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } }
+            } }
+        };
+
+        var model = OpenBoard();
+        model.StartNotices();
+        await WaitForNotice(() => model.AllCards.Count == 1 && model.LiveSubjects.Count == 2 && !model.ShowBoardSyncStatus);
+        feed.Offline = true;
+        clock.Seconds = 299;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.BoardSyncTitle == "连接中断 · 正在显示缓存");
+        Require(model.AllCards.Count == 1, "At 4:59 the last complete snapshot remains visible", checks);
+        clock.Seconds = 300;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.BoardSyncTitle == "上次同步的作业");
+        Require(model.AllCards.Single().Body == "已同步的数学" && model.BoardSyncDetail.Contains("16:20") &&
+            model.ShowNewEntryAction && !model.ShowBoardEditAction, "Five minutes removes live rights, not reading or local entry", checks);
+        model.StopNotices();
+
+        clock.Now = clock.Now.AddMinutes(30);
+        model = OpenBoard();
+        Require(model.AllCards.Single().Body == "已同步的数学" && model.OpenEntryCommand.CanExecute(null) &&
+            !model.StartupLoginOpen, "A cold start restores the dated school copy before any network request", checks);
+        model.StartNotices();
+        model.OpenCardCommand.Execute(model.AllCards.Single());
+        Require(model.HasDetail && !model.ShowDetailEdit && !model.ShowDetailHistory && model.DetailReadOnlyReason.Contains("上次同步"),
+            "The saved copy opens for reading without edit or history targets", checks);
+        model.CloseDetailCommand.Execute(null);
+        model.OpenEntryCommand.Execute(null);
+        model.SelectLiveSubjectCommand.Execute(model.LiveSubjects.Single(s => s.Name == "数学"));
+        model.EditorText = "断网补充";
+        model.DisplayLocalCommand.Execute(null);
+        Require(model.AllCards.Count == 2 && model.AllCards.Any(c => c.Body == "断网补充") && feed.Attempts.Length == 0,
+            "The same subject can be added locally alongside a school copy without posting", checks);
+        clock.Now = clock.Now.AddHours(8);
+        model.RefreshSchoolDate();
+        Require(model.AllCards.Count == 0, "The school midnight does not carry yesterday's copies into today", checks);
+        model.PreviousBoardDateCommand.Execute(null);
+        Require(model.AllCards.Count == 2, "Selecting yesterday offline restores both sources", checks);
+        clock.Now = clock.Now.AddDays(5);
+        model.RefreshSchoolDate();
+        Require(model.AllCards.Count == 2, "Six days ago is still in the seven-day window", checks);
+        clock.Now = clock.Now.AddDays(1);
+        model.RefreshSchoolDate();
+        Require(model.AllCards.Single().Body == "断网补充", "Day eight evicts only the school copy", checks);
+        model.StopNotices();
+
+        feed.Offline = false;
+        model = OpenBoard();
+        model.StartNotices();
+        await WaitForNotice(() => model.AllCards.Count == 1);
+        model.StopNotices();
+        credentials.Save(login with { Session = login.Session! with { Token = "token-other" } });
+        model = OpenBoard();
+        Require(model.AllCards.Count == 0, "Changing only the screen token cannot restore another session's copy", checks);
+        model.StopNotices();
+        credentials.Save(login);
+        model = OpenBoard();
+        Require(model.AllCards.Count == 1, "The original protected school copy still belongs to its session", checks);
+        feed.FeedStatus = System.Net.HttpStatusCode.TooManyRequests;
+        model.StartNotices();
+        await WaitForNotice(() => model.BoardSyncTitle == "学校暂时限制刷新");
+        Require(model.AllCards.Count == 1 && !model.ShowBoardSyncRetry && model.BoardSyncDetail.Contains("稍后自动重试"),
+            "Rate limiting retains the copy and respects the cooldown", checks);
+        model.StopNotices();
+        model = OpenBoard();
+        feed.FeedStatus = System.Net.HttpStatusCode.OK;
+        feed.BoardResponse = null;
+        model.StartNotices();
+        await WaitForNotice(() => model.AllCards.Count == 0 && !model.ShowBoardSyncStatus);
+        model.StopNotices();
+        model = OpenBoard();
+        Require(model.AllCards.Count == 0 && model.BoardSyncDetail.Contains("当时暂无作业"),
+            "An authoritative empty board replaces the older copy across restarts", checks);
+        feed.FeedStatus = System.Net.HttpStatusCode.Forbidden;
+        model.StartNotices();
+        await WaitForNotice(() => !model.HasBoardForSelectedDate);
+        model.StopNotices();
+        model = OpenBoard();
+        Require(!model.HasBoardForSelectedDate && feed.Attempts.Length == 0, "A board denial clears even the cached empty result", checks);
+        model.StopNotices();
+
+        async Task Seed()
+        {
+            feed.FeedStatus = System.Net.HttpStatusCode.OK;
+            model = OpenBoard();
+            model.StartNotices();
+            await WaitForNotice(() => model.HasBoardForSelectedDate && !model.ShowBoardSyncStatus);
+            model.StopNotices();
+            feed.FeedStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+            model = OpenBoard();
+            Require(model.HasBoardForSelectedDate, "Successful reconnection repopulates the offline copy", checks);
+        }
+        await Seed();
+        feed.TermId = "next-term";
+        model.StartNotices();
+        await WaitForNotice(() => !model.HasBoardForSelectedDate);
+        model.StopNotices();
+        await Seed();
+        feed.CredentialVersion++;
+        model.StartNotices();
+        await WaitForNotice(() => !model.HasBoardForSelectedDate);
+        model.StopNotices();
+        await Seed();
+        feed.Capability = EntryCapabilityReply.Disabled;
+        model.StartNotices();
+        await WaitForNotice(() => !model.HasBoardForSelectedDate && !model.ShowNewEntryAction);
+        model.StopNotices();
+        model = OpenBoard();
+        Require(!model.HasBoardForSelectedDate && !model.OpenEntryCommand.CanExecute(null) && feed.Attempts.Length == 0,
+            "Term rotation, credential changes and explicit denial never carry a school copy into another scope", checks);
+        model.StopNotices();
+    }
+}

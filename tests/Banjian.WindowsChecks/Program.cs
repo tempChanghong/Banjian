@@ -119,7 +119,7 @@ internal static partial class DesktopChecks
         string? error = null;
         MainWindow? window = null;
 
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
 
         Dispatcher.UIThread.Post(async () =>
         {
@@ -262,9 +262,21 @@ internal static partial class DesktopChecks
                 window = stress.Window;
                 Require(AllCardsFit(window), "An extra-long assignment keeps all six subjects on the board", checks);
                 var longFeature = CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).IsFeatured);
-                Require(ReferenceEquals(longFeature.Command, stress.Model.OpenDetailCommand),
-                    "The long assignment preview opens the full-text reader", checks);
-                await Invoke(longFeature);
+                var read = ReaderFor(window, longFeature);
+                if (presentation == BoardPresentation.Spread)
+                {
+                    Require(longFeature.Command == stress.Model.OpenCardCommand && read.Command == stress.Model.OpenDetailCommand &&
+                        read.Bounds.Width >= 44 && read.Bounds.Height >= 44,
+                        "Editable excerpts have separate edit and full-text targets", checks);
+                    await Invoke(longFeature);
+                    Require(stress.Model.IsEditingBoardCard && !stress.Model.HasDetail && stress.Model.EditorText == longBody,
+                        "Tapping an excerpt edits the complete original, including its last line", checks);
+                    await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                    await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                    read = ReaderFor(window, CardButtons(window).Single(button => ((BoardCard)button.CommandParameter!).IsFeatured));
+                }
+                else Require(longFeature.Command == stress.Model.OpenDetailCommand, "Ledger remains a reader", checks);
+                await Invoke(read);
                 Require(stress.Model.Detail?.Body.EndsWith("长作业末行", StringComparison.Ordinal) == true &&
                     window.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                         text.IsEffectivelyVisible && text.Text?.EndsWith("长作业末行", StringComparison.Ordinal) == true),
@@ -325,6 +337,11 @@ internal static partial class DesktopChecks
     private static IEnumerable<Button> CardButtons(Window window) => window.GetVisualDescendants().OfType<Button>()
         .Where(button => button.IsEffectivelyVisible && button.CommandParameter is BoardCard &&
             !button.Classes.Contains("homework-card-action"));
+
+    private static Button ReaderFor(Window window, Button body) =>
+        window.GetVisualDescendants().OfType<Button>().SingleOrDefault(button => button.IsEffectivelyVisible &&
+            AutomationProperties.GetAutomationId(button) == "HomeworkReadAction" &&
+            Equals(button.CommandParameter, body.CommandParameter)) ?? body;
 
     private static bool AllCardsFit(Window window)
     {

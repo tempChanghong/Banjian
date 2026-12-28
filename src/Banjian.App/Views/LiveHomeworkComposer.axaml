@@ -96,6 +96,10 @@
             <Setter Property="FontSize" Value="18.4"/>
             <Setter Property="LineHeight" Value="29.4"/>
         </Style>
+        <Style Selector="TextBlock#QuickActionLabel.replacing">
+            <Setter Property="Foreground" Value="{DynamicResource ClassroomPrimaryFill}"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
         <Style Selector="Border.field-caption">
             <Setter Property="Background" Value="{DynamicResource ClassroomControlSurface}"/>
             <Setter Property="Margin" Value="12,-8,0,0"/>
@@ -233,7 +237,7 @@
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="本机展示" FontWeight="Bold" FontSize="18" Foreground="#F1B869"/>
+                        <TextBlock Text="{Binding ComparisonLocalLabel}" FontWeight="Bold" FontSize="18" Foreground="#F1B869"/>
                         <TextBlock Text="{Binding ComparisonLocal}" TextWrapping="Wrap" FontSize="18"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="10">
@@ -243,15 +247,24 @@
                 </Grid>
             </ScrollViewer>
             <StackPanel Grid.Row="2" Spacing="8">
-                <TextBlock Text="追加会新增一条学校作业。撤下只影响这台大屏，草稿仍会保留。" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding ComparisonHint}" IsVisible="{Binding !ShowComparisonDeadlineWarning}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding LiveDueAtWarning}" Foreground="#F1B869" IsVisible="{Binding ShowComparisonDeadlineWarning}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding Feedback}" Foreground="#F1B869" IsVisible="{Binding HasFeedback}" TextWrapping="Wrap"/>
-                <WrapPanel>
-                    <Button Classes="classroom-action quiet" Content="返回编辑" Command="{Binding CloseEntryCommand}"/>
-                    <Button Classes="classroom-action quiet" Content="撤下本机" Command="{Binding WithdrawLocalCommand}"/>
-                    <Button Classes="classroom-action quiet" Content="保留本机" Command="{Binding KeepLocalCommand}"/>
-                    <Button Classes="classroom-action primary" Content="追加发布" Command="{Binding AppendLocalCommand}"
-                            AutomationProperties.AutomationId="AppendLocal"/>
-                </WrapPanel>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                    <StackPanel IsVisible="{Binding !RetryReview}" VerticalAlignment="Bottom">
+                        <Button Classes="classroom-action warning" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}"
+                                Command="{Binding WithdrawLocalCommand}"/>
+                    </StackPanel>
+                    <WrapPanel Grid.Column="1" HorizontalAlignment="Right">
+                        <Button Classes="classroom-action quiet" Content="返回编辑" Command="{Binding CloseEntryCommand}"/>
+                        <Button Classes="classroom-action" Content="保留本机并收起" Margin="6,0" IsVisible="{Binding !RetryReview}"
+                                Command="{Binding KeepLocalCommand}"/>
+                        <Button Classes="classroom-action primary" Content="修改时间" Click="EditComparisonDeadline"
+                                IsVisible="{Binding ShowComparisonDeadlineWarning}" AutomationProperties.AutomationId="EditComparisonDeadline"/>
+                        <Button Classes="classroom-action primary" Content="{Binding ComparisonAction}" Command="{Binding AppendLocalCommand}"
+                                AutomationProperties.AutomationId="AppendLocal"/>
+                    </WrapPanel>
+                </Grid>
             </StackPanel>
         </Grid>
         <Grid IsVisible="{Binding ShowRegularComposer}" RowDefinitions="Auto,*,Auto,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
@@ -328,7 +341,7 @@
                                    LineHeight="20" Foreground="#A6A198">
                             <Run Text="{Binding SingleLiveTargetPrefix}"/>
                             <Run Text="{Binding SingleLiveTargetLabel}" Foreground="#F7F5F0" FontWeight="{x:Static views:BoardTypography.Heading}"/>
-                            <Run Text=" · "/><Run Text="{Binding SingleLiveTargetDescription}" Foreground="#9E998F"/>
+                            <Run Text="{Binding SingleLiveTargetSuffix}" Foreground="#9E998F"/>
                         </TextBlock>
                     </Border>
 
@@ -411,6 +424,48 @@
                     </Border>
 
                     <StackPanel x:Name="WritingFields" IsVisible="{Binding ShowLiveWriting}">
+                    <TextBlock Text="{Binding TemporaryHelp}" IsVisible="{Binding TemporaryEntry}" TextWrapping="Wrap"
+                               Margin="0,0,0,8" Foreground="#F1B869" FontSize="14"/>
+                    <ItemsControl IsVisible="{Binding ShowTemporaryItems}" ItemsSource="{Binding VisibleTemporaryItems}"
+                                  AutomationProperties.AutomationId="TemporaryOffers">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:CompileBindings="False">
+                                <StackPanel Margin="0,0,0,8" Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                   Foreground="#F1B869" FontSize="15"/>
+                                        <Button Grid.Column="1" Classes="classroom-action" CommandParameter="{Binding}"
+                                                IsVisible="{Binding $parent[ItemsControl].DataContext.CanImportTemporary}"
+                                                Command="{Binding $parent[ItemsControl].DataContext.ImportLocalCommand}"
+                                                MaxWidth="235" ToolTip.Tip="{Binding Action}">
+                                            <TextBlock Text="{Binding Action}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                        </Button>
+                                    </Grid>
+                                    <TextBlock Text="带入最新草稿，大屏仍展示之前的内容。" TextWrapping="Wrap" Foreground="#D6C8B4">
+                                        <TextBlock.IsVisible>
+                                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                <Binding Path="HasSeparateDisplay"/>
+                                                <Binding Path="$parent[ItemsControl].DataContext.CanImportTemporary"/>
+                                            </MultiBinding>
+                                        </TextBlock.IsVisible>
+                                    </TextBlock>
+                                    <Expander IsVisible="{Binding !$parent[ItemsControl].DataContext.CanImportTemporary}"
+                                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                              MinHeight="44" Header="查看两份内容（不会覆盖）">
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="6">
+                                            <TextBlock Text="临时作业" Foreground="#F1B869"/>
+                                            <TextBlock Grid.Column="1" Text="当前内容" Foreground="#A9D2C4"/>
+                                            <TextBlock Grid.Row="1" Text="{Binding Details}" TextWrapping="Wrap"/>
+                                            <TextBlock Grid.Row="1" Grid.Column="1" TextWrapping="Wrap"
+                                                       Text="{Binding $parent[ItemsControl].DataContext.TemporaryDestinationText}"/>
+                                        </Grid>
+                                    </Expander>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="classroom-action quiet" IsVisible="{Binding HasMoreTemporaryItems}"
+                            Content="{Binding TemporaryListLabel}" Command="{Binding ToggleTemporaryListCommand}"/>
                     <StackPanel Margin="0,0,0,14" IsVisible="{Binding !ShowSchoolEditReview}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <TextBlock x:Name="BodyHeading" Classes="form-section" Text="{Binding LiveBodyHeading}"
@@ -419,7 +474,8 @@
                                        IsVisible="{Binding !LiveDestinationNeedsConfirmation}"/>
                         </StackPanel>
                         <Grid>
-                            <TextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
+                            <views:ClassroomTextBox x:Name="LiveAssignmentEditor" Classes="classroom-field form-field homework-text"
+                                     ClearSelectionOnLostFocus="False" IsInactiveSelectionHighlightEnabled="True"
                                      AutomationProperties.AutomationId="LiveAssignmentEditor" AutomationProperties.Name="作业内容"
                                      Text="{Binding EditorText, Mode=TwoWay}" PlaceholderText="作业内容"
                                      MinHeight="{Binding LiveEditorMinHeight}" MaxHeight="{Binding LiveEditorMaxHeight}"
@@ -434,7 +490,7 @@
                         <StackPanel x:Name="InlineKeys" Margin="0,6"/>
                         <Border Height="16" IsVisible="{Binding ShowLiveDraftReview}"/>
                         <Grid>
-                            <TextBox x:Name="OptionalEditor" Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasLiveOptionalText}"
+                            <views:ClassroomTextBox x:Name="OptionalEditor" Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasLiveOptionalText}"
                                      AutomationProperties.AutomationId="LiveOptional"
                                      AutomationProperties.Name="选做内容" MaxLength="6000"
                                      AcceptsReturn="True" IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
@@ -448,7 +504,7 @@
                     <StackPanel Spacing="10" IsVisible="{Binding !ShowSchoolEditReview}" AutomationProperties.AutomationId="LivePreparation">
                         <TextBlock Classes="form-section" Text="需带清单" Margin="0"/>
                         <Grid>
-                            <TextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasBringText}"
+                            <views:ClassroomTextBox Classes="classroom-field form-field extra-field" Classes.filled="{Binding HasBringText}"
                                      AutomationProperties.AutomationId="LiveBring" AutomationProperties.Name="需带物品"
                                      MaxLength="500" AcceptsReturn="True"
                                      IsEnabled="{Binding CanReadLiveDraftFields}" IsReadOnly="{Binding !CanEditLiveDraft}"
@@ -460,7 +516,7 @@
                         <StackPanel x:Name="CarryDateSection" Spacing="7" IsVisible="{Binding HasBringText}">
                             <TextBlock Text="携带日期" FontSize="14" Foreground="#C3C6C1"/>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBox x:Name="CarryDateInput" Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
+                                <views:ClassroomTextBox x:Name="CarryDateInput" Classes="classroom-field form-field" Classes.missing="{Binding LiveNeedsBringDate}"
                                          AutomationProperties.AutomationId="LiveBringDate" AutomationProperties.Name="携带日期"
                                          IsReadOnly="{Binding !CanEditLiveDraft}"
                                          Text="{Binding BringDateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -471,7 +527,7 @@
                                             <Binding Path="HasBringText"/>
                                         </MultiBinding>
                                     </TextBox.IsEnabled>
-                                </TextBox>
+                                </views:ClassroomTextBox>
                                 <Button x:Name="BringCalendarButton" Grid.Column="1" Content="选日期" Classes="classroom-action choice" MinHeight="48"
                                         IsEnabled="{Binding CanChooseLiveBringDate}" IsVisible="{Binding ShowLiveFieldActions}"
                                         AutomationProperties.AutomationId="LiveBringCalendar" AutomationProperties.Name="从日历选择携带日期">
@@ -601,23 +657,15 @@
                     </StackPanel>
                     </StackPanel>
                     <StackPanel Margin="0,12,0,6" Spacing="6" IsVisible="{Binding ShowLocalActions}">
-                        <TextBlock Text="{Binding LocalHelp}" TextWrapping="Wrap" FontSize="15"/>
+                        <TextBlock Text="{Binding LocalHelp}" IsVisible="{Binding !TemporaryEntry}" TextWrapping="Wrap" FontSize="15"/>
                         <WrapPanel>
                             <Button Classes="classroom-action" Content="{Binding DisplayLocalLabel}" IsVisible="{Binding !PreferLocalDisplay}" Command="{Binding DisplayLocalCommand}"
                                     AutomationProperties.AutomationId="DisplayLocal"/>
+                            <Button Classes="classroom-action" Content="核对并发布到学校" IsVisible="{Binding ShowDraftReviewAction}"
+                                    Command="{Binding ReviewLocalCommand}" AutomationProperties.AutomationId="ReviewLocalDraft"/>
                             <Button Classes="classroom-action quiet" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}"
                                     Command="{Binding WithdrawLocalCommand}"/>
                         </WrapPanel>
-                        <ItemsControl IsVisible="{Binding CanImportTemporary}" ItemsSource="{Binding TemporaryItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:CompileBindings="False">
-                                    <Button Classes="classroom-action" HorizontalAlignment="Stretch" CommandParameter="{Binding}"
-                                            Command="{Binding $parent[ItemsControl].DataContext.ImportLocalCommand}">
-                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
                     </StackPanel>
                     <Border x:Name="KeyboardSpaceAfter" Height="0" IsHitTestVisible="False"/>
                 </StackPanel>
@@ -626,7 +674,8 @@
             <StackPanel x:Name="DockedKeys" Grid.Row="2" Margin="17,0">
                 <StackPanel x:Name="QuickKeys" Margin="0,0,0,4" IsVisible="{Binding ShowLiveQuickKeys}">
                     <Border Height="1" Margin="4,0,4,5" Background="{DynamicResource ClassroomControlOutline}"/>
-                    <TextBlock Text="插入正文" Foreground="{DynamicResource ClassroomControlMuted}" FontSize="13"
+                    <TextBlock x:Name="QuickActionLabel" Text="插入正文" FontSize="13"
+                               AutomationProperties.AutomationId="QuickActionLabel" TextTrimming="CharacterEllipsis"
                                Margin="4,0,4,2"/>
                     <TextBlock x:Name="QuickInputHint" IsVisible="False" Margin="4,0,4,6"
                                AutomationProperties.AutomationId="LiveQuickInputHint"

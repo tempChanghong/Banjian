@@ -18,7 +18,7 @@ internal static partial class DesktopChecks
         new SchoolNoticeProfile(profile).Save(new("https://127.0.0.1/", "SAMPLE", "DISPLAY",
             new("isolated-anchor", "anchor-binding-1", "anchor-school", "分页阅读 A 班")));
         var builder = AppBuilder.Configure(() => new App { Profile = profile });
-        if (configure is null) builder.UsePlatformDetect().SetupWithoutStarting();
+        if (configure is null) builder.UseBoardDesktop().SetupWithoutStarting();
         else configure(builder).SetupWithoutStarting();
 
         using var stop = new CancellationTokenSource();

@@ -17,6 +17,9 @@ using Banjian.Views;
 internal static partial class DesktopChecks
 {
     private static bool HasReadingCue(Control card) =>
+        card is Button body && TopLevel.GetTopLevel(card) is Window window &&
+        ReaderFor(window, body) is { Bounds.Width: >= 44, Bounds.Height: >= 44 } reader &&
+        AutomationProperties.GetAutomationId(reader) == "HomeworkReadAction" ||
         card.GetVisualDescendants().OfType<ClassroomIcon>().Any(icon => icon.IsEffectivelyVisible &&
             icon.Bounds.Width >= 14 && !icon.IsHitTestVisible &&
             AutomationProperties.GetAutomationId(icon) == "HomeworkDisclosure") ||
@@ -48,7 +51,7 @@ internal static partial class DesktopChecks
         string? error = null;
         MainWindow? current = null;
         bool completed = false;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try
@@ -209,8 +212,8 @@ internal static partial class DesktopChecks
                     window.AnimationPreference = () => true;
 
                     Rect pagerBounds = BoundsInWindow(pager);
-                    Require(firstDock.Contains(pagerBounds.Center) && pagerBounds.Right < firstDateButton.Left &&
-                            pagerBounds.Top >= initialViewport.Bottom - 1 &&
+                    CheckPagerLocation(width >= 1280);
+                    Require(pagerBounds.Top >= initialViewport.Bottom - 1 &&
                             previous.Content is ClassroomIcon prevIcon && prevIcon.Data == ClassroomIcon.PreviousPage &&
                             next.Content is ClassroomIcon nextIcon && nextIcon.Data == ClassroomIcon.NextPage &&
                             nextDate.Content is ClassroomIcon dateIcon && dateIcon.Data == ClassroomIcon.Next &&
@@ -218,7 +221,7 @@ internal static partial class DesktopChecks
                             next.Bounds.Width >= 44 && next.Bounds.Height >= 44 &&
                             previous.Bounds.Width >= 44 && previous.Bounds.Height >= 44 &&
                             status.Text == $"1 / {PageCount()}",
-                        $"{size}: the dock has distinct page and date icons with full targets ({pagerBounds}, {firstDock}, {firstDateButton})", checks);
+                        $"{size}: distinct page and date icons with full targets ({pagerBounds}, {firstDock}, {firstDateButton})", checks);
                     Require(BoundsInWindow(dock) == firstDock && BoundsInWindow(nextDate) == firstDateButton,
                         $"{size}: paging keeps the date dock and its buttons fixed", checks);
                     await Snapshot(window, output, $"{size}-homework-pager.png");
@@ -248,7 +251,8 @@ internal static partial class DesktopChecks
                         Require(PageNumber() == page && model.BoardDateText == selectedDate,
                             $"{size}: left page button advances only homework to page {page}", checks);
                     }
-                    Require(model.DockLeft && BoundsInWindow(pager).Left > BoundsInWindow(nextDate).Right && BoundsInWindow(dock).Contains(BoundsInWindow(pager).Center) &&
+                    CheckPagerLocation(width >= 1280);
+                    Require(model.DockLeft &&
                         BoundsInWindow(previous).Right < BoundsInWindow(next).Left,
                         $"{size}: left pagination keeps page actions in reading order", checks);
                     await Snapshot(window, output, $"{size}-homework-pager-left.png");
@@ -258,8 +262,11 @@ internal static partial class DesktopChecks
                     await Invoke(Named<Button>(window, "RecallDock"));
                     if (width == 840)
                     {
-                        Require(next.Focus(NavigationMethod.Tab), "The docked next action accepts focus", checks);
                         double minimum = window.MinWidth;
+                        await ResizeTestViewport(window, 1280, height, CloakWindows);
+                        await WaitForLayout();
+                        CheckPagerLocation(true);
+                        Require(next.Focus(NavigationMethod.Tab), "The docked next action accepts focus", checks);
                         window.MinWidth = 420;
                         await ResizeTestViewport(window, 420, height, CloakWindows);
                         // Simulate the remaining width when the entry and draft actions are also present.
@@ -278,9 +285,13 @@ internal static partial class DesktopChecks
                         await TriggerBoardButton(previous);
                         slot.ClearValue(Control.MaxWidthProperty);
                         window.MinWidth = minimum;
-                        await ResizeTestViewport(window, width, height, CloakWindows);
+                        await ResizeTestViewport(window, 1280, height, CloakWindows);
+                        await WaitForLayout();
                         Require(BoundsInWindow(dock).Contains(BoundsInWindow(pager).Center) && PageNumber() == 1,
                             "The same pager returns to the dock when space is available", checks);
+                        await ResizeTestViewport(window, width, height, CloakWindows);
+                        await WaitForLayout();
+                        CheckPagerLocation(false);
                     }
                     window.AnimationPreference = () => true;
 
@@ -376,6 +387,16 @@ internal static partial class DesktopChecks
                     window.Close();
                     current = null;
 
+                    void CheckPagerLocation(bool inDock)
+                    {
+                        Rect pages = BoundsInWindow(pager), dates = BoundsInWindow(nextDate), bar = BoundsInWindow(dock);
+                        Require(pages.Left >= 0 && pages.Right <= window.ClientSize.Width &&
+                            pages.Top >= BoundsInWindow(viewport).Bottom - 1 &&
+                            CardButtons(window).All(b => BoundsInWindow(b).Bottom <= pages.Top + 1) &&
+                            (inDock ? bar.Contains(pages.Center) && (model.DockLeft ? pages.Left > dates.Right : pages.Right < dates.Left)
+                                    : pages.Bottom <= bar.Top),
+                            $"{size}: pager clears the last assignment in {(inDock ? "dock" : "board")} layout ({pages}, {bar}, {dates})", checks);
+                    }
                     BoardCard VisibleCard() => (BoardCard)CardButtons(window).First().CommandParameter!;
                     bool CardsContainNewFirst() => CardButtons(window).FirstOrDefault()?.CommandParameter is BoardCard card && card.SubjectId != first;
                     double X() => plane.RenderTransform?.Value.M31 ?? 0;

@@ -34,7 +34,7 @@ internal static partial class DesktopChecks
         string? error = null;
         MainWindow? current = null;
         bool completed = false;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

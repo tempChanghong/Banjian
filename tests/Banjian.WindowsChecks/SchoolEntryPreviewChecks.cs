@@ -78,7 +78,7 @@ internal static partial class DesktopChecks
             Profile = profile,
             EntryPreview = preview,
             StartupPolicy = StartupLoginPolicy.BoardOnly
-        }).UsePlatformDetect().SetupWithLifetime(desktop);
+        }).UseBoardDesktop().SetupWithLifetime(desktop);
         Dispatcher.UIThread.Post(async () =>
         {
             try
@@ -174,9 +174,30 @@ internal static partial class DesktopChecks
                     editor.Focus();
                     editor.SelectionStart = 3;
                     editor.SelectionEnd = 1;
+                    var action = Named<TextBlock>(wide, "QuickActionLabel");
+                    Require(action.Text == "替换选中文字  「乙丙」" && editor.IsInactiveSelectionHighlightEnabled,
+                        "Quick actions name and preview a reversed selection before replacing it", checks);
+                    await WaitForLayout();
+                    await Snapshot(wide, output, "quick-replace.png");
+                    firstWord.Focus();
                     await Invoke(Named<Button>(wide, "LivePhraseComplete"));
                     Require(editor.Text == "甲完成丁" && editor.CaretIndex == 3 && editor.IsFocused,
                         "Quick input replaces a reversed selection and leaves the caret after the word", checks);
+                    editor.Undo();
+                    Require(editor.Text == "甲乙丙丁", "Undo restores the original selected text in one step", checks);
+                    editor.Redo();
+                    foreach (var name in new[] { "LiveOptional", "LiveBring" })
+                    {
+                        editor.SelectAll();
+                        var field = Named<TextBox>(wide, name);
+                        Require(field.Focus() && editor.SelectionStart == editor.SelectionEnd && action.Text == "插入正文",
+                            $"{name} clears the previous body selection", checks);
+                        await Invoke(firstWord);
+                        Require(editor.Text == "甲完成丁完成" && string.IsNullOrEmpty(field.Text),
+                            $"A shortcut from {name} cannot silently replace a prior selection", checks);
+                        editor.Undo();
+                    }
+                    editor.CaretIndex = 3;
                     await Invoke(Named<Button>(wide, "LivePhraseNewline"));
                     Require(editor.Text?.Replace("\r\n", "\n") == "甲完成\n丁", "Newline inserts at the active caret", checks);
                     await Invoke(switcher);
