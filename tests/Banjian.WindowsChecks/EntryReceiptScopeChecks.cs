@@ -30,6 +30,7 @@ internal static partial class DesktopChecks
         {
             try
             {
+                await CheckOfflineBoard(output, checks);
                 await CheckRevokedLockedDraft();
                 await CheckMidnightDraft();
                 await CheckCrossDayRecovery();
@@ -1065,12 +1066,14 @@ internal static partial class DesktopChecks
         internal string TermId { get; set; } = "term";
         internal bool MathRemoved { get; set; }
         internal bool ChineseRemoved { get; set; }
+        internal bool Offline { get; set; }
         internal bool LosePostResponse { get; set; } = true;
         internal (HttpStatusCode Status, string Code, bool Canonical)? PostDenial { get; set; }
         internal EntryReceiptOutcome Receipt { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (Offline) throw new HttpRequestException("Simulated outage");
             const string screen = "/api/v2/classroom-screens/";
             var uri = request.RequestUri!;
             string path = uri.AbsolutePath;

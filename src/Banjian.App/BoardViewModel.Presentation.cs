@@ -60,7 +60,7 @@ internal sealed partial class BoardViewModel
         : !HasBoardForSelectedDate ? BoardSyncState.Reading
         : AllCards.Count == 0 && HasNotice ? BoardSyncState.EmptyWithNotices : BoardSyncState.Hidden;
     public bool ShowBoardSyncStatus => BoardSync != BoardSyncState.Hidden;
-    public bool ShowBoardSyncInline => BoardSync == BoardSyncState.Cached ||
+    public bool ShowBoardSyncInline => AllCards.Count > 0 || BoardSync == BoardSyncState.Cached ||
         BoardSync == BoardSyncState.RateLimited && HasBoardForSelectedDate;
     public bool IsBoardSyncWarning => BoardSync is BoardSyncState.Unavailable or BoardSyncState.Cached or
         BoardSyncState.RateLimited or BoardSyncState.Expired or BoardSyncState.Reconnect;
@@ -68,7 +68,7 @@ internal sealed partial class BoardViewModel
     public bool ShowBoardSyncReconnect => BoardSync == BoardSyncState.Reconnect;
     internal bool HideBoardEmptyHeadline => BoardSync is BoardSyncState.Reading or BoardSyncState.Unavailable or BoardSyncState.Cached or BoardSyncState.RateLimited or
         BoardSyncState.Expired or BoardSyncState.Reconnect or BoardSyncState.EmptyWithNotices;
-    public string BoardSyncTitle => BoardSync switch
+    public string BoardSyncTitle => !HasBoardForSelectedDate && AllCards.Count > 0 ? "正在展示本机作业" : BoardSync switch
     {
         BoardSyncState.Reading => "正在读取作业",
         BoardSyncState.EmptyWithNotices => BoardEmptyText,
@@ -79,7 +79,7 @@ internal sealed partial class BoardViewModel
         BoardSyncState.Reconnect => "学校绑定已失效",
         _ => ""
     };
-    public string BoardSyncDetail => BoardSync switch
+    public string BoardSyncDetail => !HasBoardForSelectedDate && AllCards.Count > 0 ? "学校作业尚未同步，联网后请手动核对。" : BoardSync switch
     {
         BoardSyncState.Unavailable => "尚未取得这一天的作业，正在等待重试。",
         BoardSyncState.Cached => $"上次同步 {_noticeSnapshot?.ObservedAt.ToOffset(TimeSpan.FromHours(8)):HH:mm}",

@@ -228,7 +228,33 @@
             Classes.keyboard-close-only="{Binding ShowLiveKeyboardClose}"
             AutomationProperties.AutomationId="LiveEntrySurface">
         <Grid>
-        <Grid IsVisible="{Binding !PickingExisting}" RowDefinitions="Auto,*,Auto,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
+        <Grid IsVisible="{Binding ShowLocalReview}" RowDefinitions="Auto,*,Auto" Margin="18,12" RowSpacing="12">
+            <TextBlock Text="{Binding ComparisonHeading}" FontSize="21" FontWeight="Bold" TextWrapping="Wrap"/>
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="本机展示" FontWeight="Bold" FontSize="18" Foreground="#F1B869"/>
+                        <TextBlock Text="{Binding ComparisonLocal}" TextWrapping="Wrap" FontSize="18"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="10">
+                        <TextBlock Text="学校已有作业" FontWeight="Bold" FontSize="18" Foreground="#A9D2C4"/>
+                        <TextBlock Text="{Binding ComparisonSchool}" TextWrapping="Wrap" FontSize="18"/>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+            <StackPanel Grid.Row="2" Spacing="8">
+                <TextBlock Text="追加会新增一条学校作业。撤下只影响这台大屏，草稿仍会保留。" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Feedback}" Foreground="#F1B869" IsVisible="{Binding HasFeedback}" TextWrapping="Wrap"/>
+                <WrapPanel>
+                    <Button Classes="classroom-action quiet" Content="返回编辑" Command="{Binding CloseEntryCommand}"/>
+                    <Button Classes="classroom-action quiet" Content="撤下本机" Command="{Binding WithdrawLocalCommand}"/>
+                    <Button Classes="classroom-action quiet" Content="保留本机" Command="{Binding KeepLocalCommand}"/>
+                    <Button Classes="classroom-action primary" Content="追加发布" Command="{Binding AppendLocalCommand}"
+                            AutomationProperties.AutomationId="AppendLocal"/>
+                </WrapPanel>
+            </StackPanel>
+        </Grid>
+        <Grid IsVisible="{Binding ShowRegularComposer}" RowDefinitions="Auto,*,Auto,Auto,Auto" Classes.composer-compact="{Binding LiveComposerCompact}">
             <StackPanel x:Name="ComposerHeading" Margin="20,0"
                         Focusable="True" IsTabStop="False" AutomationProperties.Name="{Binding LiveComposerHeading}"
                         AutomationProperties.AutomationId="LiveHeader">
@@ -574,6 +600,25 @@
                                    Foreground="#F2B56B" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
                     </StackPanel>
+                    <StackPanel Margin="0,12,0,6" Spacing="6" IsVisible="{Binding ShowLocalActions}">
+                        <TextBlock Text="{Binding LocalHelp}" TextWrapping="Wrap" FontSize="15"/>
+                        <WrapPanel>
+                            <Button Classes="classroom-action" Content="{Binding DisplayLocalLabel}" IsVisible="{Binding !PreferLocalDisplay}" Command="{Binding DisplayLocalCommand}"
+                                    AutomationProperties.AutomationId="DisplayLocal"/>
+                            <Button Classes="classroom-action quiet" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}"
+                                    Command="{Binding WithdrawLocalCommand}"/>
+                        </WrapPanel>
+                        <ItemsControl IsVisible="{Binding CanImportTemporary}" ItemsSource="{Binding TemporaryItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:CompileBindings="False">
+                                    <Button Classes="classroom-action" HorizontalAlignment="Stretch" CommandParameter="{Binding}"
+                                            Command="{Binding $parent[ItemsControl].DataContext.ImportLocalCommand}">
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                     <Border x:Name="KeyboardSpaceAfter" Height="0" IsHitTestVisible="False"/>
                 </StackPanel>
             </ScrollViewer>
@@ -770,7 +815,10 @@
                                    AutomationProperties.AutomationId="LiveChooseTargetHint"
                                    AutomationProperties.LiveSetting="Polite"/>
                     </Button>
-                    <Button Grid.Column="5" Classes="classroom-action publish-action" Classes.primary="{Binding !ShowLiveRecovery}"
+                    <Button Grid.Column="5" Classes="classroom-action publish-action primary" VerticalAlignment="Center"
+                            IsVisible="{Binding PreferLocalDisplay}" Command="{Binding DisplayLocalCommand}"
+                            Content="{Binding DisplayLocalLabel}" AutomationProperties.AutomationId="DisplayLocalPrimary"/>
+                    <Button Grid.Column="5" IsVisible="{Binding !PreferLocalDisplay}" Classes="classroom-action publish-action" Classes.primary="{Binding !ShowLiveRecovery}"
                             Classes.quiet="{Binding ShowLiveRecovery}" VerticalAlignment="Center"
                             AutomationProperties.AutomationId="LivePublish" AutomationProperties.Name="{Binding LivePublishLabel}"
                             Command="{Binding PublishLiveCommand}">
