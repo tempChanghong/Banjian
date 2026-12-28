@@ -119,7 +119,7 @@ internal static partial class DesktopChecks
         string? error = null;
         MainWindow? window = null;
 
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().With(Banjian.Views.BoardTypography.FontOptions).SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
 
         Dispatcher.UIThread.Post(async () =>
         {

@@ -101,21 +101,24 @@ public sealed class SchoolEntryWorkspace
             throw new InvalidDataException("本机作业草稿或原编号记录不完整。");
     }
 
-    public static IEnumerable<SchoolEntryStateFile> DiscoverOtherDates(string profile, SchoolEntryScope scope)
+    public static IEnumerable<SchoolEntryStateFile> DiscoverOtherDates(string profile, SchoolEntryScope scope,
+        SchoolEntryScope? temporary = null)
     {
         string directory = Path.Combine(profile, "school-homework");
         if (!Directory.Exists(directory)) yield break;
         string current = FileName(scope);
+        string? local = temporary is null ? null : FileName(temporary);
         foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
         {
             string name = Path.GetFileName(path);
-            if (name == current || name.Length != 69 || !name[..64].All(Uri.IsHexDigit)) continue;
+            if (name == current || name == local || name.Length != 69 || !name[..64].All(Uri.IsHexDigit)) continue;
             SchoolEntryStateFile? state;
             try
             {
                 state = new LocalJsonFile<SchoolEntryStateFile>(path).ReadExisting();
-                if (state?.Scope is not { } stored || (stored with { Date = scope.Date }) != scope ||
-                    name != FileName(stored)) continue;
+                if (state?.Scope is not { } stored) continue;
+                var atCurrentDate = stored with { Date = scope.Date };
+                if ((atCurrentDate != scope && atCurrentDate != temporary) || name != FileName(stored)) continue;
                 Validate(state, stored);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -124,7 +127,8 @@ public sealed class SchoolEntryWorkspace
                 continue;
             }
             if (state.Transfer is not null) continue;
-            if (state.Drafts.Length > 0 || state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent))
+            if (state.Drafts.Length > 0 || (state.Scope.TermId == "local-only" && state.Displays.Length > 0) ||
+                state.Results.Any(item => item.State is SchoolEntryState.Pending or SchoolEntryState.Unsent))
                 yield return state;
         }
     }
@@ -348,7 +352,13 @@ public static class SchoolEntryContextCache
         }
 
         var context = new LocalJsonFile<SchoolEntryContext>(paths.Targets).ReadExisting();
-        return context is not null && MatchesSession(context, session) ? WithQuickDeadlines(context) : null;
+        if (context is null) return null;
+        if (!MatchesSession(context, session) || string.IsNullOrWhiteSpace(context.TermId) ||
+            string.IsNullOrWhiteSpace(context.ClassId) || context.Choices.Any(c => c is null ||
+                string.IsNullOrWhiteSpace(c.SubjectId) || string.IsNullOrWhiteSpace(c.TargetId) ||
+                string.IsNullOrWhiteSpace(c.Subject) || string.IsNullOrWhiteSpace(c.Target)))
+            throw new InvalidDataException("本机科目记录不完整或与当前学校不符。");
+        return WithQuickDeadlines(context);
     }
 
     private static SchoolEntryContext WithQuickDeadlines(SchoolEntryContext context) =>

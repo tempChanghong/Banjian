@@ -25,7 +25,7 @@ internal static partial class DesktopChecks
         var metrics = new Dictionary<string, object?>();
         string? failure = "Entry scroll performance checks did not finish.";
         MainWindow? window = null;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

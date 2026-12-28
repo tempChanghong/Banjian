@@ -167,7 +167,7 @@ internal sealed partial class LiveHomeworkComposer : UserControl
             if (focusRecovery && RecoveryStrip.IsEffectivelyVisible && RecoveryStrip.Focus()) return;
             if (!ComposerHeading.Focus()) FormScroll.Focus();
         }, DispatcherPriority.Loaded);
-        if (!focusRecovery && DataContext is BoardViewModel { CanResumeLiveDraft: true })
+        if (!focusRecovery && DataContext is BoardViewModel model && (model.CanResumeLiveDraft || model.ShowTemporaryItems))
             QueueBodyReveal(animate: false);
     }
 

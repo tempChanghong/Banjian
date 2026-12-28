@@ -26,7 +26,7 @@ internal static partial class DesktopChecks
         var traces = new Dictionary<string, List<RevealFrame>>();
         MainWindow? current = null;
         string? error = "The entry reveal checks did not finish.";
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

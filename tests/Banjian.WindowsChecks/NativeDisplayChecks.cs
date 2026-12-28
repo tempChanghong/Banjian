@@ -29,7 +29,7 @@ internal static partial class DesktopChecks
         MainWindow? current = null;
         using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         using var stop = new CancellationTokenSource();
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
 
         Dispatcher.UIThread.Post(async () =>
         {

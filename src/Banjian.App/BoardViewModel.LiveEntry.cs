@@ -167,6 +167,7 @@ internal sealed partial class BoardViewModel
     public string SingleLiveTargetLabel => CardEditChoice?.Target ?? (HasSingleLiveTarget ? LiveTargets[0].LiveChoice!.Target : "");
     public string SingleLiveTargetDescription => TemporaryEntry ? "" : CardEditChoice is { } choice
         ? choice.IsCourseGroup ? "走班" : "行政班" : HasSingleLiveTarget ? LiveTargets[0].LiveTargetKind : "";
+    public string SingleLiveTargetSuffix => SingleLiveTargetDescription is { Length: > 0 } kind ? $" · {kind}" : "";
     public ICommand SelectLiveSubjectCommand { get; private set; } = null!;
     public ICommand PublishLiveCommand { get; private set; } = null!;
     public string LivePublishLabel => IsEditingBoardCard ? "保存修改" : HasLiveJob && !ShowLiveRecovery ? "处理中…" : TemporaryEntry ? "等待联网" : HasLocalDisplay ? "核对发布" : "保存作业";
@@ -456,6 +457,7 @@ internal sealed partial class BoardViewModel
             ChangeSection(Section.Board);
         }
         _temporaryBook = null;
+        _discoveredScope = null;
         _temporaryContext = _deferredCatalogue = null;
         _liveScreen = screen;
         _liveSubjectId = null;
@@ -591,6 +593,9 @@ internal sealed partial class BoardViewModel
         var className = ClassName;
         var previous = _liveContext;
         _liveContext = context;
+        if (previous is { SupportsPublication: false } && context is { SupportsPublication: true } &&
+            _liveWorkspace?.Scope == context.Scope(new Uri(saved.Origin), _boardDate))
+            RefreshTemporaryBook();
         if (ClassName != className) Changed(nameof(ClassName));
         UpdateLiveDate();
         if (_liveWorkspace is not null && (previous is null || context is null ||
@@ -698,7 +703,7 @@ internal sealed partial class BoardViewModel
             _lastClosedLiveDraft = null;
         }
         foreach (string property in new[] { nameof(LiveTargets), nameof(HasSingleLiveTarget),
-            nameof(HasMultipleLiveTargets), nameof(SingleLiveTargetPrefix), nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription), nameof(LiveTargetColumns) })
+            nameof(HasMultipleLiveTargets), nameof(SingleLiveTargetPrefix), nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription), nameof(SingleLiveTargetSuffix), nameof(LiveTargetColumns) })
             Changed(property);
     }
 
@@ -792,6 +797,8 @@ internal sealed partial class BoardViewModel
         bool wasLocal = LocalDraftOnly;
         _liveWorkspace.Stage(draft, _liveSelected.LiveChoice, _liveContext!.CredentialVersion,
             localOnly: _schoolNotices && (TemporaryEntry || !_liveReachable || HasNoticeStatus));
+        if (!TemporaryEntry && _temporaryBook is { } local && (local.Drafts.Count > 0 || local.Displays.Count > 0))
+            Changed(nameof(TemporaryDestinationText));
         if (!HasLiveRecovery) SetFeedback("");
         _draftTimer.Stop();
         _draftTimer.Start();
@@ -944,7 +951,7 @@ internal sealed partial class BoardViewModel
             nameof(LiveComposerWidth), nameof(LiveSubjectColumns), nameof(LiveTargetColumns), nameof(LiveWordColumns),
             nameof(IsEditingBoardCard), nameof(ShowLiveSubjectPicker), nameof(LiveComposerHeading),
             nameof(ShowSingleLiveTarget), nameof(ShowLiveTargetPicker), nameof(LiveTargetMinHeight), nameof(SingleLiveTargetPrefix),
-            nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription),
+            nameof(SingleLiveTargetLabel), nameof(SingleLiveTargetDescription), nameof(SingleLiveTargetSuffix),
             nameof(LiveDestinationPickerLabel), nameof(LiveTargetHint), nameof(LiveBodyHeading), nameof(ShowLiveDestinationReviewHint),
             nameof(LiveDestinationReviewHint),
             nameof(LiveEntryDateText), nameof(LiveSaveDestination), nameof(LiveFooterDestination), nameof(CanChooseLiveBringDate),

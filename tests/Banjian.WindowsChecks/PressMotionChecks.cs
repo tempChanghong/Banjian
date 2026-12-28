@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Avalonia;
+using Banjian;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -33,7 +34,7 @@ internal static partial class DesktopChecks
         var traces = new Dictionary<string, List<PressFrame>>();
         MainWindow? current = null;
         string? error = "The press check did not finish.";
-        AppBuilder.Configure(() => new Banjian.App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new Banjian.App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

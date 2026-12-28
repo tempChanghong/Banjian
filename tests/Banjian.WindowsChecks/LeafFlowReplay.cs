@@ -18,7 +18,7 @@ internal static partial class DesktopChecks
         var runs = new List<LeafRun>();
         var checks = new List<string>();
         string? failure = null;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

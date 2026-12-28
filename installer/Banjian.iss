@@ -62,6 +62,8 @@ Name: "{commondesktop}\Banjian"; Filename: "{app}\{#MainExe}"; WorkingDir: "{app
 Root: HKLM64; Subkey: "Software\Banjian\Installer"; ValueType: dword; ValueName: "SchoolAccessProvisioningVersion"; ValueData: "1"; Flags: uninsdeletevalue
 
 [CustomMessages]
+chinesesimplified.SchoolPending=班笺已安装，学校设置尚未完成。请打开班笺核对学校连接，或联系学校管理员。
+english.SchoolPending=Banjian is installed. School setup is incomplete. Check the school connection in Banjian or contact your administrator.
 chinesesimplified.ShortcutComment=班笺作业板
 chinesesimplified.Busy=请在所有 Windows 会话中关闭班笺（包括自习内打开的班笺），并关闭其他班笺安装或卸载窗口，再重试。安装程序不会关闭正在运行的班笺。
 chinesesimplified.UnsafeTarget=班笺安装位置与机器上的产品登记不符，或目录中已有未登记的文件，未更改应用文件。
@@ -84,6 +86,7 @@ const
 
 var
   Maintenance: THandle;
+  SchoolPending: Boolean;
 
 function CreateFileW(FileName: string; Access, Share: Cardinal; Security: NativeUInt;
   Creation, Flags: Cardinal; TemplateFile: THandle): THandle;
@@ -278,22 +281,34 @@ begin
   UnlockMaintenance;
 end;
 
-procedure DeliverSchoolAccess;
+function DeliverSchoolAccess: Boolean;
 var
   Preset: String;
   Index, ResultCode: Integer;
 begin
   Preset := ExpandConstant('{param:NPSCHOOLACCESS|}');
-  if (Length(Preset) = 0) or (Length(Preset) > 10923) then Exit;
+  Result := Length(Preset) = 0;
+  if Result or (Length(Preset) > 10923) then Exit;
   for Index := 1 to Length(Preset) do
     if Pos(Preset[Index], 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_') = 0 then Exit;
-  if not Exec(ExpandConstant('{app}\{#MainExe}'), '--provision-school-access ' + Preset,
-              ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
-    Log('School access preset could not be delivered.');
+  if Exec(ExpandConstant('{app}\{#MainExe}'), '--provision-school-access ' + Preset,
+          ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Result := ResultCode = 0;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then
-    DeliverSchoolAccess;
+  if CurStep = ssPostInstall then begin
+    SchoolPending := not DeliverSchoolAccess;
+    if SchoolPending then
+      Log('Banjian installed. School setup pending.');
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and SchoolPending then begin
+    WizardForm.FinishedLabel.Caption := CustomMessage('SchoolPending');
+    WizardForm.FinishedLabel.AdjustHeight;
+  end;
 end;

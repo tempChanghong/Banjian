@@ -10,7 +10,10 @@ internal sealed partial class BoardViewModel
     private SchoolEntryContext? _temporaryContext;
     private SchoolEntryContext? _deferredCatalogue;
     private SchoolEntryWorkspace? _temporaryBook;
-    private bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
+    private string? _requestedTemporarySubject;
+    private bool _showAllTemporary;
+    private bool _entryCacheUnreadable;
+    public bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
     private LocalCheck? _comparison;
     private sealed record LocalCheck(SchoolEntryScope Scope, long Credential, SchoolEntryChoice Choice,
         SchoolEntryDraft Draft, Guid? DisplayId, SchoolAssignment[] Matches, Guid? RetryId)
@@ -26,6 +29,7 @@ internal sealed partial class BoardViewModel
     public ICommand KeepLocalCommand { get; private set; } = null!;
     public ICommand AppendLocalCommand { get; private set; } = null!;
     public ICommand ImportLocalCommand { get; private set; } = null!;
+    public ICommand ToggleTemporaryListCommand { get; private set; } = null!;
     public ICommand DismissWaitingCommand { get; private set; } = null!;
     private LocalDisplay? WaitingDetail => Detail is { } card
         ? CurrentDisplays().FirstOrDefault(d => d.Accepted && card.RecordId == $"local:{d.Id:N}") : null;
@@ -61,7 +65,10 @@ internal sealed partial class BoardViewModel
         SelectedDisplay is { } shown && shown.Draft != DraftFor(shown.Choice) ||
         !HasLocalDisplay && (LocalDraftOnly || !_liveReachable || HasNoticeStatus));
     public string DisplayLocalLabel => HasLocalDisplay ? "更新本机展示" : "在本机展示";
-    public string LocalHelp => TemporaryEntry ? "尚无学校科目缓存。联网后请选好科目和班级，再带入本机作业。"
+    public string TemporaryHelp => !TemporaryEntry ? "" : _entryCacheUnreadable
+        ? "暂时无法核实学校设置，作业仅保存在本机。联网后请重新核对。"
+        : "本机还没有学校科目。联网后请选好科目和班级，再带入本机作业。";
+    public string LocalHelp => TemporaryEntry ? TemporaryHelp
         : HasLocalDisplay ? "编辑不会改变大屏。更新展示后，可核对并发布到学校。"
         : ShowDraftReviewAction ? "草稿只保存在本机。发布前请核对学校作业。"
         : "仅在这台大屏显示。联网后由你确认发布。";
@@ -104,13 +111,19 @@ internal sealed partial class BoardViewModel
                 CanRetryLiveOperation(op) : CanSaveLocally));
         ImportLocalCommand = Command(value => ImportTemporary((TemporaryItem)value!),
             value => CanImportTemporary && value is TemporaryItem item && TemporaryItems.Contains(item));
+        ToggleTemporaryListCommand = Command(_ =>
+        {
+            _showAllTemporary = !_showAllTemporary;
+            Changed(nameof(VisibleTemporaryItems));
+            Changed(nameof(TemporaryListLabel));
+        }, _ => ShowTemporaryItems && HasMoreTemporaryItems);
     }
 
     private void LoadEntryCache(SavedNoticeScreen saved, SchoolScreenSession session)
     {
         _temporaryContext = SchoolEntryContextCache.LocalCatalogue(saved.Origin, session);
         SchoolEntryContext? cached = null;
-        RunLocal(() => cached = SchoolEntryContextCache.Load(_entryProfile, saved.Origin, session), clearFeedback: false);
+        _entryCacheUnreadable = !RunLocal(() => cached = SchoolEntryContextCache.Load(_entryProfile, saved.Origin, session), clearFeedback: false);
         ApplyLiveContext(saved, cached ?? _temporaryContext);
     }
 
@@ -123,20 +136,51 @@ internal sealed partial class BoardViewModel
         RunLocal(() => _temporaryBook = TemporaryEntry ? book : new SchoolEntryWorkspace(_entryProfile, scope), clearFeedback: false);
     }
 
-    internal sealed record TemporaryItem(SchoolEntryDraft Draft, string Label);
+    internal sealed record TemporaryItem(SchoolEntryScope Source, SchoolEntryDraft Draft, SchoolEntryDraft? Display,
+        SchoolEntryScope Destination, SchoolEntryChoice Choice, long Credential)
+    {
+        public string Subject => Draft.SubjectId.Replace("local:", "", StringComparison.Ordinal);
+        public string Label => $"本机 {Source.Date:M月d日} {Subject}　{Describe(Draft).Replace('\r', ' ').Replace('\n', ' ')}";
+        public string Action => $"带入{Choice.Subject} · {Choice.Target}";
+        public string Details => Display is null || Display == Draft ? Describe(Draft)
+            : $"临时草稿\n{Describe(Draft)}\n\n当前展示\n{Describe(Display)}";
+        public bool HasSeparateDisplay => Display is not null && Display != Draft;
+    }
     public IReadOnlyList<TemporaryItem> TemporaryItems
     {
         get
         {
-            if (TemporaryEntry || _temporaryBook is not { } book || _liveSelected?.LiveChoice is not { } choice) return [];
+            if (TemporaryEntry || _temporaryBook is not { } book || _liveSelected?.LiveChoice is not { } choice ||
+                _liveWorkspace is not { } target || _liveContext is not { SupportsPublication: true } context ||
+                book.Scope.Date != target.Scope.Date || _liveScreen != _noticeScreen) return [];
             return book.Drafts.Concat(book.Displays.Select(d => d.Draft)).DistinctBy(d => d.SubjectId)
-                .Select(d => new TemporaryItem(d, $"带入{d.SubjectId.Replace("local:", "", StringComparison.Ordinal)} → {choice.Subject} · {choice.Target}   {d.Body}"))
+                .Select(d => new TemporaryItem(book.Scope, d, book.Displays.FirstOrDefault(x => x.Choice.SubjectId == d.SubjectId)?.Draft,
+                    target.Scope, choice, context.CredentialVersion))
+                .OrderByDescending(item => item.Draft.SubjectId == _requestedTemporarySubject)
+                .ThenByDescending(item => item.Subject == choice.Subject)
                 .ToArray();
         }
     }
-    public bool CanImportTemporary => ShowLocalActions && !TemporaryEntry && !HasLiveJob && CanEditLiveDraft &&
-        !HasSelectedLiveDraft && _liveSelected?.LiveChoice is { } selected &&
-        !_liveWorkspace!.Displays.Any(d => SameLiveDestination(d.Choice, selected)) && TemporaryItems.Count > 0;
+    public bool ShowTemporaryItems => ShowLocalActions && !ShowLocalReview && !TemporaryEntry && !HasLiveJob &&
+        CanEditLiveDraft && TemporaryItems.Count > 0;
+    public bool HasMoreTemporaryItems => ShowTemporaryItems && TemporaryItems.Count > 1;
+    public string TemporaryListLabel => _showAllTemporary ? "收起其他临时作业" : $"查看全部临时作业（{TemporaryItems.Count}）";
+    public IEnumerable<TemporaryItem> VisibleTemporaryItems => _showAllTemporary ? TemporaryItems : TemporaryItems.Take(1);
+    private LocalDisplay? ImportTargetDisplay => _liveSelected?.LiveChoice is { } selected
+        ? _liveWorkspace?.Displays.FirstOrDefault(d => SameLiveDestination(d.Choice, selected)) : null;
+    public bool CanImportTemporary => ShowTemporaryItems && !HasSelectedLiveDraft && ImportTargetDisplay is null;
+    public string TemporaryDestinationText
+    {
+        get
+        {
+            if (_liveSelected?.LiveChoice is not { } choice) return "";
+            if (DraftFor(choice) is { } draft) return Describe(draft);
+            if (ImportTargetDisplay is not { } display) return "";
+            if (display.CredentialVersion != _liveContext?.CredentialVersion) return "请重新核对班级。";
+            if (NeedsManualCheck(display)) return "学校已接收，请先在作业板核实。";
+            return display.Accepted ? $"学校已接收，等待作业板更新\n{Describe(display.Draft)}" : Describe(display.Draft);
+        }
+    }
 
     private void ImportTemporary(TemporaryItem item)
     {
@@ -248,7 +292,8 @@ internal sealed partial class BoardViewModel
             nameof(PreferLocalDisplay), nameof(HasLocalDisplay), nameof(DisplayLocalLabel), nameof(LocalHelp), nameof(ComparisonHeading),
             nameof(ShowDraftReviewAction), nameof(ComparisonLocalLabel), nameof(ComparisonLocal), nameof(ComparisonSchool),
             nameof(RetryReview), nameof(ComparisonAction), nameof(ComparisonHint), nameof(ShowComparisonDeadlineWarning),
-            nameof(TemporaryItems), nameof(CanImportTemporary) })
+            nameof(TemporaryEntry), nameof(TemporaryHelp), nameof(TemporaryItems), nameof(ShowTemporaryItems), nameof(CanImportTemporary),
+            nameof(TemporaryDestinationText), nameof(VisibleTemporaryItems), nameof(HasMoreTemporaryItems), nameof(TemporaryListLabel) })
             Changed(property);
     }
 }

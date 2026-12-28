@@ -15,7 +15,7 @@ internal static partial class DesktopChecks
     {
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
-        AppBuilder.Configure(() => new App { Profile = output }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = output }).UseBoardDesktop().SetupWithoutStarting();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var checks = new List<string>();
         string? error = null;
@@ -108,7 +108,7 @@ internal static partial class DesktopChecks
     {
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
-        AppBuilder.Configure(() => new App { Profile = output }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = output }).UseBoardDesktop().SetupWithoutStarting();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var checks = new List<string>();
         string? error = null;
@@ -234,7 +234,7 @@ internal static partial class DesktopChecks
     {
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
-        AppBuilder.Configure(() => new App { Profile = output }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = output }).UseBoardDesktop().SetupWithoutStarting();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var checks = new List<string>();
         string? error = null;

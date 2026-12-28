@@ -78,7 +78,7 @@ internal static partial class DesktopChecks
             Profile = profile,
             EntryPreview = preview,
             StartupPolicy = StartupLoginPolicy.BoardOnly
-        }).UsePlatformDetect().SetupWithLifetime(desktop);
+        }).UseBoardDesktop().SetupWithLifetime(desktop);
         Dispatcher.UIThread.Post(async () =>
         {
             try

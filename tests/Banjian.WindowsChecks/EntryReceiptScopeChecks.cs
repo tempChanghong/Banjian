@@ -19,7 +19,7 @@ internal static partial class DesktopChecks
         output = Path.GetFullPath(output);
         Directory.CreateDirectory(output);
         var builder = AppBuilder.Configure(() => new App { Profile = output });
-        if (configure is null) builder.UsePlatformDetect().SetupWithoutStarting();
+        if (configure is null) builder.UseBoardDesktop().SetupWithoutStarting();
         else configure(builder).SetupWithoutStarting();
         using var stop = new CancellationTokenSource();
         var checks = new List<string>();

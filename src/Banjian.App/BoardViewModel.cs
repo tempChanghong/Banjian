@@ -389,6 +389,11 @@ internal sealed partial class BoardViewModel : ViewState
         // A reopened editor may have exactly the same workspace, subject and target.
         _entrySession++;
         _comparison = null;
+        if (section == Section.Board)
+        {
+            _requestedTemporarySubject = null;
+            _showAllTemporary = false;
+        }
         _section = section;
         SetPickingExisting(section == Section.BoardPicker);
         Changed(nameof(PickerReturnLabel));

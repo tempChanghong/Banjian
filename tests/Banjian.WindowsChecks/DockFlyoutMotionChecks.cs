@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Avalonia;
+using Banjian;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -30,7 +31,7 @@ internal static partial class DesktopChecks
         var captureEvents = new Dictionary<string, DateTimeOffset>();
         MainWindow? current = null;
         string? error = "The dock motion checks did not finish.";
-        AppBuilder.Configure(() => new Banjian.App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new Banjian.App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

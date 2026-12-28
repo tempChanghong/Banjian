@@ -14,7 +14,7 @@ internal static partial class DesktopChecks
     {
         Directory.CreateDirectory(output);
         string profile = Path.Combine(output, "offline-" + Guid.NewGuid().ToString("N"));
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         using var stop = new CancellationTokenSource();
         var checks = new List<string>();
         string? error = null;

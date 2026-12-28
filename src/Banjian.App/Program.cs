@@ -9,6 +9,9 @@ internal static class Program
 {
     internal const int StudyEditAlreadyRunningExitCode = 3;
 
+    internal static AppBuilder UseBoardDesktop(this AppBuilder builder) =>
+        builder.UsePlatformDetect().With(BoardTypography.FontOptions);
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -83,7 +86,7 @@ internal static class Program
                 IsAlternateProfile = ComputeProfileMutexName(profile) != ComputeProfileMutexName(DefaultProfile()),
                 StartupPolicy = boardOnlyPreview ? StartupLoginPolicy.BoardOnly : StartupLoginPolicy.Auto
             })
-            .UsePlatformDetect().With(BoardTypography.FontOptions)
+            .UseBoardDesktop()
             .StartWithClassicDesktopLifetime([]);
     }
 
@@ -96,7 +99,7 @@ internal static class Program
         {
             var session = StudyCompanionSession.ReadAsync(input, deadline.Token).GetAwaiter().GetResult();
             return AppBuilder.Configure(() => new App { Profile = "", StudyCompanion = session })
-                .UsePlatformDetect().With(BoardTypography.FontOptions)
+                .UseBoardDesktop()
                 .StartWithClassicDesktopLifetime([]);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
@@ -131,7 +134,7 @@ internal static class Program
                 StudyEdit = editSession,
                 StartupPolicy = StartupLoginPolicy.Auto
             })
-            .UsePlatformDetect().With(BoardTypography.FontOptions)
+            .UseBoardDesktop()
             .StartWithClassicDesktopLifetime([]);
     }
 

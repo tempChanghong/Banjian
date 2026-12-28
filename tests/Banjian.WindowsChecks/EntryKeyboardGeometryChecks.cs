@@ -42,7 +42,7 @@ internal static partial class DesktopChecks
         nint foreground = GetForegroundWindow();
         string? failure = "Input pane checks did not finish.";
         MainWindow? window = null;
-        AppBuilder.Configure(() => new App { Profile = profile }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = profile }).UseBoardDesktop().SetupWithoutStarting();
         Dispatcher.UIThread.Post(async () =>
         {
             try

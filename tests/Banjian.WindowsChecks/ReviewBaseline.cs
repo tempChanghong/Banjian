@@ -16,7 +16,7 @@ internal static partial class DesktopChecks
     {
         Directory.CreateDirectory(output);
         string root = Path.Combine(output, "review-" + Guid.NewGuid().ToString("N"));
-        AppBuilder.Configure(() => new App { Profile = root }).UsePlatformDetect().SetupWithoutStarting();
+        AppBuilder.Configure(() => new App { Profile = root }).UseBoardDesktop().SetupWithoutStarting();
         var observations = new Dictionary<string, object>();
         var checks = new List<string>();
         string? error = null;
@@ -130,6 +130,11 @@ internal static partial class DesktopChecks
                 }
                 feed.LosePostResponse = false;
                 await Invoke(retry);
+                await WaitForNotice(() => model.RetryReview && !model.HasLiveJob);
+                Require(feed.Attempts.Length == 1 && model.ComparisonHeading.Contains("数学") &&
+                        model.ComparisonLocal.Contains("整理数学错题") && !model.ComparisonLocal.Contains("语文草稿"),
+                    "Retry waits for review of the original math submission before sending anything", checks);
+                await Invoke(Named<Button>(window, "AppendLocal"));
                 await WaitForNotice(() => feed.Attempts.Length == 2);
                 if (verify)
                 {

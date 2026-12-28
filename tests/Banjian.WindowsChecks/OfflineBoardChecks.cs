@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Banjian;
@@ -16,15 +17,17 @@ internal static partial class DesktopChecks
         using var feed = new EntryReceiptFeed { Offline = true };
         using var http = new HttpClient(feed, disposeHandler: false);
         var clock = new DeadlineClock(new DateOnly(2028, 2, 29));
-        BoardViewModel Start()
+        BoardViewModel Start(string? folder = null)
         {
-            var m = new BoardViewModel(profile, new SchoolNoticeClient(http), null, clock,
+            var m = new BoardViewModel(folder ?? profile, new SchoolNoticeClient(http), null, clock,
                 startup: new StartupSchoolContext(StartupLoginPolicy.Auto, () => null));
             m.StartNotices();
             return m;
         }
 
         await CheckWindow();
+        CheckCacheFailures();
+        CheckTemporaryMidnight();
         await CheckDraftIntent();
         CheckInterruptedImport();
         var model = Start();
@@ -303,6 +306,126 @@ internal static partial class DesktopChecks
             view.StopNotices();
         }
 
+        void CheckCacheFailures()
+        {
+            var folder = Path.Combine(output, "offline-cache");
+            new SchoolNoticeProfile(folder).Save(login);
+            var session = login.Session!;
+            var catalogue = new SchoolEntryContext(session.SchoolId, "term", session.BindingId, "room", 1,
+                [new("math", "数学", "room", "一班", false)]);
+            var view = Start(folder);
+            Require(view.TemporaryEntry && view.TemporaryHelp.Contains("还没有学校科目") && view.SingleLiveTargetSuffix == "",
+                "A first offline login without a catalogue has no empty separator or corruption warning", checks);
+            view.StopNotices();
+            SchoolEntryContextCache.Save(folder, login.Origin, session, catalogue);
+            var path = Directory.GetFiles(Path.Combine(folder, "school-homework"), "targets-*.json").Single();
+            void Unverified()
+            {
+                view = Start(folder);
+                view.OpenEntryCommand.Execute(null);
+                view.SelectLiveSubjectCommand.Execute(view.LiveSubjects.Single(s => s.Name == "数学"));
+                view.EditorText = "仅本机";
+                Require(view.TemporaryEntry && view.TemporaryHelp.Contains("无法核实") &&
+                        !view.CanPublishLive && view.DisplayLocalCommand.CanExecute(null),
+                    "An unreadable catalogue permits local work only and reports the uncertainty", checks);
+                view.CloseEntryCommand.Execute(null);
+                view.StopNotices();
+            }
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) Unverified();
+            File.WriteAllText(path, "{");
+            Unverified();
+            Require(File.ReadAllText(path) == "{", "A damaged cache is preserved for recovery", checks);
+            SchoolEntryContextCache.Save(folder, login.Origin, session, catalogue with { BindingId = "foreign" });
+            Unverified();
+            SchoolEntryContextCache.Save(folder, login.Origin, session, catalogue with { SupportsPublication = false, Choices = [] });
+            view = Start(folder);
+            Require(!view.TemporaryEntry && !view.ShowNewEntryAction && !view.ShowBoardRecovery && !view.CanPublishLive,
+                "An explicit withdrawal still takes priority over local recovery and a broken catalogue", checks);
+            view.StopNotices();
+        }
+
+        void CheckTemporaryMidnight()
+        {
+            var folder = Path.Combine(output, "offline-midnight");
+            new SchoolNoticeProfile(folder).Save(login);
+            var session = login.Session!;
+            var date = new DateOnly(2028, 2, 29);
+            void Seed(SchoolScreenSession owner, string text)
+            {
+                var local = SchoolEntryContextCache.LocalCatalogue(login.Origin, owner);
+                var choice = local.Choices.Single(c => c.Subject == "数学");
+                var source = new SchoolEntryWorkspace(folder, local.Scope(new Uri(login.Origin), date));
+                var draft = new SchoolEntryDraft(choice.SubjectId, choice.TargetId, text, "", "", "");
+                source.Stage(draft, choice);
+                source.Display(choice, 1);
+                source.Stage(draft with { Body = text + "草稿" }, choice);
+                source.Flush();
+            }
+            Seed(session, "昨天");
+            Seed(session with { Token = "other" }, "其他会话");
+            var view = Start(folder);
+            clock.Elapsed = TimeSpan.FromDays(3);
+            view.RefreshSchoolDate();
+            Require(view.AllCards.Count == 0 && view.RecoveryItems is [{ Temporary: true }],
+                "Midnight keeps yesterday's local item discoverable without showing it on today's board", checks);
+            view.StopNotices();
+            SchoolEntryChoice a = new("math", "数学", "a", "A 组", true), b = new("math", "数学", "b", "B 组", true);
+            var local = SchoolEntryContextCache.LocalCatalogue(login.Origin, session);
+            var today = new SchoolEntryWorkspace(folder, local.Scope(new Uri(login.Origin), date.AddDays(3)));
+            var other = local.Choices.First();
+            var before = Directory.GetFiles(Path.Combine(folder, "school-homework"));
+            today.Stage(new(other.SubjectId, other.TargetId, "今天", "", "", ""), other);
+            today.Flush();
+            string damaged = Directory.GetFiles(Path.Combine(folder, "school-homework")).Except(before).Single();
+            File.WriteAllText(damaged, "{");
+            var catalogue = new SchoolEntryContext(session.SchoolId, "term", session.BindingId, "room", 1, [a, b]);
+            SchoolEntryContextCache.Save(folder, login.Origin, session, catalogue);
+            var book = new SchoolEntryWorkspace(folder, catalogue.Scope(new Uri(login.Origin), date));
+            var pending = new SchoolEntryDraft(b.SubjectId, b.TargetId, "学校已收到的内容", "", "", "");
+            book.Stage(pending, b);
+            book.Display(b, 1);
+            book.Accept(book.Queue(b, pending).RequestId, acceptedAt: clock.GetUtcNow());
+            view = Start(folder);
+            var item = view.RecoveryItems.Single();
+            Require(item.Scope.Date == date && File.ReadAllText(damaged) == "{",
+                "A broken current-day temporary file cannot hide intact work from another date", checks);
+            view.OpenRecovery(item);
+            Require(item.Scope.Date == date && view.EntryOpen && view.HasMultipleLiveTargets && !view.CanImportTemporary &&
+                    view.AllCards.Count(card => card.Body == "昨天") == 1, "Recovery returns to the source day and never guesses a course group", checks);
+            view.SelectLiveChoiceCommand.Execute(view.LiveTargets.Last());
+            Require(!view.CanImportTemporary && view.TemporaryDestinationText.Contains(pending.Body),
+                "A received display waiting for its feed is compared without enabling overwrite", checks);
+            view.SelectLiveChoiceCommand.Execute(view.LiveTargets.First());
+            var offer = view.TemporaryItems.Single();
+            Require(view.CanImportTemporary && offer.HasSeparateDisplay && offer.Draft.Body == "昨天草稿" &&
+                    offer.Display?.Body == "昨天" && offer.Label.Contains("2月29日"), "The offer distinguishes the latest draft and the displayed copy", checks);
+            view.EditorText = "另一份";
+            view.ImportLocalCommand.Execute(offer);
+            Require(!view.CanImportTemporary && view.ShowTemporaryItems && view.EditorText == "另一份" &&
+                    view.TemporaryItems.Single() == offer, "An existing draft stays available for comparison and cannot be overwritten", checks);
+            view.CloseEntryCommand.Execute(null);
+            view.StopNotices();
+            view = Start(folder);
+            Require(view.RecoveryItems.Count == 2 && view.RecoveryItems.Count(i => i.Temporary) == 1 &&
+                    feed.Attempts.Length == 0, "Both drafts survive restart without exposing a different session or publishing", checks);
+            view.StopNotices();
+            var prior = new SchoolEntryWorkspace(folder, local.Scope(new Uri(login.Origin), date));
+            prior.Stage(new(other.SubjectId, other.TargetId, "语文临时草稿", "", "", ""), other);
+            prior.Flush();
+            view = Start(folder);
+            view.OpenRecovery(view.RecoveryItems.Single(i => i.Temporary && i.SubjectLabel == other.Subject));
+            view.SelectLiveSubjectCommand.Execute(view.LiveSubjects.Single());
+            view.SelectLiveChoiceCommand.Execute(view.LiveTargets.First());
+            Require(view.HasMoreTemporaryItems && view.VisibleTemporaryItems.Single().Subject == other.Subject,
+                "The requested source stays first even when a different subject name matches the destination", checks);
+            view.ToggleTemporaryListCommand.Execute(null);
+            Require(view.VisibleTemporaryItems.Count() == 2 && view.EditorText == "另一份",
+                "More temporary subjects expand in place without replacing the editor", checks);
+            view.CloseEntryCommand.Execute(null);
+            view.StopNotices();
+            clock.Elapsed = TimeSpan.Zero;
+        }
+
         async Task CheckWindow()
         {
             var folder = Path.Combine(output, "offline-window-" + Guid.NewGuid().ToString("N"));
@@ -331,6 +454,26 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => view.LiveSubjects.Count == 2);
                 await Invoke(Named<Button>(board, "OpenEntry"));
                 await Invoke(SubjectButton(board, "数学"));
+                await WaitForLayout();
+                var offers = Named<ItemsControl>(board, "TemporaryOffers");
+                var editor = Named<TextBox>(board, "LiveAssignmentEditor");
+                Require(offers.IsEffectivelyVisible && offers.TranslatePoint(default, board) is { Y: >= 0 and < 500 } top &&
+                        top.Y < editor.TranslatePoint(default, board)!.Value.Y, "The local offer precedes the body on a compact screen", checks);
+                await Snapshot(board, output, "offline-import.png");
+                editor.Text = "现有内容";
+                await WaitForLayout();
+                var compare = offers.GetVisualDescendants().OfType<Expander>().Single();
+                Require(compare.IsEffectivelyVisible && !view.CanImportTemporary, "The comparison replaces import when the target is occupied", checks);
+                compare.IsExpanded = true;
+                await WaitForLayout();
+                editor.Text = "现有内容二";
+                await WaitForLayout();
+                var texts = compare.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToArray();
+                Require(texts.Any(t => t?.Contains("临时作业") == true) && texts.Contains("现有内容二"),
+                    "Both versions remain readable including further edits", checks);
+                await Snapshot(board, output, "offline-comparison.png");
+                editor.Text = "";
+                await WaitForLayout();
                 await Invoke(board.GetVisualDescendants().OfType<Button>().Single(b =>
                     b.IsEffectivelyVisible && b.CommandParameter is BoardViewModel.TemporaryItem));
                 await Invoke(Named<Button>(board, "LivePublish"));
@@ -338,6 +481,7 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 Require(Named<Button>(board, "AppendLocal").IsEffectivelyEnabled && feed.Attempts.Length == 0,
                     "The native same-window review opens before even an uncontested append", checks);
+                await Snapshot(board, output, "offline-review.png");
                 clock.Elapsed += TimeSpan.FromMinutes(5);
                 view.RefreshSchoolDate();
                 await WaitForLayout();
