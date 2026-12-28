@@ -364,6 +364,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
         Changed(nameof(DetailReadOnlyReason));
+        Changed(nameof(ShowWaitingActions));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -373,6 +374,7 @@ internal sealed partial class BoardViewModel : ViewState
         AcknowledgeDetailUpdate();
         _readingPreparations = false;
         Detail = null;
+        Changed(nameof(ShowWaitingActions));
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
@@ -457,6 +459,7 @@ internal sealed partial class BoardViewModel : ViewState
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
         Changed(nameof(DetailReadOnlyReason));
+        Changed(nameof(ShowWaitingActions));
         Changed(nameof(Detail));
         if (refreshed is null) Changed(nameof(HasDetail));
     }

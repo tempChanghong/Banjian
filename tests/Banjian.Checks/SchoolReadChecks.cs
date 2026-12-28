@@ -90,10 +90,23 @@ internal static class SchoolReadChecks
             board.Assignments.Single(a => a.Id == "first").CourseGroups == "实验 A 班" &&
             board.Assignments.Single(a => a.Id == "second").CourseGroups == "",
             "one publication across two targets is distinct from another publication of the same subject");
+        var target = new SchoolEntryChoice("math", "数学", "group", "实验 A 班", true);
+        var waiting = new LocalDisplay(target, new("math", "group", "复习本章", "", "", ""), 1,
+            Guid.NewGuid(), Accepted: true) { PublicationId = "first" };
+        Require(waiting.IsResolvedBy(board) && !(waiting with { PublicationId = "second" }).IsResolvedBy(board) &&
+            !(waiting with { PublicationId = null }).IsResolvedBy(board) &&
+            !(waiting with { Choice = target with { SubjectId = "physics" } }).IsResolvedBy(board),
+            "matching requires the publication, subject and target, even without revision metadata");
+        string complete = response;
+        response = BoardResponse([Assignment("first", "{}").Replace("PUBLISHED", "WITHDRAWN")])
+            .Replace("[\"class\"]", "[\"class\",\"group\"]");
+        var withdrawn = await Read();
+        Require(withdrawn.Assignments.Length == 0 && withdrawn.WithdrawnIds.Contains("first") &&
+            waiting.IsResolvedBy(withdrawn) && waiting.IsResolvedBy(board with { WorkspaceIds = new HashSet<string> { "class" } }),
+            "explicit withdrawal or a removed class takes precedence over waiting");
         Require(board.Preparations is [{ PublicationId: "prior", SingleWorkspaceId: "class" },
                 { PublicationId: "first", CourseGroups: "实验 A 班", SingleWorkspaceId: null }],
             "cross-day list excludes expired, unpublished and out-of-scope materials without adding homework");
-        string complete = response;
         string marker = Assignment("marker", """{"kind":"NO_HOMEWORK","version":1}""")
             .Replace("课堂作业", "今日无作业").Replace("复习本章", "本日该科目无作业。");
         string work = Assignment("task", """{"correctionReason":"第七题改为第八题"}""");

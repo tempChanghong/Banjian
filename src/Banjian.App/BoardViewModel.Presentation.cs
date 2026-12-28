@@ -175,6 +175,7 @@ internal sealed partial class BoardViewModel
     internal void RefreshSchoolDate()
     {
         if (!_schoolNotices || _noticeScreen is null) return;
+        if (_nextDisplayCheck <= _schoolClock.GetUtcNow()) UpdateBoard();
         // A deadline can expire while the teacher is still typing, without a draft change.
         if (ShowLiveComposer && _lastDueBeforeNow != IsNewSchoolEntryDueBeforeNow) UpdateLiveEntry();
         DateOnly today = SchoolToday;

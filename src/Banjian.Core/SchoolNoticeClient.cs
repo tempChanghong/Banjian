@@ -46,6 +46,13 @@ public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assig
 {
     public IReadOnlyList<SchoolPreparation> Preparations { get; init; } = [];
     public bool IncludesPreparations { get; init; }
+    public IReadOnlySet<string> WorkspaceIds { get; init; } = new HashSet<string>();
+    public IReadOnlyDictionary<string, string[]> AssignmentTargets { get; init; } = new Dictionary<string, string[]>();
+    public IReadOnlySet<string> WithdrawnIds { get; init; } = new HashSet<string>();
+
+    public bool MatchesTarget(SchoolAssignment assignment, SchoolEntryChoice choice) =>
+        assignment.SubjectId == choice.SubjectId && AssignmentTargets.TryGetValue(assignment.Id, out var targets) &&
+        targets.Contains(choice.TargetId, StringComparer.Ordinal);
     public DateTimeOffset ObservedAt { get; init; } = GeneratedAt;
 }
 
@@ -99,6 +106,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         var notices = new List<SchoolNotice>();
         var assignments = new List<SchoolAssignment>();
         var visibleTargets = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var withdrawn = new HashSet<string>(StringComparer.Ordinal);
         var preparations = new List<(SchoolPreparation Item, DateTimeOffset Published)>();
         bool? includesPreparations = null;
         int? expectedCount = null;
@@ -159,7 +167,9 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                 string id = RequiredString(item, "id");
                 if (++rows > PageSize || !seen.Add(id)) throw new InvalidDataException("作业板分页重复或超限。");
                 lastId = id;
-                if (RequiredString(item, "status") != "PUBLISHED") continue;
+                string status = RequiredString(item, "status");
+                if (status == "WITHDRAWN") withdrawn.Add(id);
+                if (status != "PUBLISHED") continue;
                 string type = RequiredString(item, "type");
                 if (type == "NOTICE" && ReadNotice(item, id, scope) is { } notice)
                     notices.Add(notice);
@@ -204,6 +214,9 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                 {
                     ObservedAt = estimate,
                     IncludesPreparations = extended,
+                    WorkspaceIds = pageScope,
+                    AssignmentTargets = visibleTargets,
+                    WithdrawnIds = withdrawn,
                     Preparations = preparations.Where(p => p.Published <= generatedAt).Select(p => p.Item)
                         .OrderBy(p => p.Date).ThenBy(p => p.BoardDate).ThenBy(p => p.PublicationId, StringComparer.Ordinal).ToArray()
                 };

@@ -38,11 +38,15 @@ internal static partial class DesktopChecks
         Math();
         model.EditorText = "第一题";
         model.OptionalText = "第二题";
+        model.BringText = "实验记录本";
+        model.BringDateText = "2028-03-01";
         Require(!model.CanPublishLive && model.DisplayLocalCommand.CanExecute(null),
             "Temporary targets are not school destinations", checks);
         model.DisplayLocalCommand.Execute(null);
         Require(model.AllCards.Single() is { Body: "第一题", Optional: "第二题", Group: "仅本机" },
             "Offline display includes the optional assignment", checks);
+        Require(model.PreparationCount == 1 && model.PreparationDetail?.PreparationRows?.Single() is
+            { Items: "实验记录本", Source: "仅本机" }, "The offline checklist identifies its local source", checks);
         model.StopNotices();
         model = Start();
         Require(model.AllCards.Single().Body == "第一题", "A cold restart restores the local display", checks);
@@ -103,13 +107,60 @@ internal static partial class DesktopChecks
         await WaitForNotice(() => !model.HasLiveJob);
         Require(feed.Attempts.Length == 1 && model.ShowLiveRecovery && model.AllCards.Any(c => c.Group.Contains("待核实")),
             "A lost reply preserves the visible assignment and original request ID", checks);
-        feed.BoardResponse = null;
-        feed.ShowPublishedAssignments = true;
-        feed.Receipt = EntryReceiptOutcome.Accepted;
+        feed.Receipt = EntryReceiptOutcome.Missing;
         model.VerifyLiveCommand.Execute(model.LiveRecovery);
+        await WaitForNotice(() => !model.HasLiveJob);
+        feed.FeedStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+        model.RetryLiveCommand.Execute(model.LiveRecovery);
+        model.RetryLiveCommand.Execute(model.LiveRecovery);
+        await WaitForNotice(() => !model.HasLiveJob);
+        Require(model.LiveRecovery?.LiveOperation?.RequestId == feed.Attempts.Single().RequestId && !model.ShowLocalReview,
+            "An unavailable board keeps the original request pending without a POST", checks);
+        feed.FeedStatus = System.Net.HttpStatusCode.OK;
+        remote = "再次修改";
+        model.RetryLiveCommand.Execute(model.LiveRecovery);
+        model.RetryLiveCommand.Execute(model.LiveRecovery);
+        await WaitForNotice(() => !model.HasLiveJob);
+        Require(model.RetryReview && model.ComparisonSchool.Contains(remote) && feed.Attempts.Length == 1,
+            "Retry re-reads the original destination and requires review after an edit", checks);
+        feed.BoardResponse = null;
+        model.AppendLocalCommand.Execute(null);
+        await WaitForNotice(() => !model.HasLiveJob);
+        Require(model.RetryReview && !model.ComparisonSchool.Contains(remote) && feed.Attempts.Length == 1,
+            "Withdrawal during review invalidates the retry confirmation", checks);
+        feed.Receipt = EntryReceiptOutcome.Accepted;
+        model.AppendLocalCommand.Execute(null);
+        await WaitForNotice(() => !model.HasLiveJob && model.AllCards.Any(c => c.Group.Contains("学校已接收")));
+        Require(feed.Attempts.Length == 1 && !model.ShowLiveRecovery && model.PreparationCount == 1,
+            "A late receipt stops retry even when the school board is still empty", checks);
+        model.StopNotices();
+        model = Start();
+        await WaitForNotice(() => model.LiveSubjects.Count == 2 && model.AllCards.Count == 1);
+        Require(model.AllCards.Single() is { Body: "只改草稿", Group: "学校已接收，正在核对作业板" },
+            "An empty successful read after restart does not retire the accepted display", checks);
+        clock.Elapsed += TimeSpan.FromMinutes(3);
+        model.RefreshSchoolDate();
+        model.OpenCardCommand.Execute(model.AllCards.Single());
+        Require(model.ShowWaitingActions && !model.AllCards.Single().Body.Contains("只改草稿") &&
+            model.PreparationCount is null or 0, "Ambiguous stale content expires into a manual check", checks);
+        model.CloseDetailCommand.Execute(null);
+        feed.BoardResponse = date => new
+        {
+            boardDate = date, generatedAt = DateTimeOffset.UtcNow, workspaceIds = new[] { "room" },
+            nextAfterId = (string?)null, items = new[] { new
+            {
+                id = feed.Attempts.Single().RequestId.ToString("N"), status = "PUBLISHED", type = "ASSIGNMENT",
+                boardDate = date, title = "学校", content = "只改草稿", subject = new { id = "math", name = "数学" },
+                contentJson = new { preparation = new { text = "实验记录本", date = "2028-03-01" } },
+                publishAt = timestamp,
+                targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } }
+            } }
+        };
+        model.RefreshNoticesCommand.Execute(null);
         await WaitForNotice(() => !model.HasLiveJob && model.AllCards.Count == 1 && model.AllCards[0].Group == "");
-        Require(feed.Attempts.Length == 1 && model.AllCards.Single().Body == "只改草稿",
-            "A matching receipt and fresh school feed retire the display without resending", checks);
+        Require(feed.Attempts.Length == 1 && model.AllCards.Single().Body == "只改草稿" &&
+            model.PreparationDetail?.PreparationRows is [{ Source: "学校", Items: "实验记录本" }],
+            "A matching feed replaces both display and reminder once without resending", checks);
         model.StopNotices();
         feed.Offline = true;
         model = Start();
@@ -205,11 +256,50 @@ internal static partial class DesktopChecks
             view.SelectLiveChoiceCommand.Execute(view.LiveTargets.Single());
             Require(view.CanEditLiveDraft && view.EditorText == "尚未上屏。" && view.PreferLocalDisplay &&
                 !view.HasLocalDisplay && connection.Attempts.Length == 0, "Reconfirming the class restores only the draft", checks);
+            view.DueAtText = HomeworkQuickDeadlines.FormatUtcIso(time.GetUtcNow().AddMinutes(2));
             view.ReviewLocalCommand.Execute(null);
+            await WaitForNotice(() => view.ShowLocalReview && !view.HasLiveJob);
+            time.Elapsed += TimeSpan.FromMinutes(5);
+            view.RefreshSchoolDate();
+            Require(view.ShowComparisonDeadlineWarning && !view.AppendLocalCommand.CanExecute(null),
+                "Review explains an expired deadline and disables append", checks);
+            view.CloseEntryCommand.Execute(null);
+            Require(view.EditorText == "尚未上屏。" && connection.Attempts.Length == 0,
+                "Returning to correct the time retains the full draft", checks);
+            view.DueAtText = "";
+            view.DisplayLocalCommand.Execute(null);
+            OpenMath(view);
+            view.PublishLiveCommand.Execute(null);
             await WaitForNotice(() => view.ShowLocalReview && !view.HasLiveJob);
             view.AppendLocalCommand.Execute(null);
             await WaitForNotice(() => !view.HasLiveJob);
             Require(connection.Attempts.Length == 1, "Only explicit append sends one request", checks);
+            view.StopNotices();
+            view = Launch();
+            await WaitForNotice(() => view.LiveSubjects.Count == 2);
+            OpenMath(view);
+            view.VerifyLiveCommand.Execute(view.LiveRecovery);
+            await WaitForNotice(() => !view.HasLiveJob);
+            connection.LosePostResponse = false;
+            view.RetryLiveCommand.Execute(view.LiveRecovery);
+            view.RetryLiveCommand.Execute(view.LiveRecovery);
+            view.RetryLiveCommand.Execute(view.LiveRecovery);
+            await WaitForNotice(() => !view.HasLiveJob);
+            Require(connection.Attempts.Length == 2 && connection.Attempts[0] == connection.Attempts[1] &&
+                !view.ShowLiveRecovery && !view.ShowLocalReview,
+                "An unchanged review survives restart and repeat taps only resend the original ID and body once", checks);
+            var stored = new SchoolEntryWorkspace(folder, oldScope);
+            var originalId = connection.Attempts[0].RequestId;
+            Require(stored.Displays.Single() is { Accepted: true } accepted && accepted.RequestId == originalId &&
+                accepted.PublicationId == originalId.ToString("N") && stored.Results.Single().PublicationId == accepted.PublicationId,
+                "Direct success persists both IDs for reconciliation", checks);
+            time.Elapsed += TimeSpan.FromMinutes(3);
+            view.RefreshSchoolDate();
+            view.OpenCardCommand.Execute(view.AllCards.Single());
+            view.DismissWaitingCommand.Execute(view.Detail);
+            Require(view.AllCards.Count == 0 && !view.HasDetail && connection.Attempts.Length == 2 &&
+                new SchoolEntryWorkspace(folder, oldScope).Results.Single().State == SchoolEntryState.Saved,
+                "Dismissing the local reminder never withdraws or resends an accepted assignment", checks);
             view.StopNotices();
         }
 
@@ -223,6 +313,7 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(board, "OpenEntry"));
                 await Invoke(SubjectButton(board, "数学"));
                 Named<TextBox>(board, "LiveAssignmentEditor").Text = "临时作业";
+                view.DueAtText = HomeworkQuickDeadlines.FormatUtcIso(clock.GetUtcNow().AddMinutes(2));
                 await WaitForLayout();
                 await Invoke(Named<Button>(board, "DisplayLocalPrimary"));
                 Require(view.AllCards.Single().Body == "临时作业" && !view.EntryOpen,
@@ -247,10 +338,18 @@ internal static partial class DesktopChecks
                 await WaitForLayout();
                 Require(Named<Button>(board, "AppendLocal").IsEffectivelyEnabled && feed.Attempts.Length == 0,
                     "The native same-window review opens before even an uncontested append", checks);
+                clock.Elapsed += TimeSpan.FromMinutes(5);
+                view.RefreshSchoolDate();
+                await WaitForLayout();
+                await Invoke(Named<Button>(board, "EditComparisonDeadline"));
+                await WaitForLayout();
+                Require(Named<Button>(board, "LiveCustomDeadline").IsFocused && view.EditorText == "临时作业" &&
+                    feed.Attempts.Length == 0, "Correct time returns focus directly to the deadline without publishing", checks);
             }
             finally
             {
                 board.Close();
+                clock.Elapsed = TimeSpan.Zero;
                 feed.Offline = true;
             }
         }

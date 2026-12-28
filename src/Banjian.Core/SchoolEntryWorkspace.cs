@@ -6,11 +6,24 @@ namespace Banjian.Core;
 public enum SchoolEntryState { Unsent, Pending, Saved, Rejected }
 
 public sealed record SchoolEntryOperation(Guid RequestId, SchoolEntryDraft Draft, SchoolEntryChoice Choice, SchoolEntryState State,
-    bool Recovered = false, string Error = "");
+    bool Recovered = false, string Error = "")
+{
+    public string? PublicationId { get; init; }
+    public string? ReviewFingerprint { get; init; }
+}
 
 // A deliberate display copy. Autosave can change the editor without exposing unfinished text.
 public sealed record LocalDisplay(SchoolEntryChoice Choice, SchoolEntryDraft Draft, long CredentialVersion,
-    Guid Id, bool Accepted = false);
+    Guid Id, bool Accepted = false)
+{
+    public Guid? RequestId { get; init; }
+    public string? PublicationId { get; init; }
+    public DateTimeOffset? AcceptedAt { get; init; }
+
+    public bool IsResolvedBy(SchoolBoardSnapshot board) => Accepted &&
+        (!board.WorkspaceIds.Contains(Choice.TargetId) || PublicationId is { } id &&
+            (board.WithdrawnIds.Contains(id) || board.Assignments.Any(a => a.Id == id && board.MatchesTarget(a, Choice))));
+}
 
 public sealed record TemporaryTransfer(Guid Id, SchoolEntryScope Destination, string SubjectId);
 public sealed record DraftDestination(string SubjectId, string TargetId, long CredentialVersion, bool LocalOnly);
@@ -169,7 +182,8 @@ public sealed class SchoolEntryWorkspace
             Destination(choice) is { } prior && prior.CredentialVersion != credentialVersion)
             throw new InvalidDataException("请先核对作业内容和提交状态。");
         var previous = Displays.SingleOrDefault(d => IsTarget(d.Draft, choice));
-        var display = new LocalDisplay(choice, draft, credentialVersion, previous?.Id ?? Guid.NewGuid());
+        var display = new LocalDisplay(choice, draft, credentialVersion,
+            previous is { Accepted: false } ? previous.Id : Guid.NewGuid());
         Save(_state with { Displays = [..Displays.Where(d => d != previous), display],
             Destinations = WithDestination(choice, credentialVersion, true) });
     }
@@ -222,13 +236,14 @@ public sealed class SchoolEntryWorkspace
         if (remaining.Length != Displays.Count) Save(_state with { Displays = remaining });
     }
 
-    public SchoolEntryOperation Queue(SchoolEntryChoice choice, SchoolEntryDraft? reviewed = null)
+    public SchoolEntryOperation Queue(SchoolEntryChoice choice, SchoolEntryDraft? reviewed = null, string? reviewFingerprint = null)
     {
         var draft = _state.Drafts.SingleOrDefault(item => IsTarget(item, choice));
         if (Scope.TermId == "local-only" || HasUnresolvedFor(choice) || draft is null || !draft.IsValid ||
             Destination(choice)?.LocalOnly == true && reviewed != draft)
             throw new InvalidDataException("当前作业无法发布，原草稿已保留。");
-        var queued = new SchoolEntryOperation(Guid.NewGuid(), Normalize(draft), choice, SchoolEntryState.Unsent);
+        var queued = new SchoolEntryOperation(Guid.NewGuid(), Normalize(draft), choice, SchoolEntryState.Unsent)
+            { ReviewFingerprint = reviewFingerprint };
         // Keep the last settled operation per target, including across application restarts.
         Save(_state with
         {
@@ -237,23 +252,29 @@ public sealed class SchoolEntryWorkspace
         return queued;
     }
 
-    public SchoolEntryOperation Begin(Guid requestId) => Set(requestId, SchoolEntryState.Pending);
+    public SchoolEntryOperation Begin(Guid requestId, string? reviewFingerprint = null) =>
+        Set(requestId, SchoolEntryState.Pending, reviewFingerprint: reviewFingerprint);
 
-    public void Accept(Guid requestId, bool recovered = false) => Set(requestId, SchoolEntryState.Saved, recovered: recovered);
+    public void Accept(Guid requestId, bool recovered = false, string? publicationId = null, DateTimeOffset? acceptedAt = null) =>
+        Set(requestId, SchoolEntryState.Saved, recovered: recovered, publicationId: publicationId, acceptedAt: acceptedAt);
 
     public void Reject(Guid requestId, string error) => Set(requestId, SchoolEntryState.Rejected, error);
 
-    private SchoolEntryOperation Set(Guid requestId, SchoolEntryState state, string error = "", bool recovered = false)
+    private SchoolEntryOperation Set(Guid requestId, SchoolEntryState state, string error = "", bool recovered = false,
+        string? publicationId = null, DateTimeOffset? acceptedAt = null, string? reviewFingerprint = null)
     {
         var current = _state.Results.Single(item => item.RequestId == requestId);
         if (current.State is SchoolEntryState.Saved or SchoolEntryState.Rejected)
             throw new InvalidDataException("这笔作业已经有明确结果。");
-        var updated = current with { State = state, Error = error, Recovered = recovered };
+        var updated = current with { State = state, Error = error, Recovered = recovered,
+            PublicationId = publicationId, ReviewFingerprint = reviewFingerprint ?? current.ReviewFingerprint };
         Save(_state with
         {
             Results = _state.Results.Select(item => item.RequestId == requestId ? updated : item).ToArray(),
             Displays = state == SchoolEntryState.Saved
-                ? Displays.Select(d => IsTarget(d.Draft, updated.Choice) ? d with { Accepted = true } : d).ToArray()
+                ? Displays.Select(d => !d.Accepted && IsTarget(d.Draft, updated.Choice) && Normalize(d.Draft) == updated.Draft
+                    ? d with { Accepted = true, RequestId = requestId, PublicationId = publicationId,
+                        AcceptedAt = acceptedAt ?? DateTimeOffset.UtcNow } : d).ToArray()
                 : _state.Displays,
             Drafts = state == SchoolEntryState.Saved
                 ? _state.Drafts.Where(item => Normalize(item) != Normalize(updated.Draft)).ToArray()

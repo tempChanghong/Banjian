@@ -243,13 +243,18 @@
                 </Grid>
             </ScrollViewer>
             <StackPanel Grid.Row="2" Spacing="8">
-                <TextBlock Text="追加会新增一条学校作业。撤下只影响这台大屏，草稿仍会保留。" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding ComparisonHint}" IsVisible="{Binding !ShowComparisonDeadlineWarning}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding LiveDueAtWarning}" Foreground="#F1B869" IsVisible="{Binding ShowComparisonDeadlineWarning}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding Feedback}" Foreground="#F1B869" IsVisible="{Binding HasFeedback}" TextWrapping="Wrap"/>
                 <WrapPanel>
                     <Button Classes="classroom-action quiet" Content="返回编辑" Command="{Binding CloseEntryCommand}"/>
-                    <Button Classes="classroom-action quiet" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}" Command="{Binding WithdrawLocalCommand}"/>
-                    <Button Classes="classroom-action quiet" Content="保留本机" Command="{Binding KeepLocalCommand}"/>
-                    <Button Classes="classroom-action primary" Content="追加发布" Command="{Binding AppendLocalCommand}"
+                    <StackPanel Orientation="Horizontal" IsVisible="{Binding !RetryReview}">
+                        <Button Classes="classroom-action quiet" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}" Command="{Binding WithdrawLocalCommand}"/>
+                        <Button Classes="classroom-action quiet" Content="保留本机" Command="{Binding KeepLocalCommand}"/>
+                    </StackPanel>
+                    <Button Classes="classroom-action primary" Content="修改时间" Click="EditComparisonDeadline"
+                            IsVisible="{Binding ShowComparisonDeadlineWarning}" AutomationProperties.AutomationId="EditComparisonDeadline"/>
+                    <Button Classes="classroom-action primary" Content="{Binding ComparisonAction}" Command="{Binding AppendLocalCommand}"
                             AutomationProperties.AutomationId="AppendLocal"/>
                 </WrapPanel>
             </StackPanel>

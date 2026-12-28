@@ -8,12 +8,14 @@ internal sealed record PreparationRow(string PublicationId, string CarryingDay, 
 internal sealed record PreparationList(BoardCard Detail, string Label, string Context, string Original,
     string DateRange, string CountText)
 {
-    public static PreparationList Create(SchoolBoardSnapshot board)
+    public static PreparationList Create(SchoolBoardSnapshot board, IReadOnlyDictionary<string, string>? localSources = null)
     {
+        localSources ??= new Dictionary<string, string>();
         // The client filters the screen's scope and orders by carrying day, source day and publication.
         var list = board.Preparations;
         bool showYear = list.Count > 0 && list[^1].Date.Year != board.Date.Year;
-        var scope = board.IncludesPreparations ? "" : "本板";
+        var scope = localSources.Count > 0 ? localSources.Count == list.Count ? "本机" : "学校与本机" :
+            board.IncludesPreparations ? "" : "本板";
         var label = $"{scope}需带提醒 {list.Count} 条";
         var range = board.IncludesPreparations ? $"从{Day(board.Date)}起" : $"仅含{Day(board.Date)}的作业";
         if (list.Count == 0)
@@ -34,7 +36,7 @@ internal sealed record PreparationList(BoardCard Detail, string Label, string Co
         if (list.Count == 1 || common)
         {
             context = list.Count == 1
-                ? $"{(board.IncludesPreparations ? "" : "本板  ")}{Day(first.Date)}  {Course(first)}"
+                ? $"{(scope.Length > 0 ? scope + "  " : "")}{Day(first.Date)}  {Course(first)}"
                 : $"{Day(first.Date)}  {scope}需带提醒";
             original = first.Items;
         }
@@ -42,7 +44,8 @@ internal sealed record PreparationList(BoardCard Detail, string Label, string Co
         var rows = list.Select((item, i) => new PreparationRow(item.PublicationId, Day(item.Date),
             i == 0 || item.Date != list[i - 1].Date ? Day(item.Date) : "",
             item.Subject, item.CourseGroups, item.Items,
-            item.BoardDate == board.Date ? "" : $"来自{Day(item.BoardDate)}的作业")).ToArray();
+            localSources.TryGetValue(item.PublicationId, out string? source) ? source :
+            item.BoardDate == board.Date ? "学校" : $"来自{Day(item.BoardDate)}的作业")).ToArray();
         var detail = new BoardCard("preparations", "需带清单", "", "", "", Group: $"{range}，共 {list.Count} 条")
             { PreparationRows = rows };
         return new(detail, label, context, original, dateRange, countText);
@@ -59,6 +62,7 @@ internal sealed partial class BoardViewModel
     private bool _readingPreparations;
     internal bool IsReadingPreparations => _readingPreparations;
     private SchoolBoardSnapshot? _preparationBoard;
+    private LocalDisplay[] _preparationDisplays = [];
     public PreparationList? Preparations { get; private set; }
     public BoardCard? PreparationDetail => Preparations?.Detail;
     public bool ShowPreparations => Preparations is not null;
@@ -70,14 +74,34 @@ internal sealed partial class BoardViewModel
         // Cross-day items are reminders, never assignment/edit targets on this board.
         SchoolBoardSnapshot? snapshot = _schoolNotices && _noticeScreen is not null &&
             _noticeSnapshot?.Date == _boardDate ? _noticeSnapshot : null;
-        if (ReferenceEquals(snapshot, _preparationBoard)) return;
+        var displays = CurrentDisplays().Where(d => !NeedsManualCheck(d) && !string.IsNullOrWhiteSpace(d.Draft.Bring) &&
+            DateOnly.TryParseExact(d.Draft.BringDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var day) && day >= _boardDate).ToArray();
+        bool sameDisplays = _preparationDisplays.SequenceEqual(displays);
+        if (sameDisplays && displays.Length == 0 && ReferenceEquals(snapshot, _preparationBoard)) return;
+        _preparationDisplays = displays;
+        var sources = new Dictionary<string, string>();
+        if (displays.Length > 0)
+        {
+            snapshot ??= new(_boardDate, [], [], _schoolClock.GetUtcNow(), null);
+            var combined = snapshot.Preparations.ToList();
+            foreach (var display in displays)
+            {
+                string key = $"local:{display.Id:N}";
+                sources[key] = display.Accepted ? "本机 · 学校已接收，正在核对" : "仅本机";
+                combined.Add(new(key, _boardDate, DateOnly.ParseExact(display.Draft.BringDate, "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture), display.Choice.Subject,
+                    display.Choice.IsCourseGroup ? display.Choice.Target : "", display.Draft.Bring));
+            }
+            snapshot = snapshot with { Preparations = combined.OrderBy(p => p.Date).ThenBy(p => p.BoardDate).ToArray() };
+        }
         var previous = _preparationBoard;
         _preparationBoard = snapshot;
-        if (snapshot is not null && previous?.Date == snapshot.Date &&
+        if (sameDisplays && snapshot is not null && previous?.Date == snapshot.Date &&
             previous.IncludesPreparations == snapshot.IncludesPreparations &&
             previous.Preparations.SequenceEqual(snapshot.Preparations)) return;
 
-        Preparations = snapshot is null ? null : PreparationList.Create(snapshot);
+        Preparations = snapshot is null ? null : PreparationList.Create(snapshot, sources);
         if (_readingPreparations) RefreshReader(PreparationDetail);
         Changed(nameof(Preparations));
         Changed(nameof(PreparationCount));

@@ -249,6 +249,11 @@
                                     </Template>
                                 </ScrollViewer.FocusAdorner>
                                 <StackPanel x:Name="DetailContent" Spacing="11">
+                                    <WrapPanel IsVisible="{Binding ShowWaitingActions}">
+                                        <Button Classes="classroom-action" Content="刷新作业板" Command="{Binding RefreshNoticesCommand}"/>
+                                        <Button Classes="classroom-action quiet" Content="关闭本机提示"
+                                                Command="{Binding DismissWaitingCommand}" CommandParameter="{Binding Detail}"/>
+                                    </WrapPanel>
                                     <TextBlock Text="{Binding DetailReadOnlyReason}" Foreground="#C8CEC6" TextWrapping="Wrap"
                                                FontSize="15" IsVisible="{Binding DetailReadOnlyReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                     <TextBlock Text="同一班组同时收到作业和「无作业」通知，请向老师确认。" Foreground="#FFAE91" TextWrapping="Wrap"

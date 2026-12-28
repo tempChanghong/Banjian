@@ -37,6 +37,7 @@ internal sealed partial class BoardViewModel
             if (IsStudyCompanion) return "自习展示中只能阅读作业。";
             if (PreviewReadOnly) return "当前为只读预览。";
             if (!_schoolNotices || IsStudyEdit) return "";
+            if (ShowWaitingActions) return "请刷新作业板或向老师核实是否已撤下。关闭提示只影响本机。";
             if (card.RecordId.StartsWith("local:", StringComparison.Ordinal)) return "学校已接收，正在等待作业板刷新。";
             return _liveContext?.SupportsPublicationEditReceiptLookup != true
                 ? "这台大屏当前只能阅读这条作业。"

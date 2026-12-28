@@ -398,7 +398,7 @@ internal sealed partial class BoardViewModel
         VerifyLiveCommand = Command(value =>
         {
             if (((EntryRow)value!).LiveOperation is { } original) _ = VerifyLiveAsync(original);
-        }, value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { State: SchoolEntryState.Pending } operation } &&
+        }, value => _schoolNotices && Editing && !ShowLocalReview && !HasLiveJob && value is EntryRow { LiveOperation: { State: SchoolEntryState.Pending } operation } &&
             operation.RequestId == LiveRecovery?.LiveOperation?.RequestId);
         RetryLiveCommand = Command(value =>
         {
@@ -415,7 +415,7 @@ internal sealed partial class BoardViewModel
             _confirmRetry = null;
             _ = PublishLiveAsync(original.Choice, requestId);
         },
-            value => _schoolNotices && Editing && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
+            value => _schoolNotices && Editing && !ShowLocalReview && !HasLiveJob && value is EntryRow { LiveOperation: { } operation } &&
                 operation.RequestId == LiveRecovery?.LiveOperation?.RequestId && CanRetryLiveOperation(operation));
         CycleLiveRecoveryCommand = Command(_ => CycleLiveRecovery(),
             _ => _schoolNotices && Editing && !IsEditingBoardCard && !HasLiveJob && HasMultipleLiveRecoveries);
@@ -991,9 +991,12 @@ internal sealed partial class BoardViewModel
             _liveWorkspace is not { } workspace || _liveContext is not { SupportsPublication: true } original) return;
         if (TemporaryEntry) return;
         var pinned = retry is null ? SelectedDisplay : null;
-        var reviewDraft = retry is null && (pinned is not null || confirmed is not null || LocalDraftOnly)
-            ? DraftFor(choice) : null;
-        if (retry is null && (NeedsCredentialConfirmation(choice) || confirmed is not null && confirmed != _comparison)) return;
+        var retryItem = retry is null ? null : workspace.Results.SingleOrDefault(r => r.RequestId == retry);
+        if (confirmed != _comparison || retry is not null && (retryItem is null || !SameLiveDestination(retryItem.Choice, choice) ||
+            LiveRecovery?.LiveOperation != retryItem || !CanRetryLiveOperation(retryItem))) return;
+        var reviewDraft = retryItem?.Draft ?? (pinned is not null || confirmed is not null || LocalDraftOnly
+            ? DraftFor(choice) : null);
+        if (retry is null && NeedsCredentialConfirmation(choice)) return;
         if (pinned is not null && (!SameLiveDestination(pinned.Choice, choice) || pinned.Draft != DraftFor(choice)))
         {
             SetFeedback("作业有改动，请先更新本机展示。");
@@ -1041,30 +1044,50 @@ internal sealed partial class BoardViewModel
             }
 
             _liveReachable = true;
+            string? fingerprint = null;
             if (reviewDraft is not null)
             {
-                if (!IsVisible() || editor != _entrySession || !Editing) return;
+                bool StillReviewing() => IsCurrent() && IsVisible() && editor == _entrySession && Editing &&
+                    _liveContext?.CredentialVersion == fresh.CredentialVersion && IsLiveDestinationAvailable(currentChoice) &&
+                    _comparison == confirmed && (retryItem is not null
+                        ? LiveRecovery?.LiveOperation == retryItem && CanRetryLiveOperation(retryItem)
+                        : _liveSelected?.LiveChoice == currentChoice && SelectedDisplay == pinned && DraftFor(currentChoice) == reviewDraft);
+                if (!StillReviewing()) return;
                 var snapshot = await _noticeClient.ReadAsync(origin, session, workspace.Scope.Date, operation.Token);
-                if (!IsCurrent() || !IsVisible() || editor != _entrySession || !Editing ||
-                    _liveSelected?.LiveChoice != currentChoice || SelectedDisplay != pinned ||
-                    DraftFor(currentChoice) != reviewDraft || snapshot.Date != workspace.Scope.Date) return;
-                // Older feeds may lack a workspace identity. Include those rows for human review.
-                var matches = snapshot.Assignments.Where(a => a.SubjectId == currentChoice.SubjectId &&
-                    (a.Publication is not { WorkspaceIds.Count: > 0 } p || p.WorkspaceIds.Contains(currentChoice.TargetId)))
+                if (!StillReviewing()) return;
+                if (snapshot.Date != workspace.Scope.Date || !snapshot.WorkspaceIds.Contains(currentChoice.TargetId))
+                {
+                    SetFeedback("班级或日期已变化，请返回核对。");
+                    return;
+                }
+                var matches = snapshot.Assignments.Where(a => snapshot.MatchesTarget(a, currentChoice))
                     .OrderBy(a => a.Id, StringComparer.Ordinal).ToArray();
-                var check = new LocalCheck(workspace.Scope, fresh.CredentialVersion, currentChoice, reviewDraft, pinned?.Id, matches);
-                if (confirmed is null || !SameComparison(confirmed, check))
+                var check = new LocalCheck(workspace.Scope, fresh.CredentialVersion, currentChoice, reviewDraft, pinned?.Id, matches, retry);
+                fingerprint = check.Fingerprint;
+                bool reviewed = confirmed is not null ? SameComparison(confirmed, check)
+                    : retryItem?.ReviewFingerprint == fingerprint;
+                if (!reviewed)
                 {
                     _comparison = check;
                     if (confirmed is not null) SetFeedback("学校作业已变化，请重新核对。");
                     return;
                 }
-                _comparison = null;
+                if (retryItem is { State: SchoolEntryState.Pending })
+                {
+                    // The lost reply may have arrived during review. Prefer it to another POST.
+                    var receipt = await _noticeClient.FindEntryAsync(origin, session, retryItem.RequestId, operation.Token);
+                    if (!StillReviewing()) return;
+                    if (receipt is not null)
+                    {
+                        sent = ApplyLiveReceipt(workspace, retryItem, receipt, editor);
+                        return;
+                    }
+                }
             }
-            var item = retry is { } existing
-                ? workspace.Results.Single(result => result.RequestId == existing && result.Choice == choice)
-                : workspace.Queue(currentChoice, confirmed?.Draft);
-            var sending = workspace.Begin(item.RequestId);
+            if (retry is null && HasDueAtWarning(DraftFor(currentChoice)?.DueAt)) return;
+            var item = retryItem ?? workspace.Queue(currentChoice, confirmed?.Draft, fingerprint);
+            var sending = workspace.Begin(item.RequestId, fingerprint);
+            _comparison = null;
             // A missing receipt only authorizes one attempt. A lost reply to
             // that attempt must be reconciled against the same request ID.
             _checkedMissing = null;
@@ -1073,10 +1096,10 @@ internal sealed partial class BoardViewModel
             UpdateLiveEntry();
             try
             {
-                await _noticeClient.SubmitEntryAsync(origin, session, workspace.Scope, sending, operation.Token,
+                var publicationId = await _noticeClient.SubmitEntryAsync(origin, session, workspace.Scope, sending, operation.Token,
                     fresh.SupportsTerminalRejection);
                 if (!IsCurrent()) return;
-                workspace.Accept(item.RequestId);
+                workspace.Accept(item.RequestId, publicationId: publicationId, acceptedAt: _schoolClock.GetUtcNow());
                 sent = true;
                 if (IsVisible())
                 {
@@ -1118,6 +1141,7 @@ internal sealed partial class BoardViewModel
             if (postedId is { } id) _liveRecoveryDetail = (id, "未能确认保存结果。");
             else if (retry is { } originalId) _liveRecoveryDetail = (originalId, "暂时无法发送，原操作已保留。");
             else if (editor == _entrySession) SetFeedback("暂时无法发布，草稿已保留。");
+            if (ShowLocalReview && editor == _entrySession) SetFeedback("暂时无法核对学校作业，请稍后再试。");
         }
         finally
         {
@@ -1203,7 +1227,7 @@ internal sealed partial class BoardViewModel
             return false;
         }
 
-        workspace.Accept(item.RequestId, recovered: true);
+        workspace.Accept(item.RequestId, recovered: true, publicationId: receipt.PublicationId, acceptedAt: _schoolClock.GetUtcNow());
         if (visible)
         {
             _checkedMissing = null;

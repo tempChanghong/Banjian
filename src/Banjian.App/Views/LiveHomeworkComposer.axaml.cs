@@ -305,6 +305,16 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         if (CarryDateSection.Bounds.Height <= FormScroll.Viewport.Height) CarryDateSection.BringIntoView();
     }
 
+    private void EditComparisonDeadline(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not BoardViewModel { ShowComparisonDeadlineWarning: true, HasLiveJob: false } model) return;
+        model.CloseEntryCommand.Execute(null);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (DataContext == model && model.Editing && model.ShowRegularComposer) GoToDeadline(sender, args);
+        }, DispatcherPriority.Loaded);
+    }
+
     private void GoToDeadline(object? sender, RoutedEventArgs args)
     {
         RevealField(CustomDeadlineButton);

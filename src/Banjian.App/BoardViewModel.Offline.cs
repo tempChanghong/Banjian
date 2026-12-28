@@ -13,7 +13,12 @@ internal sealed partial class BoardViewModel
     private bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
     private LocalCheck? _comparison;
     private sealed record LocalCheck(SchoolEntryScope Scope, long Credential, SchoolEntryChoice Choice,
-        SchoolEntryDraft Draft, Guid? DisplayId, SchoolAssignment[] Matches);
+        SchoolEntryDraft Draft, Guid? DisplayId, SchoolAssignment[] Matches, Guid? RetryId)
+    {
+        // Persist only a digest of the reviewed school rows, never a second copy of their contents.
+        public string Fingerprint { get; } = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Credential, Matches })));
+    }
 
     public ICommand DisplayLocalCommand { get; private set; } = null!;
     public ICommand ReviewLocalCommand { get; private set; } = null!;
@@ -21,6 +26,20 @@ internal sealed partial class BoardViewModel
     public ICommand KeepLocalCommand { get; private set; } = null!;
     public ICommand AppendLocalCommand { get; private set; } = null!;
     public ICommand ImportLocalCommand { get; private set; } = null!;
+    public ICommand DismissWaitingCommand { get; private set; } = null!;
+    private LocalDisplay? WaitingDetail => Detail is { } card
+        ? CurrentDisplays().FirstOrDefault(d => d.Accepted && card.RecordId == $"local:{d.Id:N}") : null;
+    public bool ShowWaitingActions => !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit &&
+        WaitingDetail is { } display && NeedsManualCheck(display);
+    private DateTimeOffset? _nextDisplayCheck;
+    private static readonly TimeSpan DisplayGrace = TimeSpan.FromMinutes(2);
+    private bool NeedsManualCheck(LocalDisplay item)
+    {
+        if (!item.Accepted) return false;
+        if (item.AcceptedAt is not { } since) return true;
+        var age = _schoolClock.GetUtcNow() - since;
+        return age < TimeSpan.Zero || age >= DisplayGrace;
+    }
     public bool ShowLocalReview => _comparison is not null && Editing;
     public bool ShowRegularComposer => !PickingExisting && !ShowLocalReview;
     public bool ShowLocalActions => _schoolNotices && !PreviewReadOnly && !IsStudyCompanion &&
@@ -32,7 +51,12 @@ internal sealed partial class BoardViewModel
     public bool HasLocalDisplay => ShowLocalActions && SelectedDisplay is not null;
     private bool LocalDraftOnly => _liveSelected?.LiveChoice is { } c && _liveWorkspace?.Destination(c)?.LocalOnly == true;
     public bool ShowDraftReviewAction => ShowLocalActions && !TemporaryEntry && !HasLocalDisplay && LocalDraftOnly;
-    public string ComparisonLocalLabel => _comparison?.DisplayId is null ? "本机草稿" : "本机展示";
+    public bool RetryReview => _comparison?.RetryId is not null;
+    public bool ShowComparisonDeadlineWarning => ShowLocalReview && !RetryReview && HasLiveDueAtWarning;
+    public string ComparisonAction => RetryReview ? "按原编号重发" : "追加发布";
+    public string ComparisonHint => RetryReview ? "重发只会使用原编号和原内容，不会提交其他草稿。"
+        : "追加会新增一条学校作业。撤下只影响这台大屏，草稿仍会保留。";
+    public string ComparisonLocalLabel => RetryReview ? "原提交" : _comparison?.DisplayId is null ? "本机草稿" : "本机展示";
     public bool PreferLocalDisplay => ShowLocalActions && !HasLiveJob && (TemporaryEntry ||
         SelectedDisplay is { } shown && shown.Draft != DraftFor(shown.Choice) ||
         !HasLocalDisplay && (LocalDraftOnly || !_liveReachable || HasNoticeStatus));
@@ -41,11 +65,12 @@ internal sealed partial class BoardViewModel
         : HasLocalDisplay ? "编辑不会改变大屏。更新展示后，可核对并发布到学校。"
         : ShowDraftReviewAction ? "草稿只保存在本机。发布前请核对学校作业。"
         : "仅在这台大屏显示。联网后由你确认发布。";
-    public string ComparisonHeading => $"核对作业 · {LiveSaveDestination}";
+    public string ComparisonHeading => _comparison is { RetryId: not null } c
+        ? $"核对原提交 · {c.Scope.Date:M月d日} {c.Choice.Subject} · {c.Choice.Target}" : $"核对作业 · {LiveSaveDestination}";
     public string ComparisonLocal => _comparison is { } check ? Describe(check.Draft) : "";
     public string ComparisonSchool => _comparison is not { } check ? "" : check.Matches.Length == 0
         ? "未查到同科作业" : string.Join("\n\n", check.Matches.Select(a =>
-            JoinDetails(a.Title, a.Publication is null && a.CourseGroups.Length == 0 ? "未标明班级" : a.CourseGroups, a.NoHomework ? "无作业" : "", a.Content,
+            JoinDetails(a.Title, a.CourseGroups, a.NoHomework ? "无作业" : "", a.Content,
                 Field("选做", a.Optional), Field("需带", a.Bring, a.BringDate?.ToString("yyyy-MM-dd")),
                 Field("提交", a.Submission), Field("更正", a.Correction),
                 Field("截止", a.DueAt?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm")))));
@@ -57,17 +82,26 @@ internal sealed partial class BoardViewModel
 
     private void InitializeOffline()
     {
+        DismissWaitingCommand = Command(_ =>
+        {
+            if (WaitingDetail is not { } display || _liveWorkspace is not { } book ||
+                !RunLocal(() => book.RetireAcceptedDisplays([display.Id]))) return;
+            CloseDetail();
+            UpdateBoard();
+        }, card => card == Detail && ShowWaitingActions);
         DisplayLocalCommand = Command(_ => ChangeDisplay(false), _ => ShowLocalActions && !ShowLocalReview && CanSaveLocally);
         ReviewLocalCommand = Command(_ =>
         {
             if (_liveSelected?.LiveChoice is { } choice && FlushDrafts()) _ = PublishLiveAsync(choice);
         }, _ => ShowDraftReviewAction && !ShowLocalReview && CanSaveLocally);
         WithdrawLocalCommand = Command(_ => ChangeDisplay(true), _ => HasLocalDisplay && !HasLiveJob);
-        KeepLocalCommand = Command(_ => CloseEntry(), _ => ShowLocalReview && !HasLiveJob);
+        KeepLocalCommand = Command(_ => CloseEntry(), _ => ShowLocalReview && !RetryReview && !HasLiveJob);
         AppendLocalCommand = Command(_ =>
         {
-            if (_comparison is { } check && FlushDrafts()) _ = PublishLiveAsync(check.Choice, confirmed: check);
-        }, _ => ShowLocalReview && CanSaveLocally && !TemporaryEntry);
+            if (_comparison is { } check && FlushDrafts()) _ = PublishLiveAsync(check.Choice, check.RetryId, check);
+        }, _ => ShowLocalReview && !HasLiveJob && !TemporaryEntry &&
+            (RetryReview ? LiveRecovery?.LiveOperation is { } op && op.RequestId == _comparison?.RetryId &&
+                CanRetryLiveOperation(op) : CanSaveLocally));
         ImportLocalCommand = Command(value => ImportTemporary((TemporaryItem)value!),
             value => CanImportTemporary && value is TemporaryItem item && TemporaryItems.Contains(item));
     }
@@ -140,7 +174,8 @@ internal sealed partial class BoardViewModel
             book.Scope.Date != _boardDate || _liveContext is not { SupportsPublication: true } context ||
             book.Scope != context.Scope(new Uri(_liveScreen.Origin), _boardDate)) yield break;
         foreach (var item in book.Displays)
-            if (item.CredentialVersion == context.CredentialVersion && IsLiveDestinationAvailable(item.Choice))
+            if (item.CredentialVersion == context.CredentialVersion && IsLiveDestinationAvailable(item.Choice) &&
+                !(_noticeSnapshot is { } snapshot && snapshot.Date == _boardDate && item.IsResolvedBy(snapshot)))
                 yield return item;
         if (!TemporaryEntry && _temporaryBook is not null &&
             _temporaryBook.Scope == _temporaryContext?.Scope(new Uri(_liveScreen.Origin), _boardDate))
@@ -149,12 +184,21 @@ internal sealed partial class BoardViewModel
 
     private BoardCard[] SchoolAndLocalCards()
     {
+        _nextDisplayCheck = null;
         var official = _noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
             ? snapshot.Assignments.Select(SchoolCard) : [];
         return [..official, ..CurrentDisplays().Select(item =>
         {
             var draft = item.Draft;
-            string state = item.Accepted ? "已发布 · 等待刷新" :
+            if (NeedsManualCheck(item))
+                return new BoardCard($"local:{item.Id:N}", item.Choice.Subject, "",
+                    "学校作业板暂未显示这条作业。点此核实。", "", $"学校已接收 · {item.Choice.Target}");
+            if (item.Accepted && item.AcceptedAt is { } accepted)
+            {
+                var checkAt = accepted + DisplayGrace;
+                if (_nextDisplayCheck is null || checkAt < _nextDisplayCheck) _nextDisplayCheck = checkAt;
+            }
+            string state = item.Accepted ? "学校已接收，正在核对作业板" :
                 _liveWorkspace!.Displays.Contains(item) && _liveWorkspace.HasUnresolvedFor(item.Choice) ? "本机 · 待核实" : "仅本机";
             return new BoardCard($"local:{item.Id:N}", item.Choice.Subject, "", draft.Body,
                 HomeworkQuickDeadlines.FormatDisplay(draft.DueAt), item.Choice.IsCourseGroup ? $"{state} · {item.Choice.Target}" : state,
@@ -191,16 +235,19 @@ internal sealed partial class BoardViewModel
 
     private static bool SameComparison(LocalCheck a, LocalCheck b) =>
         a.Scope == b.Scope && a.Credential == b.Credential && a.Choice == b.Choice &&
-        a.Draft == b.Draft && a.DisplayId == b.DisplayId && a.Matches.SequenceEqual(b.Matches);
+        a.Draft == b.Draft && a.DisplayId == b.DisplayId && a.RetryId == b.RetryId && a.Fingerprint == b.Fingerprint;
 
     private void NotifyOffline()
     {
-        if (_comparison is { } c && (!ShowLocalActions || _liveWorkspace?.Scope != c.Scope ||
-            _liveContext?.CredentialVersion != c.Credential || _liveSelected?.LiveChoice != c.Choice ||
-            SelectedDisplay?.Id != c.DisplayId || DraftFor(c.Choice) != c.Draft)) _comparison = null;
+        if (_comparison is { } c && (_liveWorkspace?.Scope != c.Scope || _liveContext?.CredentialVersion != c.Credential ||
+            !IsLiveDestinationAvailable(c.Choice) || (c.RetryId is { } retry
+                ? LiveRecovery?.LiveOperation is not { } op || op.RequestId != retry || !CanRetryLiveOperation(op)
+                : !ShowLocalActions || _liveSelected?.LiveChoice != c.Choice ||
+                    SelectedDisplay?.Id != c.DisplayId || DraftFor(c.Choice) != c.Draft))) _comparison = null;
         foreach (var property in new[] { nameof(ShowLocalReview), nameof(ShowRegularComposer), nameof(ShowLocalActions),
             nameof(PreferLocalDisplay), nameof(HasLocalDisplay), nameof(DisplayLocalLabel), nameof(LocalHelp), nameof(ComparisonHeading),
             nameof(ShowDraftReviewAction), nameof(ComparisonLocalLabel), nameof(ComparisonLocal), nameof(ComparisonSchool),
+            nameof(RetryReview), nameof(ComparisonAction), nameof(ComparisonHint), nameof(ShowComparisonDeadlineWarning),
             nameof(TemporaryItems), nameof(CanImportTemporary) })
             Changed(property);
     }

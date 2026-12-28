@@ -270,6 +270,10 @@ internal static partial class DesktopChecks
             AssertRecoveryUI(board, model, restoredRetry, "重发 数学");
             await Snapshot(board, output, "02-retry-after-target-restored.png");
             await Invoke(restoredRetry);
+            await WaitForNotice(() => model.RetryReview && !model.HasLiveJob);
+            Require(feed.Attempts.Length == 1 && model.ComparisonHeading.Contains(feed.MathName),
+                "Without a previous comparison, retry shows the original destination under its current name", checks);
+            await Invoke(Named<Button>(board, "AppendLocal"));
             await WaitForNotice(() => !model.HasLiveJob);
             Require(feed.Attempts.Length == 2 && feed.Attempts[0] == feed.Attempts[1] &&
                     ReadWorkspace(profile, original.Scope).Results.Single() is
@@ -577,14 +581,15 @@ internal static partial class DesktopChecks
                             if (route == "duplicate")
                             {
                                 feed.PostDenial = (HttpStatusCode.Conflict, "SCREEN_PUBLICATION_DUPLICATE_FINAL", true);
-                                feed.Receipt = EntryReceiptOutcome.Accepted;
-                                feed.ReleaseReceipt = release;
+                                feed.AcceptOnDuplicate = release;
                             }
                             else feed.ReleasePost = release;
                             await Invoke(Named<Button>(board, "LiveRetryOperation"));
                             await Invoke(Named<Button>(board, "LiveRetryOperation"));
+                            await WaitForNotice(() => model.RetryReview && !model.HasLiveJob);
+                            await Invoke(Named<Button>(board, "AppendLocal"));
                             await WaitForNotice(() => feed.Attempts.Length == 2 &&
-                                (route != "duplicate" || feed.ReceiptRequests.Length == 2));
+                                (route != "duplicate" || feed.ReceiptRequests.Length == 3));
                         }
                     }
                     if (route is "publish" or "lookup" or "edit")
@@ -821,6 +826,8 @@ internal static partial class DesktopChecks
             retryFeed.PostDenial = (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID", true);
             await Invoke(Named<Button>(retryBoard, "LiveRetryOperation"));
             await Invoke(Named<Button>(retryBoard, "LiveRetryOperation"));
+            await WaitForNotice(() => retryModel.RetryReview && !retryModel.HasLiveJob);
+            await Invoke(Named<Button>(retryBoard, "AppendLocal"));
             await WaitForNotice(() => !retryModel.HasLiveJob);
             var pending = ReadWorkspace(retryProfile, original.Scope).Results.Single();
             Require(pending.State == SchoolEntryState.Pending && pending.RequestId == original.RequestId &&
@@ -1052,6 +1059,7 @@ internal static partial class DesktopChecks
         internal TaskCompletionSource? ReleaseNextFeed { get; set; }
         internal Func<string, object>? BoardResponse { get; set; }
         internal bool ShowPublishedAssignments { get; set; }
+        internal TaskCompletionSource? AcceptOnDuplicate { get; set; }
         internal bool BackgroundSessionRevoked { get; set; }
         internal int SessionReads => Volatile.Read(ref _sessionReads);
         internal TaskCompletionSource? ReleaseSession { get; set; }
@@ -1106,12 +1114,17 @@ internal static partial class DesktopChecks
                     post.GetProperty("content").GetString()!));
                 if (ReleasePost is { } heldPost)
                     await heldPost.Task.WaitAsync(cancellationToken);
+                if (AcceptOnDuplicate is { } duplicate)
+                {
+                    Receipt = EntryReceiptOutcome.Accepted;
+                    ReleaseReceipt = duplicate;
+                }
                 if (PostDenial is { } denial)
                     return new(denial.Status) { Content = denial.Canonical
                         ? JsonContent.Create(new { success = false, code = denial.Code })
                         : JsonContent.Create(new { code = denial.Code }) };
                 if (LosePostResponse) throw new HttpRequestException("The synthetic POST response was lost.");
-                return Success(new { creationRequestId = id.ToString("N"), creationScreenBindingId = binding });
+                return Success(new { id = id.ToString("N"), creationRequestId = id.ToString("N"), creationScreenBindingId = binding });
             }
 
             if ((path == screen + "publications/edit-fixture" || path == screen + "publications/edit-second") &&
@@ -1141,7 +1154,7 @@ internal static partial class DesktopChecks
                     return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new { success = false,
                         code = "SCREEN_PUBLICATION_RECEIPT_NOT_FOUND" }) };
                 bool rejected = Receipt == EntryReceiptOutcome.Rejected;
-                return Success(new SchoolEntryReceipt(id.ToString("N"), rejected ? null : "stored-assignment",
+                return Success(new SchoolEntryReceipt(id.ToString("N"), rejected ? null : id.ToString("N"),
                     Receipt == EntryReceiptOutcome.WrongBinding ? "other" : binding, "school", "term", "room",
                     original.Date, original.Subject, original.Target, rejected ? 0 : 1)
                     { RejectionCode = rejected ? "DUPLICATE_ASSIGNMENT_SUSPECTED" : null });
@@ -1175,7 +1188,7 @@ internal static partial class DesktopChecks
                     return Success(respond(date!));
                 }
                 object[] items = ShowPublishedAssignments
-                    ? Attempts.Where(post => post.Date == date).Select(post => (object)new
+                    ? Attempts.Where(post => post.Date == date).DistinctBy(post => post.RequestId).Select(post => (object)new
                     {
                         id = post.RequestId.ToString("N"), status = "PUBLISHED", type = "ASSIGNMENT", boardDate = date,
                         title = "作业", content = post.Body, subject = new { id = post.Subject, name = MathName },

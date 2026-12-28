@@ -124,7 +124,7 @@ public sealed partial class SchoolNoticeClient
         };
     }
 
-    public async Task SubmitEntryAsync(Uri origin, SchoolScreenSession session, SchoolEntryScope scope,
+    public async Task<string?> SubmitEntryAsync(Uri origin, SchoolScreenSession session, SchoolEntryScope scope,
         SchoolEntryOperation operation, CancellationToken cancellation, bool terminalRejection = false)
     {
         SchoolEntryDraft draft = operation.Draft;
@@ -148,6 +148,9 @@ public sealed partial class SchoolNoticeClient
         if (RequiredString(publication, "creationRequestId") != operation.RequestId.ToString("N") ||
             RequiredString(publication, "creationScreenBindingId") != scope.BindingId)
             throw new InvalidDataException("提交回复与原编号不一致。");
+        // Older servers echo the request but omit the publication ID.
+        return publication.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String &&
+            !string.IsNullOrWhiteSpace(id.GetString()) ? id.GetString() : null;
     }
 
     public async Task<SchoolEntryReceipt?> FindEntryAsync(Uri origin, SchoolScreenSession session, Guid requestId,
