@@ -2,6 +2,8 @@
 
 班笺是面向教室一体机的原生作业板，使用 Avalonia 和 .NET 10。启动时可以试用合成作业，也可以连接 NPClassworksKV，在同一张板上查看真实作业和学校通知。
 
+当前预览版本为 [27H1P · Airs（風）](docs/release-27h1p-airs.md)，发行参数为 `-Version 1.1.0-p.1 -WindowsVersion 1.1.0.3`。
+
 ## 运行
 
 Windows x64，开发依赖 .NET 10 SDK。从本仓库目录运行：
