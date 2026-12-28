@@ -25,6 +25,7 @@ internal static partial class DesktopChecks
         }
 
         await CheckWindow();
+        await CheckDraftIntent();
         CheckInterruptedImport();
         var model = Start();
         Require(!model.StartupLoginOpen && model.OpenEntryCommand.CanExecute(null),
@@ -129,6 +130,89 @@ internal static partial class DesktopChecks
             "Overnight rollover isolates the new day without losing yesterday's local draft", checks);
         model.StopNotices();
 
+        async Task CheckDraftIntent()
+        {
+            var folder = Path.Combine(output, "draft-intent-" + Guid.NewGuid().ToString("N"));
+            new SchoolNoticeProfile(folder).Save(login);
+            using var connection = new EntryReceiptFeed();
+            using var client = new HttpClient(connection, disposeHandler: false);
+            var time = new DeadlineClock(new DateOnly(2028, 2, 29));
+            BoardViewModel Launch()
+            {
+                var result = new BoardViewModel(folder, new SchoolNoticeClient(client), null, time,
+                    startup: new StartupSchoolContext(StartupLoginPolicy.Auto, () => null));
+                result.StartNotices();
+                return result;
+            }
+            void OpenMath(BoardViewModel view)
+            {
+                view.OpenEntryCommand.Execute(null);
+                view.SelectLiveSubjectCommand.Execute(view.LiveSubjects.Single(s => s.Name == "数学"));
+            }
+            var view = Launch();
+            await WaitForNotice(() => view.LiveSubjects.Count == 2);
+            view.StopNotices();
+            var oldScope = new SchoolEntryScope(EntryReceiptFeed.Origin, "school", "term", "original", "room", new(2028, 2, 29));
+            var legacy = new SchoolEntryWorkspace(folder, oldScope);
+            legacy.Stage(new("chinese", "room", "旧版未展示的草稿", "", "", ""));
+            legacy.Flush();
+            connection.Offline = true;
+            view = Launch();
+            await WaitForNotice(() => view.HasNoticeStatus);
+            view.OpenEntryCommand.Execute(null);
+            view.SelectLiveSubjectCommand.Execute(view.LiveSubjects.Single(s => s.Name == "语文"));
+            Require(view.LiveDestinationNeedsConfirmation && !view.CanPublishLive,
+                "Unversioned drafts require explicit selection of the original class", checks);
+            view.SelectLiveChoiceCommand.Execute(view.LiveTargets.Single());
+            Require(view.EditorText == "旧版未展示的草稿" && view.CanEditLiveDraft && view.PreferLocalDisplay &&
+                view.ShowDraftReviewAction, "A legacy draft can be edited offline after choosing its cached class", checks);
+            view.CloseEntryCommand.Execute(null);
+            OpenMath(view);
+            view.EditorText = "尚未上屏";
+            connection.Offline = false;
+            time.Elapsed = TimeSpan.FromSeconds(70);
+            view.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => !view.HasNoticeStatus);
+            Require(view.PreferLocalDisplay && !view.CanPublishLive && view.ShowDraftReviewAction,
+                "An undisplayed offline draft stays local when the connection returns", checks);
+            view.CloseEntryCommand.Execute(null);
+            view.StopNotices();
+            view = Launch();
+            OpenMath(view);
+            view.EditorText += "。";
+            view.PublishLiveCommand.Execute(null);
+            Require(view.PreferLocalDisplay && view.EditorText == "尚未上屏。" && !view.HasLiveJob &&
+                connection.Attempts.Length == 0, "Reopening or editing online cannot silently publish a local draft", checks);
+            view.ReviewLocalCommand.Execute(null);
+            await WaitForNotice(() => !view.HasLiveJob);
+            Require(view.ShowLocalReview && view.ComparisonLocalLabel == "本机草稿" && view.AllCards.Count == 0 &&
+                connection.Attempts.Length == 0, "Explicit review does not put an unfinished draft on the board", checks);
+            view.KeepLocalCommand.Execute(null);
+            OpenMath(view);
+            view.DisplayLocalCommand.Execute(null);
+            Require(view.AllCards.Single().Body == "尚未上屏。", "Only explicit display reveals the draft", checks);
+            OpenMath(view);
+            connection.CredentialVersion++;
+            time.Elapsed += TimeSpan.FromSeconds(80);
+            view.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => view.LiveDestinationNeedsConfirmation);
+            Require(view.AllCards.Count == 0 && !view.CanPublishLive && !view.DisplayLocalCommand.CanExecute(null) &&
+                view.ShowLiveTargetPicker && !view.ShowLocalReview, "Rotating credentials hides the display and requires an explicit class", checks);
+            view.StopNotices();
+            view = Launch();
+            OpenMath(view);
+            Require(view.LiveDestinationNeedsConfirmation && !view.CanEditLiveDraft, "Restart cannot bypass class confirmation", checks);
+            view.SelectLiveChoiceCommand.Execute(view.LiveTargets.Single());
+            Require(view.CanEditLiveDraft && view.EditorText == "尚未上屏。" && view.PreferLocalDisplay &&
+                !view.HasLocalDisplay && connection.Attempts.Length == 0, "Reconfirming the class restores only the draft", checks);
+            view.ReviewLocalCommand.Execute(null);
+            await WaitForNotice(() => view.ShowLocalReview && !view.HasLiveJob);
+            view.AppendLocalCommand.Execute(null);
+            await WaitForNotice(() => !view.HasLiveJob);
+            Require(connection.Attempts.Length == 1, "Only explicit append sends one request", checks);
+            view.StopNotices();
+        }
+
         async Task CheckWindow()
         {
             var folder = Path.Combine(output, "offline-window-" + Guid.NewGuid().ToString("N"));
@@ -143,9 +227,12 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(board, "DisplayLocalPrimary"));
                 Require(view.AllCards.Single().Body == "临时作业" && !view.EntryOpen,
                     "On a compact offline screen the docked action puts homework on the board", checks);
-                await Invoke(Named<Button>(board, "HomeworkEditAction"));
+                var local = CardButtons(board).Single();
+                Require(local.Command == view.OpenCardCommand && local.Command == Named<Button>(board, "HomeworkEditAction").Command,
+                    "Local homework body and pencil share their edit target", checks);
+                await Invoke(local);
                 Require(view.EditorText == "临时作业" && view.HasLocalDisplay,
-                    "The local edit icon returns to the displayed assignment", checks);
+                    "Tapping a local card opens the displayed assignment", checks);
                 view.CloseEntryCommand.Execute(null);
                 await WaitForLayout();
                 feed.Offline = false;

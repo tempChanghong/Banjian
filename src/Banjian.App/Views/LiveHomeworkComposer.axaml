@@ -233,7 +233,7 @@
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="20">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="本机展示" FontWeight="Bold" FontSize="18" Foreground="#F1B869"/>
+                        <TextBlock Text="{Binding ComparisonLocalLabel}" FontWeight="Bold" FontSize="18" Foreground="#F1B869"/>
                         <TextBlock Text="{Binding ComparisonLocal}" TextWrapping="Wrap" FontSize="18"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="10">
@@ -247,7 +247,7 @@
                 <TextBlock Text="{Binding Feedback}" Foreground="#F1B869" IsVisible="{Binding HasFeedback}" TextWrapping="Wrap"/>
                 <WrapPanel>
                     <Button Classes="classroom-action quiet" Content="返回编辑" Command="{Binding CloseEntryCommand}"/>
-                    <Button Classes="classroom-action quiet" Content="撤下本机" Command="{Binding WithdrawLocalCommand}"/>
+                    <Button Classes="classroom-action quiet" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}" Command="{Binding WithdrawLocalCommand}"/>
                     <Button Classes="classroom-action quiet" Content="保留本机" Command="{Binding KeepLocalCommand}"/>
                     <Button Classes="classroom-action primary" Content="追加发布" Command="{Binding AppendLocalCommand}"
                             AutomationProperties.AutomationId="AppendLocal"/>
@@ -605,6 +605,8 @@
                         <WrapPanel>
                             <Button Classes="classroom-action" Content="{Binding DisplayLocalLabel}" IsVisible="{Binding !PreferLocalDisplay}" Command="{Binding DisplayLocalCommand}"
                                     AutomationProperties.AutomationId="DisplayLocal"/>
+                            <Button Classes="classroom-action" Content="核对并发布到学校" IsVisible="{Binding ShowDraftReviewAction}"
+                                    Command="{Binding ReviewLocalCommand}" AutomationProperties.AutomationId="ReviewLocalDraft"/>
                             <Button Classes="classroom-action quiet" Content="撤下本机" IsVisible="{Binding HasLocalDisplay}"
                                     Command="{Binding WithdrawLocalCommand}"/>
                         </WrapPanel>

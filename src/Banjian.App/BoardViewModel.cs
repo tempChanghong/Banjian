@@ -235,7 +235,8 @@ internal sealed partial class BoardViewModel : ViewState
         CloseEntryCommand = Command(_ => DismissLiveComposer(), _ => EntryOpen);
         OpenCardCommand = Command(value => OpenBoardCard((BoardCard)value!), value => !PreviewReadOnly && !HistoryOpen && value is BoardCard);
         OpenPreparationsCommand = Command(_ => OpenDetail(PreparationDetail), _ => !HistoryOpen && ShowPreparations);
-        OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard);
+        OpenDetailCommand = Command(OpenDetail, value => !HistoryOpen && value is BoardCard card &&
+            (!_schoolNotices || ReferenceEquals(card, PreparationDetail) || AllCards.Contains(card)));
         CloseDetailCommand = Command(_ => CloseDetail());
         InitializeExistingEdits();
         InitializeBoardPresentation();
@@ -362,6 +363,7 @@ internal sealed partial class BoardViewModel : ViewState
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
+        Changed(nameof(DetailReadOnlyReason));
         Changed(nameof(Detail));
         Changed(nameof(HasDetail));
     }
@@ -454,6 +456,7 @@ internal sealed partial class BoardViewModel : ViewState
         UpdateReadingSteps();
         Changed(nameof(ShowDetailHistory));
         Changed(nameof(ShowDetailEdit));
+        Changed(nameof(DetailReadOnlyReason));
         Changed(nameof(Detail));
         if (refreshed is null) Changed(nameof(HasDetail));
     }

@@ -669,6 +669,7 @@ internal sealed partial class BoardViewModel
     private void SetNoticeStatus(string status, string bandStatus = "", bool readFailed = false)
     {
         if (_noticeStatus == status && _noticeBandStatus == bandStatus && _noticeReadFailed == readFailed) return;
+        bool availabilityChanged = HasNoticeStatus != (status.Length > 0);
         _noticeStatus = status;
         _noticeBandStatus = bandStatus;
         _noticeReadFailed = readFailed;
@@ -679,6 +680,7 @@ internal sealed partial class BoardViewModel
         Changed(nameof(HasNoticeStatus));
         Changed(nameof(LiveFooterStatus));
         Changed(nameof(ShowNoticeEmpty));
+        if (availabilityChanged && Editing && !IsEditingBoardCard) UpdateLiveEntry();
         NotifyBoardSync();
     }
 

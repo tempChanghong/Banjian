@@ -72,7 +72,7 @@ internal static partial class DesktopChecks
             Require(cards.Length == 6 && cards.Count(c => (AutomationProperties.GetName(c) ?? "").Contains("预览", StringComparison.Ordinal)) == 1,
                 "An extreme assignment alone becomes an explicit preview, leaving the five other subjects in full", checks);
             await Snapshot(longWork.Window, output, "12-only-long-card-preview.png");
-            await Invoke(cards.Single(c => ((BoardCard)c.CommandParameter!).IsFeatured));
+            await Invoke(ReaderFor(longWork.Window, cards.Single(c => ((BoardCard)c.CommandParameter!).IsFeatured)));
             var full = Named<TextBlock>(longWork.Window, "FullAssignmentBody");
             Require(full.Text == huge && CompleteAndWrapped(full, huge) && full.GetVisualAncestors().OfType<ScrollViewer>()
                 .Any(s => s.Extent.Height > s.Viewport.Height), "The full reader keeps the original including its unique tail and long tokens", checks);

@@ -249,6 +249,8 @@
                                     </Template>
                                 </ScrollViewer.FocusAdorner>
                                 <StackPanel x:Name="DetailContent" Spacing="11">
+                                    <TextBlock Text="{Binding DetailReadOnlyReason}" Foreground="#C8CEC6" TextWrapping="Wrap"
+                                               FontSize="15" IsVisible="{Binding DetailReadOnlyReason, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                     <TextBlock Text="同一班组同时收到作业和「无作业」通知，请向老师确认。" Foreground="#FFAE91" TextWrapping="Wrap"
                                                FontSize="{Binding ReaderNoteSize}" IsVisible="{Binding Detail.ConflictingHomework}"/>
                                     <TextBlock Text="{Binding Detail.Title}" FontSize="{Binding ReaderBodySize}" FontWeight="{x:Static views:BoardTypography.Heading}"

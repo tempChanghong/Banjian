@@ -17,6 +17,9 @@ using Banjian.Views;
 internal static partial class DesktopChecks
 {
     private static bool HasReadingCue(Control card) =>
+        card is Button body && TopLevel.GetTopLevel(card) is Window window &&
+        ReaderFor(window, body) is { Bounds.Width: >= 44, Bounds.Height: >= 44 } reader &&
+        AutomationProperties.GetAutomationId(reader) == "HomeworkReadAction" ||
         card.GetVisualDescendants().OfType<ClassroomIcon>().Any(icon => icon.IsEffectivelyVisible &&
             icon.Bounds.Width >= 14 && !icon.IsHitTestVisible &&
             AutomationProperties.GetAutomationId(icon) == "HomeworkDisclosure") ||

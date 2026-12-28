@@ -13,9 +13,10 @@ internal sealed partial class BoardViewModel
     private bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
     private LocalCheck? _comparison;
     private sealed record LocalCheck(SchoolEntryScope Scope, long Credential, SchoolEntryChoice Choice,
-        SchoolEntryDraft Draft, Guid DisplayId, SchoolAssignment[] Matches);
+        SchoolEntryDraft Draft, Guid? DisplayId, SchoolAssignment[] Matches);
 
     public ICommand DisplayLocalCommand { get; private set; } = null!;
+    public ICommand ReviewLocalCommand { get; private set; } = null!;
     public ICommand WithdrawLocalCommand { get; private set; } = null!;
     public ICommand KeepLocalCommand { get; private set; } = null!;
     public ICommand AppendLocalCommand { get; private set; } = null!;
@@ -29,12 +30,16 @@ internal sealed partial class BoardViewModel
     private LocalDisplay? SelectedDisplay => _liveSelected?.LiveChoice is { } choice
         ? _liveWorkspace?.Displays.FirstOrDefault(d => !d.Accepted && d.CredentialVersion == _liveContext?.CredentialVersion && SameLiveDestination(d.Choice, choice)) : null;
     public bool HasLocalDisplay => ShowLocalActions && SelectedDisplay is not null;
+    private bool LocalDraftOnly => _liveSelected?.LiveChoice is { } c && _liveWorkspace?.Destination(c)?.LocalOnly == true;
+    public bool ShowDraftReviewAction => ShowLocalActions && !TemporaryEntry && !HasLocalDisplay && LocalDraftOnly;
+    public string ComparisonLocalLabel => _comparison?.DisplayId is null ? "本机草稿" : "本机展示";
     public bool PreferLocalDisplay => ShowLocalActions && !HasLiveJob && (TemporaryEntry ||
         SelectedDisplay is { } shown && shown.Draft != DraftFor(shown.Choice) ||
-        !HasLocalDisplay && (!_liveReachable || HasNoticeStatus));
+        !HasLocalDisplay && (LocalDraftOnly || !_liveReachable || HasNoticeStatus));
     public string DisplayLocalLabel => HasLocalDisplay ? "更新本机展示" : "在本机展示";
     public string LocalHelp => TemporaryEntry ? "尚无学校科目缓存。联网后请选好科目和班级，再带入本机作业。"
         : HasLocalDisplay ? "编辑不会改变大屏。更新展示后，可核对并发布到学校。"
+        : ShowDraftReviewAction ? "草稿只保存在本机。发布前请核对学校作业。"
         : "仅在这台大屏显示。联网后由你确认发布。";
     public string ComparisonHeading => $"核对作业 · {LiveSaveDestination}";
     public string ComparisonLocal => _comparison is { } check ? Describe(check.Draft) : "";
@@ -53,6 +58,10 @@ internal sealed partial class BoardViewModel
     private void InitializeOffline()
     {
         DisplayLocalCommand = Command(_ => ChangeDisplay(false), _ => ShowLocalActions && !ShowLocalReview && CanSaveLocally);
+        ReviewLocalCommand = Command(_ =>
+        {
+            if (_liveSelected?.LiveChoice is { } choice && FlushDrafts()) _ = PublishLiveAsync(choice);
+        }, _ => ShowDraftReviewAction && !ShowLocalReview && CanSaveLocally);
         WithdrawLocalCommand = Command(_ => ChangeDisplay(true), _ => HasLocalDisplay && !HasLiveJob);
         KeepLocalCommand = Command(_ => CloseEntry(), _ => ShowLocalReview && !HasLiveJob);
         AppendLocalCommand = Command(_ =>
@@ -146,7 +155,7 @@ internal sealed partial class BoardViewModel
         {
             var draft = item.Draft;
             string state = item.Accepted ? "已发布 · 等待刷新" :
-                _liveWorkspace!.HasUnresolvedFor(item.Choice) ? "本机 · 待核实" : "仅本机";
+                _liveWorkspace!.Displays.Contains(item) && _liveWorkspace.HasUnresolvedFor(item.Choice) ? "本机 · 待核实" : "仅本机";
             return new BoardCard($"local:{item.Id:N}", item.Choice.Subject, "", draft.Body,
                 HomeworkQuickDeadlines.FormatDisplay(draft.DueAt), item.Choice.IsCourseGroup ? $"{state} · {item.Choice.Target}" : state,
                 draft.Optional, draft.Bring, BringDate: draft.BringDate)
@@ -191,7 +200,8 @@ internal sealed partial class BoardViewModel
             SelectedDisplay?.Id != c.DisplayId || DraftFor(c.Choice) != c.Draft)) _comparison = null;
         foreach (var property in new[] { nameof(ShowLocalReview), nameof(ShowRegularComposer), nameof(ShowLocalActions),
             nameof(PreferLocalDisplay), nameof(HasLocalDisplay), nameof(DisplayLocalLabel), nameof(LocalHelp), nameof(ComparisonHeading),
-            nameof(ComparisonLocal), nameof(ComparisonSchool), nameof(TemporaryItems), nameof(CanImportTemporary) })
+            nameof(ShowDraftReviewAction), nameof(ComparisonLocalLabel), nameof(ComparisonLocal), nameof(ComparisonSchool),
+            nameof(TemporaryItems), nameof(CanImportTemporary) })
             Changed(property);
     }
 }

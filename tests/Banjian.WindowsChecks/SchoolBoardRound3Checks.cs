@@ -248,6 +248,16 @@ internal static partial class DesktopChecks
                         "Switching modes leaves dock targets in place", checks);
                     Require(model.BoardDistanceActive && BoundsIn(entry, window).Right <= window.ClientSize.Width + 1,
                         "distance mode keeps the action row within the compact window", checks);
+                    var distance = CardButtons(window).First(button => button.Command == model.OpenCardCommand);
+                    var exact = (BoardCard)distance.CommandParameter!;
+                    await Press(distance);
+                    await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
+                    Require(model.EditorText == exact.Body && !model.HasDetail && feed.Attempts.Length == 0,
+                        "Distance mode opens the exact original without a new publication", checks);
+                    await Invoke(Named<Button>(window, "LiveCloseEditor"));
+                    await WaitForNotice(() => !window.IsQuickEntryAnimating);
+                    Require(CardButtons(window).Any(button => button.IsFocused && Equals(button.CommandParameter, exact)),
+                        "Closing the editor returns focus to the distance-mode body", checks);
                     await Invoke(Named<Button>(window, "BoardModeOnePage"));
                     window.MinWidth = 420;
                     window.MinHeight = 280;
@@ -263,7 +273,10 @@ internal static partial class DesktopChecks
                     Require(math.Length == 2 && math.Select((button, index) =>
                     {
                         string number = $"第 {index + 1} 条";
-                        return VisibleText(button).Any(t => Text(t).Contains(number)) &&
+                        return button.Command == model.OpenDetailCommand &&
+                            window.GetVisualDescendants().OfType<Button>().Any(action => action.IsEffectivelyVisible &&
+                                action.Command == model.OpenCardCommand && Equals(action.CommandParameter, button.CommandParameter)) &&
+                            VisibleText(button).Any(t => Text(t).Contains(number)) &&
                             AutomationProperties.GetName(button)?.Contains(number) == true &&
                             window.GetVisualDescendants().OfType<Button>().Where(action => action.IsEffectivelyVisible &&
                                 action.Classes.Contains("homework-card-action") && Equals(action.CommandParameter, button.CommandParameter))
@@ -416,7 +429,7 @@ internal static partial class DesktopChecks
                     return;
                 }
                 var first = model.AllCards[0];
-                var origin = CardButtons(window).Single(b => Equals(b.CommandParameter, first));
+                var origin = ReaderFor(window, CardButtons(window).Single(b => Equals(b.CommandParameter, first)));
                 await Invoke(origin);
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
                 await Invoke(Named<Button>(window, "NextReadingItem"));
@@ -446,16 +459,17 @@ internal static partial class DesktopChecks
                 await Invoke(Named<Button>(window, "NextReadingItem"));
                 await Invoke(Named<Button>(window, "ReturnFromAssignmentDetail"));
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
-                Require(CardButtons(window).Any(button => Equals(button.CommandParameter, model.AllCards[1]) && button.IsFocused),
+                Require(CardButtons(window).Any(button => Equals(button.CommandParameter, model.AllCards[1]) && ReaderFor(window, button).IsFocused),
                     "Closing on the second publication returns focus to that publication, including repeated subjects", checks);
                 foreach (var card in model.AllCards.Where(c => c.Subject == "数学").ToArray())
                 {
-                    await Invoke(CardButtons(window).Single(b => Equals(b.CommandParameter, card)));
+                    var body = CardButtons(window).Single(b => Equals(b.CommandParameter, card));
+                    await Invoke(ReaderFor(window, body));
                     Require(model.Detail == card, "reading " + card.SubjectId, checks);
                     model.CloseDetailCommand.Execute(null);
                     await WaitForLayout();
-                    await Invoke(window.GetVisualDescendants().OfType<Button>().Single(b =>
-                        b.Command == model.OpenCardCommand && Equals(b.CommandParameter, card) && b.IsEffectivelyVisible));
+                    Require(body.Command == model.OpenCardCommand, "Body edits the exact publication " + card.SubjectId, checks);
+                    await Invoke(body);
                     await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
                     Require(model.EditorText == card.Body, "editing " + card.SubjectId, checks);
                     await Invoke(Named<Button>(window, "LiveCloseEditor"));
@@ -465,7 +479,7 @@ internal static partial class DesktopChecks
                 await WaitForNotice(() => !window.IsReadingOverlayAnimating);
                 await Invoke(Named<Button>(window, "NextReadingItem"));
                 await Invoke(Named<Button>(window, "NextReadingItem"));
-                Require(!Named<Button>(window, "DetailEdit").IsEffectivelyVisible,
+                Require(!Named<Button>(window, "DetailEdit").IsEffectivelyVisible && model.DetailReadOnlyReason.Length > 0,
                     "A publication without edit access has no low edit button", checks);
                 await Invoke(Named<Button>(window, "PreviousReadingItem"));
                 var second = model.Detail!;

@@ -518,8 +518,12 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             }
         }
         double effectiveWidth = double.IsFinite(readingWidth) ? Math.Min(availableWidth, readingWidth) : availableWidth;
-        var tools = new CardActions(!linkOnly && _model!.CanEditBoardCard(card), _model!.CanOpenHomeworkHistory(card),
-            density.Inset);
+        bool partialDetails = density.ShortOptional || density.Remaining > 0;
+        bool excerpt = preview || linkOnly || partialDetails;
+        bool canEdit = !linkOnly && _model!.CanEditBoardCard(card);
+        bool opensEditor = canEdit && fittedPreview is not { ShowTitle: false, Body.Length: 0 };
+        var tools = new CardActions(canEdit, _model!.CanOpenHomeworkHistory(card),
+            opensEditor && (excerpt || _model.ShowSchoolNoticeBoard), density.Inset);
         bool separateActions = tools.Width > 0 && effectiveWidth < tools.Width + 78;
         double inlineActionsWidth = separateActions ? 0 : tools.Width;
         // A short preview can keep both its heading and reading link beside the actions.
@@ -729,10 +733,17 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
                 AddField(details, "提交", card.Submission, density, Brush.Parse("#B2DBED"));
             }
         }
-        bool partialDetails = density.ShortOptional || density.Remaining > 0;
-        bool excerpt = preview || linkOnly || partialDetails;
         bool hasBody = details.Children.LastOrDefault() is TextBlock last && last.Classes.Contains("homework-paragraph");
-        if (partialDetails)
+        if (tools.ShowReader && excerpt)
+        {
+            // Do not leave a reader chevron inside the edit target.
+            string? hint = density.Remaining > 0 ? $"另有 {density.Remaining} 题" :
+                density.ShortOptional ? "选做节选" :
+                fittedPreview is not null ? HiddenFieldsLink(card, fittedPreview)?.TrimEnd(' ', '›') : null;
+            if (hint is not null)
+                details.Children.Add(Label(hint, Math.Max(13, density.Body * .68), Muted, FontWeight.Medium));
+        }
+        else if (partialDetails)
             details.Children.Add(Label(density.Remaining > 0 ? $"另有 {density.Remaining} 题 ›" : "全文 ›",
                 Math.Max(15, density.Body * .76), Gold, FontWeight.SemiBold));
         else if (fittedPreview is not null)
@@ -760,7 +771,6 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
             if (hasBody) AddDisclosure(details);
             else details.Children.Add(Label("全文 ›", 14, Gold, FontWeight.Medium));
         }
-        bool opensEditor = !_model!.ShowSchoolNoticeBoard && !excerpt && _model!.CanEditBoardCard(card);
         // Align the independent touch targets with the first title line. Compact headers
         // must still clear the following row (including a wrapped deadline).
         double actionTop = 0;
@@ -789,6 +799,7 @@ internal sealed partial class AdaptiveHomeworkBoard : Grid
         if (card.ConflictingHomework) accessibleLabel += "，安排有冲突，请核对";
         if (density.ShortOptional) accessibleLabel += "，选做节选";
         if (density.Remaining > 0) accessibleLabel += $"，另有 {density.Remaining} 题";
+        if (opensEditor && preview) accessibleLabel += "，预览";
         string readAction = partialDetails ? "阅读全文" :
             excerpt ? "预览，阅读全文" : "打开全文";
         AutomationProperties.SetName(button, opensEditor ? $"修改作业，{accessibleLabel}" : $"{accessibleLabel}，{readAction}");

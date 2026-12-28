@@ -29,6 +29,21 @@ internal sealed partial class BoardViewModel
     public bool ShowDetailEdit => !_readingPreparations && !IsStudyCompanion && !IsStudyEdit && !PreviewReadOnly &&
         Detail is { } card && AllCards.Contains(card) && CanEditBoardCard(card);
 
+    public string DetailReadOnlyReason
+    {
+        get
+        {
+            if (_readingPreparations || Detail is not { } card || ShowDetailEdit) return "";
+            if (IsStudyCompanion) return "自习展示中只能阅读作业。";
+            if (PreviewReadOnly) return "当前为只读预览。";
+            if (!_schoolNotices || IsStudyEdit) return "";
+            if (card.RecordId.StartsWith("local:", StringComparison.Ordinal)) return "学校已接收，正在等待作业板刷新。";
+            return _liveContext?.SupportsPublicationEditReceiptLookup != true
+                ? "这台大屏当前只能阅读这条作业。"
+                : "无法确认这条作业对应的班级或修改权限，仅可阅读。";
+        }
+    }
+
     public sealed record EditOption(BoardCard Card, string Label, string Summary);
     public IReadOnlyList<EditOption> EditOptions { get; private set; } = [];
     public bool PickingExisting { get; private set; }
@@ -103,6 +118,7 @@ internal sealed partial class BoardViewModel
     private void RefreshEditOptions()
     {
         Changed(nameof(ShowDetailEdit));
+        Changed(nameof(DetailReadOnlyReason));
         var rows = new List<EditOption>();
         if (EntryOpen && !IsEditingBoardCard && !PreviewReadOnly && !IsStudyCompanion && !IsStudyEdit)
         {
@@ -145,7 +161,7 @@ internal sealed partial class BoardViewModel
     {
         if (PreviewReadOnly || NoticeCenterOpen || HistoryOpen || !AllCards.Contains(card)) return;
         if (fromPicker ? !MayPickExisting || !CanEditBoardCard(card) : EntryOpen) return;
-        if (_schoolNotices && !fromPicker && OpenDisplay(card)) return;
+        if (_schoolNotices && !fromPicker && CanEditBoardCard(card) && OpenDisplay(card)) return;
         if (_schoolNotices && CanOpenSchoolCardEdit(card))
         {
             OpenSchoolCardEdit(card);

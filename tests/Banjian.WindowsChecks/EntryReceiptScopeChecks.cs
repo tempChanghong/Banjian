@@ -948,9 +948,10 @@ internal static partial class DesktopChecks
         {
             var (board, model, profile) = await OpenScenario(http);
             await WaitForNotice(() => model.AllCards is [var card] && model.CanEditBoardCard(card));
-            Require(CardButtons(board).Single().Command == model.OpenDetailCommand,
-                "the board body opens the reader even for editable school homework", checks);
-            await Invoke(Named<Button>(board, "HomeworkEditAction"));
+            var body = CardButtons(board).Single();
+            Require(body.Command == model.OpenCardCommand && body.Command == Named<Button>(board, "HomeworkEditAction").Command,
+                "The board body and pencil open the same school edit", checks);
+            await Invoke(body);
             await WaitForNotice(() => model.IsSchoolCardEditing && model.CanEditLiveDraft);
             var date = DateOnly.ParseExact(feed.LastFeedDate!, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             return (board, model, (profile, new(EntryReceiptFeed.Origin, "school", "term", "original", "room", date)));
@@ -1064,6 +1065,7 @@ internal static partial class DesktopChecks
         internal string RoomName { get; set; } = "试验班";
         internal string? ReportedClassName { get; set; }
         internal string TermId { get; set; } = "term";
+        internal long CredentialVersion { get; set; } = 1;
         internal bool MathRemoved { get; set; }
         internal bool ChineseRemoved { get; set; }
         internal bool Offline { get; set; }
@@ -1202,7 +1204,7 @@ internal static partial class DesktopChecks
                     publicationTerminalRejection = true,
                     publicationEditReceiptLookup = EditBaseline is not null,
                     binding = new { schoolId = "school", id = Capability == EntryCapabilityReply.WrongBinding ? "foreign" : binding, administrativeClassId = "room",
-                        administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = 1 },
+                        administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = CredentialVersion },
                     workspaces = new[] { new { termId = TermId, id = "room", name = RoomName, type = "ADMIN_CLASS",
                         subjectRules = new[] { "math", "chinese" }
                             .Where(subjectId => (subjectId != "math" || !MathRemoved) && (subjectId != "chinese" || !ChineseRemoved))

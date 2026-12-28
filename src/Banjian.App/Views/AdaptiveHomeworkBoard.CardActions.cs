@@ -9,9 +9,9 @@ internal sealed partial class AdaptiveHomeworkBoard
 {
     private const int CardActionSize = 44;
 
-    private readonly record struct CardActions(bool CanEdit, bool HasHistory, double Inset)
+    private readonly record struct CardActions(bool CanEdit, bool HasHistory, bool ShowReader, double Inset)
     {
-        public int Width => CardActionSize * ((CanEdit ? 1 : 0) + (HasHistory ? 1 : 0));
+        public int Width => CardActionSize * ((CanEdit ? 1 : 0) + (HasHistory ? 1 : 0) + (ShowReader ? 1 : 0));
     }
 
     private sealed class HomeworkCardButton(CardActions actions, bool preview) : Button
@@ -48,18 +48,27 @@ internal sealed partial class AdaptiveHomeworkBoard
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, topInset + cardButton.ActionTop, actions.Inset, 0)
         };
-        if (actions.CanEdit) tools.Children.Add(MakeCardAction(card, edit: true));
-        if (actions.HasHistory) tools.Children.Add(MakeCardAction(card, edit: false));
+        if (actions.ShowReader) tools.Children.Add(MakeCardAction(card, CardAction.Read, cardButton.IsExcerpt));
+        if (actions.CanEdit) tools.Children.Add(MakeCardAction(card, CardAction.Edit));
+        if (actions.HasHistory) tools.Children.Add(MakeCardAction(card, CardAction.History));
         return cardButton.ActionSurface = new Grid { Children = { primary, tools } };
     }
 
-    private Button MakeCardAction(BoardCard card, bool edit)
+    private enum CardAction { Read, Edit, History }
+
+    private Button MakeCardAction(BoardCard card, CardAction kind, bool excerpt = false)
     {
-        string action = edit ? "修改作业" : "历史版本";
+        var (action, command, id) = kind switch
+        {
+            CardAction.Read => ("阅读全文", _model!.OpenDetailCommand, "HomeworkReadAction"),
+            CardAction.Edit => ("修改作业", _model!.OpenCardCommand, "HomeworkEditAction"),
+            _ => ("历史版本", _model!.OpenHomeworkHistoryCommand, "HomeworkHistoryAction")
+        };
         string target = string.IsNullOrWhiteSpace(card.Group) ? card.Subject : $"{card.Subject} · {card.Group}";
         int number = _model!.PublicationNumber(card);
         if (number > 0) target += $" · 第 {number} 条";
-        var icon = new ClassroomIcon { Data = edit ? ClassroomIcon.EditAssignment : ClassroomIcon.HomeworkHistory };
+        var icon = kind == CardAction.Read ? null : new ClassroomIcon
+            { Data = kind == CardAction.Edit ? ClassroomIcon.EditAssignment : ClassroomIcon.HomeworkHistory };
         var button = new Button
         {
             Classes = { "classroom-action", "quiet", "homework-card-action" },
@@ -68,12 +77,12 @@ internal sealed partial class AdaptiveHomeworkBoard
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Command = edit ? _model!.OpenCardCommand : _model!.OpenHomeworkHistoryCommand,
+            Command = command,
             CommandParameter = card,
-            Content = icon
+            Content = icon is null ? Label("全文", 15, excerpt ? Gold : Muted, Avalonia.Media.FontWeight.SemiBold) : icon
         };
-        icon.Bind(ClassroomIcon.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
-        AutomationProperties.SetAutomationId(button, edit ? "HomeworkEditAction" : "HomeworkHistoryAction");
+        icon?.Bind(ClassroomIcon.ForegroundProperty, button.GetObservable(Button.ForegroundProperty));
+        AutomationProperties.SetAutomationId(button, id);
         AutomationProperties.SetName(button, $"{action} · {target}");
         ToolTip.SetTip(button, number > 0 ? $"{action} · {target}" : action);
         return button;
