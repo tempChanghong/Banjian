@@ -1,4 +1,4 @@
-# 班笺 Banjian 27H2APv2 · Airs（風）
+# 班笺 Banjian 27H1APv2 · Airs（風）
 
 **预览版** · Windows x64 · 1.1.0-ap.2 · 文件版本 1.1.0.2
 
