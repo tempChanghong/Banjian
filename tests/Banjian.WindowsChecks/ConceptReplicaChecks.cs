@@ -291,8 +291,18 @@ internal static partial class DesktopChecks
             "All three MiSans cuts are embedded in Banjian.App", checks);
         Require(MiSans(body, 380) && MiSans(heading, 520) && MiSans(mode, 450) && MiSans(entry, 450),
             "Actual glyphs use MiSans Medium for homework, Semibold for subjects and Demibold for the dock", checks);
-        string latinFamily = FontManager.Current.SystemFonts.Any(font =>
-            string.Equals(font.Name, "Century Gothic", StringComparison.OrdinalIgnoreCase)) ? "Century Gothic" : "Segoe UI";
+        // A listed Windows family may not provide a usable face on the classroom image.
+        // Shape a separate sample without the board's fallback list before checking the real runs.
+        var preferred = new TextBlock
+        {
+            Text = "Banjian 0123456789:", FontFamily = new FontFamily("Century Gothic"),
+            FontWeight = FontWeight.Bold, FontSize = clock.FontSize
+        };
+        preferred.Measure(Size.Infinity);
+        var preferredFaces = Faces(preferred);
+        string latinFamily = preferredFaces.Length > 0 && preferredFaces.All(f =>
+            f.FamilyName.StartsWith("Century Gothic", StringComparison.OrdinalIgnoreCase) && (int)f.Weight >= 500)
+            ? "Century Gothic" : "Segoe UI";
         Require(BrandFace(clock) && BrandFace(brand),
             "Brand and clock prefer Century Gothic with Segoe UI fallback", checks);
 
