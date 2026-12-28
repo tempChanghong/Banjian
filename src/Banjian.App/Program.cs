@@ -83,7 +83,7 @@ internal static class Program
                 IsAlternateProfile = ComputeProfileMutexName(profile) != ComputeProfileMutexName(DefaultProfile()),
                 StartupPolicy = boardOnlyPreview ? StartupLoginPolicy.BoardOnly : StartupLoginPolicy.Auto
             })
-            .UsePlatformDetect()
+            .UsePlatformDetect().With(BoardTypography.FontOptions)
             .StartWithClassicDesktopLifetime([]);
     }
 
@@ -96,7 +96,7 @@ internal static class Program
         {
             var session = StudyCompanionSession.ReadAsync(input, deadline.Token).GetAwaiter().GetResult();
             return AppBuilder.Configure(() => new App { Profile = "", StudyCompanion = session })
-                .UsePlatformDetect()
+                .UsePlatformDetect().With(BoardTypography.FontOptions)
                 .StartWithClassicDesktopLifetime([]);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
@@ -131,7 +131,7 @@ internal static class Program
                 StudyEdit = editSession,
                 StartupPolicy = StartupLoginPolicy.Auto
             })
-            .UsePlatformDetect()
+            .UsePlatformDetect().With(BoardTypography.FontOptions)
             .StartWithClassicDesktopLifetime([]);
     }
 

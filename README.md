@@ -11,6 +11,10 @@ dotnet build Banjian.sln -c Release
 dotnet run --project src/Banjian.App -c Release --no-launch-profile
 ```
 
+班笺随应用内置 [MiSans 4.009](src/Banjian.App/Assets/Fonts/MiSans/SOURCE.md) 的 Medium、Demibold 和 Semibold。教室电脑无需安装字体，离线启动也能使用。品牌和时钟优先使用本机 Century Gothic，缺少时使用 Segoe UI。
+
+首次构建会下载小米官方 MiSans.zip（约 217 MiB），校验后缓存到仓库下的 .tools/misans-4.009/MiSans.zip。离线构建可提前放入同一版本的压缩包，或通过环境变量 MiSansArchive 指定压缩包的绝对路径。构建时会校验压缩包及各字重的 SHA-256。发布时请保留随包的字体许可和来源说明。
+
 默认本机资料保存在当前 Windows 用户的应用数据目录下的 `Banjian`。可以传入 `-- --profile .artifacts/manual-profile` 使用独立目录。程序每个资料目录只打开一个实例。F11 切换全屏，Esc 先退出当前详情或快录。窗口化支持最小化、最大化／还原和关闭。
 
 首页默认用无衬线整板。空板、单科和多科共用一幅画布，多科之间共用分隔线。优先按已有字号和实际字形测量全文。过长的单科会标出「预览 · 阅读全文」，科目仍排不下时可手动翻页。录入在同一窗口的板中板打开。可用独立试用资料比较整板与此前的行列版式。

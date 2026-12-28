@@ -2,32 +2,23 @@ using Avalonia.Media;
 
 namespace Banjian.Views;
 
-// Use the family name, not the name of a single light cut (MiSans Normal).
-// The latter can silently select the system fallback when asked for a heavier face.
 internal static class BoardTypography
 {
-    public static FontFamily Body { get; } = new("MiSans, MiSans VF, MiSans Normal, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif");
+    // An asset collection keeps measurement and rendering independent of installed MiSans/VF versions.
+    public static FontFamily Body { get; } = new("avares://Banjian.App/Assets/Fonts/MiSans#MiSans");
+    public static FontFamily Numbers { get; } = new("Century Gothic, Segoe UI");
 
-    public static FontFamily Numbers { get; } = new("Century Gothic, Segoe UI, MiSans, MiSans VF, Microsoft YaHei UI");
-    public static FontWeight Reading => Cuts.Reading;
-    public static FontWeight Emphasis => Cuts.Emphasis;
-    public static FontWeight Heading => Cuts.Heading;
-
-    // Only resolve glyphs once a view asks for a weight. Windows publishes the static MiSans
-    // Medium, Demibold and Semibold cuts at 380/450/520. Asking for 400 can resolve to Bold (630).
-    private static class Cuts
+    // Mixed dates and deadlines shape Han characters separately from the Latin face.
+    // A comma-separated family list alone can still resolve those runs to a system font.
+    public static FontManagerOptions FontOptions => new()
     {
-        internal static readonly FontWeight Reading = Face(380, Face(330, FontWeight.Normal));
-        internal static readonly FontWeight Emphasis = Face(450, FontWeight.Medium);
-        internal static readonly FontWeight Heading = Face(520, FontWeight.SemiBold);
-    }
+        FontFallbacks = [new FontFallback { FontFamily = Body, UnicodeRange = UnicodeRange.Parse("U+4E00-9FFF") }]
+    };
 
-    private static FontWeight Face(int value, FontWeight fallback)
-    {
-        var face = new Typeface(Body, weight: (FontWeight)value).GlyphTypeface;
-        return face.FamilyName.StartsWith("MiSans", StringComparison.OrdinalIgnoreCase) && (int)face.Weight == value
-            ? (FontWeight)value : fallback;
-    }
+    // The three static MiSans 4.009 faces use non-standard OS/2 weights.
+    public static FontWeight Reading => (FontWeight)380;  // Medium
+    public static FontWeight Emphasis => (FontWeight)450; // Demibold
+    public static FontWeight Heading => (FontWeight)520;  // Semibold
 
     public static FontWeight TextWeight(FontWeight weight) => weight switch
     {
