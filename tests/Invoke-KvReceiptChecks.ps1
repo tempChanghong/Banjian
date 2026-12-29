@@ -9,6 +9,7 @@ param(
     [switch] $HomeworkEdit,
     [switch] $HomeworkTrash,
     [switch] $AllowWorkingTree,
+    [switch] $LegacyKvSupportsEditReceipts,
     [string] $LegacyKvPath,
     [ValidatePattern('^[0-9a-fA-F]{40}$')] [string] $LegacyKvCommit
 )
@@ -26,7 +27,7 @@ if (($HomeworkHistory -and $HomeworkEdit) -or ($HomeworkTrash -and ($HomeworkHis
     ($AllowWorkingTree -and !$HomeworkEdit)) {
     throw 'Choose a single test mode. AllowWorkingTree is explicit local opt-in for HomeworkEdit only.'
 }
-if (($LegacyKvPath -or $LegacyKvCommit) -and (!$HomeworkEdit -or !$LegacyKvPath -or !$LegacyKvCommit -or $AllowWorkingTree)) {
+if (($LegacyKvPath -or $LegacyKvCommit -or $LegacyKvSupportsEditReceipts) -and (!$HomeworkEdit -or !$LegacyKvPath -or !$LegacyKvCommit -or $AllowWorkingTree)) {
     throw 'Pass both legacy checkout and commit with clean HomeworkEdit checkouts to test rollback.'
 }
 $kv = (Resolve-Path -LiteralPath $KvPath).ProviderPath
@@ -89,6 +90,7 @@ $dbName = 'npclassworks_test_banjian_receipt'
 $dbPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
 $childEnv = @{
     NODE_ENV = 'test'
+    BANJIAN_TEST_LEGACY_EDIT_RECEIPTS = if ($LegacyKvSupportsEditReceipts) { 'true' } else { 'false' }
     HOMEWORK_TRASH_ENABLED = if ($HomeworkTrash) { 'true' } else { 'false' }
     TEMP = (Join-Path $private 'temp')
     TMP = (Join-Path $private 'temp')

@@ -305,51 +305,76 @@ internal static partial class DesktopChecks
             var switched = await Control("use-legacy-kv");
             Require(switched.Backend == "legacy" && SameEditKvActivity(committed, switched),
                 "The same HTTPS origin now serves the legacy KV without changing the committed edit", checks);
-            await Invoke(Named<Button>(board, "SchoolEditLookup"));
-            await WaitForNotice(() => !model.SchoolEditLoading &&
-                model.SchoolEditStatus.Contains("当前不支持修改回执", StringComparison.Ordinal));
-            await RefreshBoard();
-            var legacy = await Control("stats");
-            Require(legacy is { Backend: "legacy" } && legacy.LegacySessions > switched.LegacySessions &&
-                    legacy.LegacySessionsWithoutEditCapability - switched.LegacySessionsWithoutEditCapability ==
-                    legacy.LegacySessions - switched.LegacySessions &&
-                    legacy.LegacyFeeds > switched.LegacyFeeds && legacy.CurrentSessions == switched.CurrentSessions &&
-                    !model.HasNoticeStatus && model.AllCards.Any(card => card.SubjectId == receipt.PublicationId &&
-                        card.Body == fixture.Edit.Updated),
-                "Real legacy KV successfully serves the bound session and feed while lacking the edit receipt capability", checks);
-            Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(committed, legacy) &&
-                    model.SchoolEditStatus.Contains("原编号和草稿已保留", StringComparison.Ordinal),
-                "The capability message leaves the pending request and exact draft intact with zero receipt reads or writes", checks);
-            await Snapshot(board, output, "rollback-02-legacy-capability.png");
+            bool legacyReceipts = Environment.GetEnvironmentVariable("BANJIAN_TEST_LEGACY_EDIT_RECEIPTS") == "true";
+            HomeworkEditControlResult legacy;
+            if (legacyReceipts)
+            {
+                await RefreshBoard();
+                legacy = await Control("stats");
+                Require(legacy.Backend == "legacy" && legacy.LegacySessions > switched.LegacySessions &&
+                        legacy.LegacySessionsWithoutEditCapability == switched.LegacySessionsWithoutEditCapability &&
+                        legacy.LegacyFeeds > switched.LegacyFeeds && legacy.CurrentSessions == switched.CurrentSessions &&
+                        !model.HasNoticeStatus && model.CanVerifySchoolEdit && PendingEditor() && PendingDraftOnDisk() &&
+                        SameEditKvActivity(committed, legacy),
+                    "Receipt-capable previous KV preserves the pending edit without automatic lookup or replay", checks);
+                await Snapshot(board, output, "rollback-02-legacy-capability.png");
+            }
+            else
+            {
+                await Invoke(Named<Button>(board, "SchoolEditLookup"));
+                await WaitForNotice(() => !model.SchoolEditLoading &&
+                    model.SchoolEditStatus.Contains("当前不支持修改回执", StringComparison.Ordinal));
+                await RefreshBoard();
+                legacy = await Control("stats");
+                Require(legacy is { Backend: "legacy" } && legacy.LegacySessions > switched.LegacySessions &&
+                        legacy.LegacySessionsWithoutEditCapability - switched.LegacySessionsWithoutEditCapability ==
+                        legacy.LegacySessions - switched.LegacySessions &&
+                        legacy.LegacyFeeds > switched.LegacyFeeds && legacy.CurrentSessions == switched.CurrentSessions &&
+                        !model.HasNoticeStatus && model.AllCards.Any(card => card.SubjectId == receipt.PublicationId &&
+                            card.Body == fixture.Edit.Updated),
+                    "Real legacy KV successfully serves the bound session and feed while lacking the edit receipt capability", checks);
+                Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(committed, legacy) &&
+                        model.SchoolEditStatus.Contains("原编号和草稿已保留", StringComparison.Ordinal),
+                    "The capability message leaves the pending request and exact draft intact with zero receipt reads or writes", checks);
+                await Snapshot(board, output, "rollback-02-legacy-capability.png");
 
-            await Invoke(Named<Button>(board, "LiveCloseEditor"));
-            await WaitForNotice(() => model.CanOpenSchoolEditEntries && !model.ShowLiveComposer);
-            Require(model.AllCards.All(card => FindEditButton(board, card.SubjectId) is null),
-                "The legacy board continues to show homework while new edit actions are unavailable", checks);
-            await Invoke(Named<Button>(board, "OpenBoardRecovery"));
-            await WaitForNotice(() => model.ShowSchoolEditRecovery);
-            var reopened = await Control("stats");
-            Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(legacy, reopened),
-                "Closing and reopening from the dock on legacy restores the original draft, date and number without any receipt request", checks);
-            await Snapshot(board, output, "rollback-03-reopened-legacy.png");
+                await Invoke(Named<Button>(board, "LiveCloseEditor"));
+                await WaitForNotice(() => model.CanOpenSchoolEditEntries && !model.ShowLiveComposer);
+                Require(model.AllCards.All(card => FindEditButton(board, card.SubjectId) is null),
+                    "The legacy board continues to show homework while new edit actions are unavailable", checks);
+                await Invoke(Named<Button>(board, "OpenBoardRecovery"));
+                await WaitForNotice(() => model.ShowSchoolEditRecovery);
+                var reopened = await Control("stats");
+                Require(PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(legacy, reopened),
+                    "Closing and reopening from the dock on legacy restores the original draft, date and number without any receipt request", checks);
+                await Snapshot(board, output, "rollback-03-reopened-legacy.png");
+            }
 
-            var restored = await Control("use-current-kv");
-            int availability = model.SchoolEditAvailabilityVersion;
-            await RefreshBoard();
-            await WaitForNotice(() => model.SchoolEditAvailabilityVersion != availability && model.CanVerifySchoolEdit);
-            var refreshed = await Control("stats");
-            Require(refreshed.Backend == "current" && refreshed.CurrentSessionsWithEditCapability > restored.CurrentSessionsWithEditCapability &&
-                    refreshed.LegacySessions == restored.LegacySessions && !model.HasNoticeStatus &&
-                    PendingEditor() && PendingDraftOnDisk() && SameEditKvActivity(legacy, refreshed),
-                "A successful current KV board refresh alone leaves the same edit pending and sends no receipt or write request", checks);
+            async Task<int> RestoreCurrent(HomeworkEditControlResult before, bool pending)
+            {
+                var restored = await Control("use-current-kv");
+                int availability = model.SchoolEditAvailabilityVersion;
+                await RefreshBoard();
+                // Only the no-receipts backend changes the capability when we switch back.
+                if (pending)
+                    await WaitForNotice(() => model.SchoolEditAvailabilityVersion != availability && model.CanVerifySchoolEdit);
+                var refreshed = await Control("stats");
+                Require(refreshed.Backend == "current" && refreshed.CurrentSessionsWithEditCapability > restored.CurrentSessionsWithEditCapability &&
+                        refreshed.LegacySessions == restored.LegacySessions && !model.HasNoticeStatus && SameEditKvActivity(before, refreshed) &&
+                        (pending ? PendingEditor() && PendingDraftOnDisk() : !model.HasPendingSchoolEdit &&
+                            model.AllCards.Any(card => card.SubjectId == receipt.PublicationId && card.Body == fixture.Edit.Updated)),
+                    "Refreshing the restored KV preserves the edit state without a receipt request or write", checks);
+                return refreshed.CurrentSessionsWithEditCapability - restored.CurrentSessionsWithEditCapability;
+            }
 
+            int currentSessionsAfterRestore = legacyReceipts ? 0 : await RestoreCurrent(legacy, pending: true);
             await Invoke(Named<Button>(board, "SchoolEditLookup"));
             await WaitForNotice(() => !model.HasPendingSchoolEdit && !model.ShowLiveComposer &&
                 model.AllCards.Any(card => card.SubjectId == receipt.PublicationId && card.Body == fixture.Edit.Updated),
                 timeoutSeconds: 18);
             var recovered = await Control("stats");
             var journal = new SchoolPublicationEditWorkspace(profile, entry.Scope);
-            Require(recovered.Backend == "current" && recovered.Edit.Lookups.SequenceEqual([requestId]) &&
+            Require(recovered.Backend == (legacyReceipts ? "legacy" : "current") && recovered.Edit.Lookups.SequenceEqual([requestId]) &&
                     recovered.Edit.Attempts.Length == 1 && recovered.EntryPosts == 0 &&
                     recovered.Edit.Receipts.SequenceEqual(committed.Edit.Receipts) && SameSplit(recovered.Edit, receipt.PublicationId) &&
                     journal.FindResult(entry.PublicationId, entry.TargetId) is
@@ -358,6 +383,7 @@ internal static partial class DesktopChecks
                     accepted.PublicationId == receipt.PublicationId && journal.FindDraft(entry.PublicationId, entry.TargetId) is null &&
                     board.TryGetPlatformHandle()?.Handle == handle && handle != 0,
                 "One GET of the original number resolves the journal in the same window, with one receipt and no additional write or revision", checks);
+            if (legacyReceipts) currentSessionsAfterRestore = await RestoreCurrent(recovered, pending: false);
             await Snapshot(board, output, "rollback-04-recovered-current.png");
             return new
             {
@@ -365,7 +391,7 @@ internal static partial class DesktopChecks
                 recoveryWrites = recovered.Edit.Attempts.Length - committed.Edit.Attempts.Length + recovered.EntryPosts,
                 receipts = recovered.Edit.Receipts.Length, legacy.LegacySessions, legacy.LegacyFeeds,
                 legacy.LegacySessionsWithoutEditCapability,
-                currentSessionsAfterRestore = refreshed.CurrentSessionsWithEditCapability - restored.CurrentSessionsWithEditCapability,
+                currentSessionsAfterRestore, recoveryBackend = recovered.Backend,
                 window = WindowSize(board)
             };
 
