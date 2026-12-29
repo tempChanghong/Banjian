@@ -147,16 +147,26 @@ internal sealed partial class BoardViewModel
         SetLiveSaveNotice("已更新本机展示，学校作业未更改");
     }
 
+    private SchoolEntryDraft? DisplayedSchoolEdit(DateOnly date, string id, string? target, int? revision, string? subject)
+    {
+        if (target is null || revision is null || SchoolBoardQuarantined ||
+            ActiveSchoolEditScope is not { } scope || _liveContext is not { } context) return null;
+        var workspace = ResolveSchoolEditWorkspace(scope with { Date = date }, _schoolEditWorkspace, _otherSchoolEditWorkspaces);
+        var draft = workspace?.DisplayedEdit(id, target, revision.Value, context.CredentialVersion);
+        return draft is not null && draft.SubjectId == subject &&
+            context.Choices.Any(c => c.TargetId == target && c.SubjectId == subject) ? draft : null;
+    }
+
     private BoardCard WithDisplayedSchoolEdit(BoardCard card)
     {
-        if (card is not { SchoolTargetId: { } target, SchoolRevision: { } revision } ||
-            _schoolEditWorkspace is not { } workspace || workspace.Scope.Date != _boardDate ||
-            workspace.Scope != ActiveSchoolEditScope || _liveContext is not { } context ||
-            workspace.DisplayedEdit(card.RecordId, target, revision, context.CredentialVersion) is not { } draft ||
-            draft.SubjectId != card.CourseId) return card;
+        if (DisplayedSchoolEdit(_boardDate, card.RecordId, card.SchoolTargetId, card.SchoolRevision, card.CourseId)
+            is not { } draft) return card;
+        var day = CarryingDate(draft);
         return card with
         {
-            Body = draft.Body, Optional = draft.Optional, Bring = draft.Bring, BringDate = draft.BringDate,
+            Body = draft.Body, Optional = draft.Optional, Bring = draft.Bring, SchoolBringDate = day,
+            BringDate = day?.ToString("M 月 d 日", System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            DisplayedEditGroup = card.Group,
             Deadline = HomeworkQuickDeadlines.FormatDisplay(draft.DueAt),
             DueAt = HomeworkQuickDeadlines.TryParseDueAt(draft.DueAt, out var due) ? due : null,
             Group = card.Group.Length == 0 ? "仅本机修改" : $"仅本机修改 · {card.Group}",

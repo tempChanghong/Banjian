@@ -410,11 +410,11 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
-        RefreshPreparations();
         UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
             ? SchoolAndLocalCards()
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
+        RefreshPreparations(cards);
         if (AllCards.SequenceEqual(cards))
         {
             RefreshEditOptions();

@@ -35,7 +35,52 @@ internal static partial class DesktopChecks
         Require(model.CanEditLiveDraft && !model.SchoolEditLoading && model.EditorText == "写出第 6 题的过程。" &&
             model.OptionalText == "第 9 题" && model.BringText == "直尺" && model.BringDateText == feed.LastFeedDate &&
             !model.ShowDeleteHomework && !model.CanPublishLive, "An offline first edit starts from the board without network rights", checks);
-        model.CloseEntryCommand.Execute(null);
+        model.BringText = "圆规";
+        model.BringDateText = "2030-12-01";
+        model.DisplayLocalCommand.Execute(null);
+        Require(model.AllCards.Single().Bring == "圆规" && model.Preparations?.Original == "圆规" &&
+            model.PreparationDetail?.PreparationRows is [{ CarryingDay: "12月1日", Items: "圆规", Source: "仅本机修改" }],
+            "Changing materials and day replaces the original reminder on the same board", checks);
+        feed.Offline = false;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => !model.HasNoticeStatus);
+        Require(model.PreparationCount == 1 && model.Preparations?.Original == "圆规" && feed.EditPatches == 0,
+            "An equal school revision cannot restore the stale reminder", checks);
+        feed.BoardResponse = date => new
+        {
+            boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room", "group" },
+            nextAfterId = (string?)null, includesPreparations = true,
+            items = new[] { feed.EditPublication(EditFixtureBaseline.WithPreparation, "2030-11-30"),
+                new
+                {
+                    id = "another", revision = 1, status = "PUBLISHED", type = "ASSIGNMENT", boardDate = "2030-11-30",
+                    content = "同科走班", subject = new { id = "math", name = "数学" }, publishAt = clock.Now,
+                    contentJson = new { preparation = new { text = "三角尺", date = "2030-11-30" } },
+                    targets = new[] { new { workspaceId = "group", workspace = new { type = "COURSE_GROUP", name = "走班" } } }
+                } }
+        };
+        model.PreviousBoardDateCommand.Execute(null);
+        await WaitForNotice(() => model.PreparationCount == 2);
+        Require(model.AllCards.Count == 0 && model.PreparationDetail?.PreparationRows is
+            [{ Items: "三角尺", Groups: "走班" }, { Items: "圆规", CarryingDay: "12月1日" }],
+            "Cross-day reminders follow the exact displayed revision without replacing another class or adding cards", checks);
+        feed.BoardResponse = null;
+        model.TodayBoardDateCommand.Execute(null);
+        await WaitForNotice(() => !model.HasNoticeStatus && model.Preparations?.Original == "圆规");
+        feed.Offline = true;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.HasNoticeStatus);
+        model.OpenCardCommand.Execute(model.AllCards.Single());
+        model.BringText = "";
+        model.DisplayLocalCommand.Execute(null);
+        Require(model.AllCards.Single().Bring == "" && model.PreparationCount == 0,
+            "Explicitly clearing materials removes the earlier reminder", checks);
+        model.OpenCardCommand.Execute(model.AllCards.Single());
+        model.BringText = "直尺";
+        model.BringDateText = feed.LastFeedDate!;
+        model.DisplayLocalCommand.Execute(null);
+        Require(model.Preparations?.Original == "直尺" && model.PreparationDetail?.PreparationRows is [{ Source: "学校" }],
+            "Returning to the original restores the school source", checks);
         model.StopNotices();
         model = Start();
         model.OpenBoardEditsCommand.Execute(null);
@@ -43,6 +88,7 @@ internal static partial class DesktopChecks
         Require(model.CanEditLiveDraft && !model.SchoolEditLoading && model.CanReloadSchoolEditVersion &&
             model.BringDateText == feed.LastFeedDate, "A cold offline start can edit a scoped cached assignment", checks);
         model.EditorText = "本机改成第七题";
+        model.BringText = "量角器";
         Require(!model.CanPublishLive && model.PreferLocalDisplay && model.DisplayLocalCommand.CanExecute(null),
             "The offline editor offers a local change only", checks);
         model.DisplayLocalCommand.Execute(null);
@@ -50,10 +96,12 @@ internal static partial class DesktopChecks
             "An explicit local edit replaces just the displayed copy without posting", checks);
         model.OpenCardCommand.Execute(model.AllCards.Single());
         model.EditorText = "尚未展示的修改";
+        model.BringText = "尚未展示的物品";
         model.CloseEntryCommand.Execute(null);
         model.StopNotices();
         model = Start();
-        Require(model.AllCards.Single().Body == "本机改成第七题" && model.HasSchoolEditEntries,
+        Require(model.AllCards.Single().Body == "本机改成第七题" && model.HasSchoolEditEntries &&
+            model.Preparations?.Original == "量角器" && model.PreparationCount == 1,
             "A later draft stays separate from the explicitly displayed edit after restart", checks);
         model.OpenSchoolEditEntryCommand.Execute(model.SchoolEditEntries.Single());
         Require(model.CanEditLiveDraft && model.EditorText == "尚未展示的修改" && !model.SchoolEditLoading,
@@ -79,7 +127,8 @@ internal static partial class DesktopChecks
         model.CloseEntryCommand.Execute(null);
         model.RefreshNoticesCommand.Execute(null);
         await WaitForNotice(() => model.AllCards.SingleOrDefault()?.SchoolRevision == 2);
-        Require(model.AllCards.Single().Body == "学校改为第八题" && model.HasSchoolEditEntries && feed.EditPatches == 0,
+        Require(model.AllCards.Single().Body == "学校改为第八题" && model.HasSchoolEditEntries && feed.EditPatches == 0 &&
+            model.PreparationCount == 1 && model.Preparations?.Original == "直尺",
             "A newer school revision replaces the local display without losing or publishing the draft", checks);
         model.StopNotices();
     }
