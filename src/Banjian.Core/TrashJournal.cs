@@ -8,11 +8,12 @@ namespace Banjian.Core;
 public sealed class TrashJournal
 {
     private sealed record Removal(string Id, DateOnly Date, int Revision);
-    private sealed record State(TrashOperation? Pending, Removal[] Removed);
+    private sealed record State(TrashOperation? Pending, Removal[] Removed, bool RequestConflict = false);
     private readonly LocalJsonFile<State> _file;
     private State _state;
     public SchoolEntryScope Scope { get; }
     public TrashOperation? Pending => _state.Pending;
+    public bool RequestConflict => _state.RequestConflict;
 
     public TrashJournal(string profile, SchoolEntryScope scope)
     {
@@ -34,9 +35,16 @@ public sealed class TrashJournal
         Save(_state with { Pending = operation });
     }
 
+    public void MarkRequestConflict(TrashOperation operation)
+    {
+        if (operation != Pending) throw new InvalidOperationException("操作编号不符。");
+        Save(_state with { RequestConflict = true });
+    }
+
     public void Finish(TrashOperation operation, TrashReceipt? receipt, DateOnly today)
     {
         if (operation != Pending) throw new InvalidOperationException("操作编号不符。");
+        if (RequestConflict && receipt is not null) throw new InvalidDataException("冲突编号不能证明操作成功。");
         var rows = _state.Removed.Where(row => today.DayNumber - row.Date.DayNumber < 7).ToList();
         if (receipt is not null && !operation.Restore)
         {

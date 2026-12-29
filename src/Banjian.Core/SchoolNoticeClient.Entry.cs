@@ -59,7 +59,14 @@ public sealed record SchoolEntryReceipt(string ClientRequestId, string? Publicat
 
 public sealed partial class SchoolNoticeClient
 {
-    public async Task<SchoolEntryContext> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation)
+    public Task<SchoolEntryContext> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation) =>
+        ReadContextAsync(origin, session, cancellation, receiptOnly: false);
+
+    // Never install this partial context as the live catalogue. It grants no editable destinations.
+    public Task<SchoolEntryContext> ReadReceiptContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation) =>
+        ReadContextAsync(origin, session, cancellation, receiptOnly: true);
+
+    private async Task<SchoolEntryContext> ReadContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation, bool receiptOnly)
     {
         using JsonDocument document = await Send(origin, HttpMethod.Get, "session", session.Token, null, cancellation).ConfigureAwait(false);
         JsonElement data = document.RootElement.GetProperty("data");
@@ -77,6 +84,13 @@ public sealed partial class SchoolNoticeClient
         bool canPublish = data.TryGetProperty("publicationReceiptLookup", out var capability) && capability.GetBoolean();
         bool canEditWithReceipt = data.TryGetProperty("publicationEditReceiptLookup", out var editCapability) &&
             editCapability.ValueKind == JsonValueKind.True;
+        if (receiptOnly)
+            return new(schoolId, termId, bindingId, classId, credentialVersion, [])
+            {
+                SupportsPublication = false,
+                SupportsPublicationEditReceiptLookup = canEditWithReceipt,
+                EditReceiptOrigin = canEditWithReceipt ? origin : null
+            };
         var sessionWorkspaces = data.TryGetProperty("workspaces", out var workspaces) && workspaces.ValueKind == JsonValueKind.Array
             ? workspaces.EnumerateArray().Select(row => RequiredString(row, "id")).ToHashSet(StringComparer.Ordinal) : null;
         if (!canPublish)

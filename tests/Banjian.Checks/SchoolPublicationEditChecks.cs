@@ -117,11 +117,25 @@ internal static class SchoolPublicationEditChecks
         var identity = new SchoolPublicationIdentity(OriginalId, "physics", BoardDate, Session.SchoolId, Session.BindingId,
             [Workspace, "physics-b"], 5) { Origin = Origin };
         var current = await client.ReadPublicationCurrentAsync(Origin, Session, identity, CancellationToken.None);
+        Check(await client.ReadPublicationInScopeAsync(Origin, Session, identity with { WorkspaceIds = [Workspace] },
+            CancellationToken.None) is not null, "a shared assignment remains editable for the original visible target");
+        foreach (var changed in new[] { identity with { SubjectId = "chemistry" }, identity with { BoardDate = BoardDate.AddDays(1) },
+            identity with { WorkspaceIds = ["other"] } })
+            Check(await client.ReadPublicationInScopeAsync(Origin, Session, changed, CancellationToken.None) is null,
+                "moved assignments cannot be compared as another version in the old scope");
         var draft = new SchoolEntryDraft("physics", Workspace, "核对新版图表。", "", "实验本", "2030-12-01");
         var copy = SchoolPublicationVersion.BoardCopy(identity, "", "旧版", "", "", null, "", null);
         await Expect<InvalidDataException>(() => Task.FromResult(SchoolNoticeClient.PreparePublicationEdit(
             context, copy, draft, Guid.NewGuid())), "a cached board copy cannot authorize an edit request");
         var edit = SchoolNoticeClient.PreparePublicationEdit(context, current, draft, Guid.NewGuid());
+        var readOnly = await client.ReadReceiptContextAsync(Origin, Session, CancellationToken.None);
+        Check(readOnly.SupportsPublicationEditReceiptLookup && readOnly.Choices.Length == 0 && !readOnly.SupportsPublication,
+            "a receipt session is independent of all editable choices");
+        await Expect<InvalidDataException>(() => client.SubmitPublicationEditAsync(Origin, Session, readOnly, edit, CancellationToken.None),
+            "a receipt-only session cannot authorize PATCH");
+        await Expect<InvalidDataException>(() => client.SendTrashAsync(Origin, Session, readOnly,
+            new(Guid.NewGuid(), edit.Scope, Workspace, "physics", OriginalId, 6, null), null, CancellationToken.None),
+            "a receipt-only session cannot authorize deletion");
         currentDate = BoardDate.AddDays(1);
         var tomorrow = await client.ReadPublicationCurrentAsync(Origin, Session, identity with { BoardDate = currentDate }, CancellationToken.None);
         currentDate = BoardDate;

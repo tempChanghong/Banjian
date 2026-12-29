@@ -66,6 +66,7 @@ public sealed class SchoolNoticeException(HttpStatusCode status, string code, Ti
     public bool IsBindingRevoked { get; internal init; }
     internal JsonElement? TrashConflict { get; init; }
     public bool IsKvFailure { get; internal init; }
+    public bool IsBrowserScreenRetired => IsKvFailure && Status == HttpStatusCode.Gone && Code == "BROWSER_SCREEN_RETIRED";
 }
 
 /// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>

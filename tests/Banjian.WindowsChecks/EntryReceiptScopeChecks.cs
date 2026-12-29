@@ -30,6 +30,9 @@ internal static partial class DesktopChecks
         {
             try
             {
+                await CheckEditCommunication();
+                await CheckRequestConflicts();
+                await CheckTrashCommunication();
                 await CheckTrash();
                 await CheckTrashRecovery();
                 await CheckTrashMismatch();
@@ -923,6 +926,141 @@ internal static partial class DesktopChecks
             board.Close();
         }
 
+        static HttpResponseMessage Failure(HttpStatusCode status, string? code) => new(status)
+        {
+            Content = code is null ? new StringContent("<html>gateway</html>")
+                : JsonContent.Create(new { success = false, code })
+        };
+
+        async Task CheckEditCommunication()
+        {
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            model.EditorText = "断网前修改";
+            feed.CatalogDown = true;
+            model.PublishLiveCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading);
+            Require(feed.EditPatches == 0 && !model.HasPendingSchoolEdit && model.EditorText == "断网前修改",
+                "A catalogue outage before PATCH leaves a local draft, no pending write", checks);
+            feed.CatalogDown = false;
+            model.ReloadSchoolEditVersionCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading && model.CanPublishLive);
+            feed.EditResponse = () => Failure(HttpStatusCode.BadGateway, "PUBLICATION_VALIDATION_FAILED");
+            model.PublishLiveCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading);
+            string id = model.SchoolEditRequestNumber;
+            Require(id.Length == 32 && feed.EditPatches == 1, "A 502 with a rejection code cannot settle a PATCH", checks);
+            feed.CatalogDown = true;
+            int reads = feed.CatalogReads;
+            foreach (var status in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound,
+                HttpStatusCode.Conflict, HttpStatusCode.Gone, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
+            {
+                feed.LookupResponse = () => Failure(status, status == HttpStatusCode.NotFound ? null : "SCREEN_PUBLICATION_EDIT_RECEIPT_NOT_FOUND");
+                model.VerifySchoolEditCommand.Execute(null);
+                await WaitForNotice(() => !model.SchoolEditLoading);
+                Require(model.SchoolEditRequestNumber == id && !model.CanRetrySchoolEdit && feed.EditPatches == 1 &&
+                    feed.CatalogReads == reads, $"Unconfirmed edit lookup {(int)status} keeps the same id without authorizing retry", checks);
+            }
+            feed.LookupResponse = null;
+            model.VerifySchoolEditCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading);
+            Require(feed.EditLookups == 8 && feed.EditPatches == 1 && !model.HasPendingSchoolEdit && model.LiveSubjects.Count == 2 &&
+                new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).Results.Single() is
+                    { Recovered: true, State: SchoolPublicationEditState.Saved },
+                "An edit receipt can be recovered with the catalogue down, without replacing live choices", checks);
+            board.Close();
+        }
+
+        async Task CheckRequestConflicts()
+        {
+            foreach (bool moved in new[] { true, false })
+            {
+                using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation,
+                    EditResponse = () => Failure(HttpStatusCode.Conflict, moved
+                        ? "SCREEN_PUBLICATION_EDIT_SCOPE_CHANGED" : "SCREEN_PUBLICATION_EDIT_REQUEST_CONFLICT") };
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+                model.EditorText = "需保留的草稿";
+                int reads = feed.CurrentReads;
+                model.PublishLiveCommand.Execute(null);
+                await WaitForNotice(() => !model.SchoolEditLoading);
+                if (moved)
+                    Require(!model.ShowSchoolEditReview && !model.CanReloadSchoolEditVersion && feed.CurrentReads == reads &&
+                        model.SchoolEditDraftUnavailable && model.SchoolEditStatus.Contains("重新选择"),
+                        "A moved publication stops comparison and does not re-read the stale scope", checks);
+                else
+                {
+                    Require(new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).Results.Single().RequestConflict,
+                        "An edit number collision survives journal reload", checks);
+                    feed.LookupResponse = () => Failure(HttpStatusCode.NotFound, "SCREEN_PUBLICATION_EDIT_RECEIPT_NOT_FOUND");
+                    model.VerifySchoolEditCommand.Execute(null);
+                    await WaitForNotice(() => !model.SchoolEditLoading);
+                    Require(model.CanVerifySchoolEdit && !model.CanRetrySchoolEdit, "A conflicting number is never eligible for retry", checks);
+                    feed.LookupResponse = null;
+                    model.VerifySchoolEditCommand.Execute(null);
+                    await WaitForNotice(() => !model.SchoolEditLoading);
+                    Require(model.SchoolEditStatus.Contains("人工核对") && feed.EditLookups == 2,
+                        "Even a matching destination cannot prove which body won the edit number", checks);
+                }
+                Require(!model.CanPublishLive && feed.EditPatches == 1 && model.EditorText == "需保留的草稿" &&
+                    new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).UnsentDrafts.Single().Draft.Body == model.EditorText,
+                    "The original draft remains available without another write", checks);
+                board.Close();
+            }
+            using var creation = new EntryReceiptFeed { PostDenial = (HttpStatusCode.Conflict, "PUBLICATION_REQUEST_CONFLICT", true),
+                Receipt = EntryReceiptOutcome.Accepted };
+            using var client = new HttpClient(creation, disposeHandler: false);
+            var (window, vm, profile) = await OpenScenario(client);
+            var original = await PublishWithoutReply(window, vm, creation);
+            await Invoke(Named<Button>(window, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !vm.HasLiveJob);
+            Require(ReadWorkspace(profile, original.Scope).Results.Single() is { RequestConflict: true, State: SchoolEntryState.Rejected }
+                && creation.Attempts.Length == 1 && creation.ReceiptRequests.Single() == original.RequestId &&
+                vm.EditorText.Contains("数学作业"), "A colliding POST receipt cannot consume the local draft", checks);
+            window.Close();
+        }
+
+        async Task CheckTrashCommunication()
+        {
+            foreach (string code in new[] { "BROWSER_SCREEN_RETIRED", "HOMEWORK_TRASH_REQUEST_CONFLICT", "HOMEWORK_TRASH_EXPIRED" })
+            {
+                bool conflict = code == "HOMEWORK_TRASH_REQUEST_CONFLICT";
+                using var feed = new EntryReceiptFeed { TrashEnabled = true, EditBaseline = EditFixtureBaseline.WithPreparation,
+                    TrashResponse = () => Failure(conflict ? HttpStatusCode.Conflict : HttpStatusCode.Gone, code) };
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+                model.RequestDeleteCommand.Execute(null);
+                model.TrashActionCommand.Execute(null);
+                await WaitForNotice(() => !model.TrashBusy);
+                var journal = new TrashJournal(workspace.Profile, workspace.Scope);
+                if (code == "HOMEWORK_TRASH_EXPIRED")
+                {
+                    Require(journal.Pending is null && model.TrashMessage.Contains("已过恢复期限"), "Only a business expiry settles as expired", checks);
+                    board.Close();
+                    continue;
+                }
+                Require(journal.Pending is not null && journal.RequestConflict == conflict &&
+                    model.TrashMessage.Contains(conflict ? "编号" : "网页大屏") && !model.TrashMessage.Contains("过恢复期限"),
+                    $"{code} keeps the trash journal without reporting expiry", checks);
+                feed.CatalogDown = true;
+                int reads = feed.CatalogReads;
+                feed.LookupResponse = () => Failure(HttpStatusCode.ServiceUnavailable, "HOMEWORK_TRASH_NOT_FOUND");
+                model.TrashActionCommand.Execute(null);
+                await WaitForNotice(() => !model.TrashBusy);
+                Require(!model.TrashCanAcknowledge && model.TrashActionLabel == "查询回执",
+                    "Incorrect status cannot enable manual trash resolution", checks);
+                feed.LookupResponse = null;
+                model.TrashActionCommand.Execute(null);
+                await WaitForNotice(() => !model.TrashBusy);
+                Require(feed.TrashLookups == 2 && feed.TrashPosts == 1 && feed.CatalogReads == reads &&
+                    model.TrashCanAcknowledge == conflict &&
+                    (new TrashJournal(workspace.Profile, workspace.Scope).Pending is not null) == conflict,
+                    "Trash lookup skips the broken catalogue and preserves conflicts for human review", checks);
+                board.Close();
+            }
+        }
+
         async Task CheckTrash()
         {
             using var feed = new EntryReceiptFeed { TrashEnabled = true, EditBaseline = EditFixtureBaseline.WithPreparation };
@@ -1187,6 +1325,14 @@ internal static partial class DesktopChecks
         internal bool BadReceipt { get; init; }
         internal bool TrashEnabled { get; init; }
         internal bool LoseTrashResponse { get; init; }
+        internal bool CatalogDown { get; set; }
+        internal int CatalogReads { get; private set; }
+        internal int CurrentReads { get; private set; }
+        internal int EditLookups { get; private set; }
+        internal Func<HttpResponseMessage>? EditResponse { get; set; }
+        internal Func<HttpResponseMessage>? TrashResponse { get; init; }
+        internal Func<HttpResponseMessage>? LookupResponse { get; set; }
+        private string? _editId;
         internal bool Restored { get; private set; }
         internal int TrashLookups { get; private set; }
         internal int TrashPosts => _trashIds.Count;
@@ -1235,6 +1381,17 @@ internal static partial class DesktopChecks
             const string screen = "/api/v2/classroom-screens/";
             var uri = request.RequestUri!;
             string path = uri.AbsolutePath;
+            if (path == "/api/v2/catalog/subjects")
+            {
+                CatalogReads++;
+                if (CatalogDown) throw new HttpRequestException("Synthetic catalogue outage");
+            }
+            if (_editId is not null && path == screen + "publication-edit-requests/" + _editId && request.Method == HttpMethod.Get)
+            {
+                EditLookups++;
+                return LookupResponse?.Invoke() ?? Success(new SchoolPublicationEditReceipt(_editId, "edit-fixture",
+                    "edit-fixture", 1, 2, "original", "school", "term", "room", LastFeedDate!, "math", "room"));
+            }
             string binding = request.Headers.TryGetValues("X-Classworks-Screen-Token", out var headers)
                 ? headers.Single()["token-".Length..] : "original";
 
@@ -1251,6 +1408,7 @@ internal static partial class DesktopChecks
                 if (request.Method == HttpMethod.Get && path == screen + "publications/trash-requests/" + _deleteId)
                 {
                     TrashLookups++;
+                    if (LookupResponse is not null) return LookupResponse();
                     if (BadReceipt) return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new
                         { success = false, code = "HOMEWORK_TRASH_NOT_FOUND" }) };
                     return Receipt(_deleteId);
@@ -1275,6 +1433,7 @@ internal static partial class DesktopChecks
                     if (TwoAssignments) return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new
                         { success = false, code = "PUBLICATION_REVISION_CONFLICT" }) };
                     _deleteId = id;
+                    if (TrashResponse is not null) return TrashResponse();
                     if (LoseTrashResponse) throw new HttpRequestException("Lost response");
                     return Receipt(id);
                 }
@@ -1328,10 +1487,17 @@ internal static partial class DesktopChecks
             if ((path == screen + "publications/edit-fixture" || path == screen + "publications/edit-second") &&
                 EditBaseline is { } edit)
             {
-                if (request.Method == HttpMethod.Get) return Success(EditPublication(edit, LastFeedDate!, path.Split('/')[^1]));
+                if (request.Method == HttpMethod.Get)
+                {
+                    CurrentReads++;
+                    return Success(EditPublication(edit, LastFeedDate!, path.Split('/')[^1]));
+                }
                 if (request.Method == HttpMethod.Patch)
                 {
                     Interlocked.Increment(ref _editPatches);
+                    using var patch = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                    _editId = patch!.RootElement.GetProperty("clientRequestId").GetString();
+                    if (EditResponse is not null) return EditResponse();
                     return new(HttpStatusCode.BadRequest)
                         { Content = JsonContent.Create(new { success = false, code = "PUBLICATION_VALIDATION_FAILED" }) };
                 }

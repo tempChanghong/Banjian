@@ -215,6 +215,18 @@ internal sealed partial class BoardViewModel
         _ = RunTrashAsync(null, silent: true);
     }
 
+    private const string BrowserOriginHint = "学校将请求识别为已停用的网页大屏，请联系管理员检查代理设置。";
+
+    private static bool IsTrashRejection(SchoolNoticeException error) => error.IsKvFailure &&
+        (error.Status, error.Code) is
+            (HttpStatusCode.Gone, "HOMEWORK_TRASH_EXPIRED") or
+            (HttpStatusCode.NotFound, "HOMEWORK_TRASH_NOT_FOUND") or
+            (HttpStatusCode.Forbidden, "SCREEN_TARGET_FORBIDDEN" or "HOMEWORK_TRASH_TEACHER_REQUIRED") or
+            (HttpStatusCode.PreconditionRequired, "PUBLICATION_REVISION_REQUIRED") or
+            (HttpStatusCode.UnprocessableEntity, "HOMEWORK_TRASH_TARGET_REQUIRED" or "HOMEWORK_TRASH_SCOPE") or
+            (HttpStatusCode.Conflict, "HOMEWORK_TRASH_CONFLICT" or "PUBLICATION_REVISION_CONFLICT" or
+                "HOMEWORK_ALREADY_RESTORED" or "DUPLICATE_ASSIGNMENT_SUSPECTED");
+
     private async Task RunTrashAsync(TrashOperation? write, string? token = null, bool silent = false)
     {
         if (TrashBusy || _noticeScreen is not { Session: { } session } screen) return;
@@ -244,7 +256,9 @@ internal sealed partial class BoardViewModel
         }
         try
         {
-            var context = await _noticeClient.ReadEntryContextAsync(origin, session, job.Token);
+            var context = pending is null
+                ? await _noticeClient.ReadEntryContextAsync(origin, session, job.Token)
+                : await _noticeClient.ReadReceiptContextAsync(origin, session, job.Token);
             if (!Current()) return;
             if (context.Scope(origin, default) != journal.Scope || context.CredentialVersion != _liveContext?.CredentialVersion)
             {
@@ -283,27 +297,46 @@ internal sealed partial class BoardViewModel
             TrashReceipt receipt;
             if (pending is not null)
             {
-                try { receipt = await _noticeClient.FindTrashReceiptAsync(origin, session, context, pending, job.Token); }
-                catch (SchoolNoticeException error) when (error.IsKvFailure && error.Code == "HOMEWORK_TRASH_NOT_FOUND")
+                // KV keeps the receipt route readable even when new trash writes are disabled.
+                if (!context.SupportsPublicationEditReceiptLookup)
+                {
+                    Report(TrashPage.Pending, "学校暂不支持查询回执，原操作编号已保留。");
+                    return;
+                }
+                TrashReceipt? found;
+                try { found = await _noticeClient.FindTrashReceiptAsync(origin, session, context, pending, job.Token); }
+                catch (SchoolNoticeException error) when (error.IsKvFailure && error.Status == HttpStatusCode.NotFound &&
+                    error.Code == "HOMEWORK_TRASH_NOT_FOUND")
+                { found = null; }
+                catch (InvalidDataException) when (journal.RequestConflict)
+                { found = null; }
+                if (found is null || journal.RequestConflict)
                 {
                     if (!Current()) return;
                     var fresh = await _noticeClient.ReadAsync(origin, session, pending.Scope.Date, job.Token);
                     if (!Current()) return;
+                    if (!fresh.WorkspaceIds.Contains(pending.WorkspaceId) || SchoolBoardQuarantined)
+                    {
+                        Report(TrashPage.Pending, "暂时无法核实原班组，操作编号已保留。");
+                        return;
+                    }
                     var matches = fresh.Assignments.Where(a => a.SubjectId == pending.SubjectId &&
                         fresh.AssignmentTargets.TryGetValue(a.Id, out var ids) && ids.Contains(pending.WorkspaceId));
                     _trashMissing = !silent;
-                    Report(TrashPage.Pending, silent ? "回收站有待核对操作，请在更多中查看。" :
+                    Report(TrashPage.Pending, silent ? "回收站有待核对操作，请在更多中查看。" : journal.RequestConflict ?
+                        "操作编号冲突，无法确认本次结果。请人工核对学校作业，结束核对不会重发。" :
                         $"学校暂未找到回执，原请求可能还在途中。请核对 {pending.Scope.Date:M月d日} 的学校作业。结束核对不会重发请求。");
                     if (!silent)
                     {
-                        TrashSummary = context.Choices.FirstOrDefault(c => c.TargetId == pending.WorkspaceId && c.SubjectId == pending.SubjectId)
-                            is { } destination ? Label(destination, pending.Scope.Date) : "";
+                        TrashSummary = _liveContext?.Choices.FirstOrDefault(c => c.TargetId == pending.WorkspaceId && c.SubjectId == pending.SubjectId)
+                            is { } destination ? Label(destination, pending.Scope.Date) : $"{pending.Scope.Date:M月d日}";
                         TrashContent = string.Join("\n\n", matches.Select(a => a.Content));
                         if (TrashContent.Length == 0) TrashContent = "该班组当前没有这科作业。";
                     }
                     RequestLiveBoardRefresh();
                     return;
                 }
+                receipt = found;
             }
             else
             {
@@ -327,7 +360,15 @@ internal sealed partial class BoardViewModel
                 }
                 journal.Begin(op);
                 try { receipt = await _noticeClient.SendTrashAsync(origin, session, context, op, token, job.Token); }
-                catch (SchoolNoticeException error) when (error.IsKvFailure && (int)error.Status is 400 or 401 or 403 or 404 or 409 or 410 or 422 or 428)
+                catch (SchoolNoticeException error) when (error is { IsKvFailure: true, Status: HttpStatusCode.Conflict,
+                    Code: "HOMEWORK_TRASH_REQUEST_CONFLICT" })
+                {
+                    if (!Current()) return;
+                    journal.MarkRequestConflict(op);
+                    Report(TrashPage.Pending, RequestConflictHint);
+                    return;
+                }
+                catch (SchoolNoticeException error) when (IsTrashRejection(error))
                 {
                     if (!Current()) return;
                     journal.Finish(op, null, SchoolToday);
@@ -374,15 +415,18 @@ internal sealed partial class BoardViewModel
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
             if (!Current()) return;
-            if (journal.Pending is not null)
+            if (error is SchoolNoticeException { IsBrowserScreenRetired: true })
+                Report(journal.Pending is null ? TrashPage.Error : TrashPage.Pending,
+                    BrowserOriginHint + (journal.Pending is null ? "" : "原操作编号已保留。"));
+            else if (journal.Pending is not null)
                 Report(TrashPage.Pending, "结果待核对。联网后请查询回执，无需再次提交。");
             else
             {
                 Report(TrashPage.Error, error switch
                 {
-                    SchoolNoticeException { Code: "HOMEWORK_ALREADY_RESTORED" } => "作业已经恢复，请查看原日期。",
-                    SchoolNoticeException { Status: HttpStatusCode.Gone } => "已过恢复期限。",
-                    SchoolNoticeException { Code: "DUPLICATE_ASSIGNMENT_SUSPECTED" } => "已有相同作业，未重复恢复。",
+                    SchoolNoticeException { IsKvFailure: true, Status: HttpStatusCode.Conflict, Code: "HOMEWORK_ALREADY_RESTORED" } => "作业已经恢复，请查看原日期。",
+                    SchoolNoticeException { IsKvFailure: true, Status: HttpStatusCode.Gone, Code: "HOMEWORK_TRASH_EXPIRED" } => "已过恢复期限。",
+                    SchoolNoticeException { IsKvFailure: true, Status: HttpStatusCode.Conflict, Code: "DUPLICATE_ASSIGNMENT_SUSPECTED" } => "已有相同作业，未重复恢复。",
                     SchoolNoticeException { Status: HttpStatusCode.Forbidden } => "这条作业请由有权限的教师管理。",
                     SchoolNoticeException { Status: HttpStatusCode.Conflict or HttpStatusCode.NotFound } =>
                         "作业或班组已变化，请刷新后重新选择。",

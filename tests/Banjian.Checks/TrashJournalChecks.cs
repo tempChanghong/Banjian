@@ -36,6 +36,19 @@ internal static class TrashJournalChecks
         Check(after.Filter(board with { Date = date.AddDays(1), Assignments = [] }).Preparations.Count == 0);
         Check(after.Filter(board with { Assignments = [Row("first", 6)], Preparations = [] }).Assignments.Length == 1);
         Check(new TrashJournal(profile, scope with { TermId = "other" }).Filter(board).Assignments.Length == 2);
+        var collision = operation with { RequestId = Guid.NewGuid(), PublicationId = "second", Revision = 1 };
+        after.Begin(collision);
+        after.MarkRequestConflict(collision);
+        var pending = new TrashJournal(profile, scope);
+        Check(pending.RequestConflict && pending.Pending == collision);
+        blocked = false;
+        try { pending.Finish(collision, new("trash-2", "second", 2, 2, now.AddMinutes(1)), date); }
+        catch (InvalidDataException) { blocked = true; }
+        Check(blocked && !pending.IsRemoved("second", date, 1));
+        pending.Finish(collision, null, date);
+        var next = new TrashJournal(profile, scope);
+        Check(!next.RequestConflict && next.Pending is null && next.IsRemoved("first", date, 4));
+        Console.WriteLine("PASS Trash number conflicts survive restart and end only with manual resolution");
         Console.WriteLine("PASS Trash receipt isolation, stale-board filtering, same-subject peers and restored revisions");
     }
 

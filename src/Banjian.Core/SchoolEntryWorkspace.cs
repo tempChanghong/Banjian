@@ -10,6 +10,7 @@ public sealed record SchoolEntryOperation(Guid RequestId, SchoolEntryDraft Draft
 {
     public string? PublicationId { get; init; }
     public string? ReviewFingerprint { get; init; }
+    public bool RequestConflict { get; init; }
 }
 
 // A deliberate display copy. Autosave can change the editor without exposing unfinished text.
@@ -264,11 +265,20 @@ public sealed class SchoolEntryWorkspace
 
     public void Reject(Guid requestId, string error) => Set(requestId, SchoolEntryState.Rejected, error);
 
+    public void MarkRequestConflict(Guid requestId)
+    {
+        var current = _state.Results.Single(item => item.RequestId == requestId);
+        if (current.State != SchoolEntryState.Pending) throw new InvalidDataException("原编号不在核对中。");
+        Save(_state with { Results = _state.Results.Select(item =>
+            item.RequestId == requestId ? item with { RequestConflict = true } : item).ToArray() });
+    }
+
     private SchoolEntryOperation Set(Guid requestId, SchoolEntryState state, string error = "", bool recovered = false,
         string? publicationId = null, DateTimeOffset? acceptedAt = null, string? reviewFingerprint = null)
     {
         var current = _state.Results.Single(item => item.RequestId == requestId);
-        if (current.State is SchoolEntryState.Saved or SchoolEntryState.Rejected)
+        if (current.State is SchoolEntryState.Saved or SchoolEntryState.Rejected ||
+            current.RequestConflict && state != SchoolEntryState.Rejected)
             throw new InvalidDataException("这笔作业已经有明确结果。");
         var updated = current with { State = state, Error = error, Recovered = recovered,
             PublicationId = publicationId, ReviewFingerprint = reviewFingerprint ?? current.ReviewFingerprint };

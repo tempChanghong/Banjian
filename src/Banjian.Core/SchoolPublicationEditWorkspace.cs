@@ -11,7 +11,10 @@ public sealed record SchoolPublicationEditDraft(SchoolPublicationVersion Baselin
 
 public sealed record SchoolPublicationEditResult(SchoolPublicationEditOperation Operation, SchoolPublicationEditState State,
     SchoolPublicationEditReceipt? Receipt = null, string Error = "", bool Recovered = false,
-    string SubjectLabel = "", string TargetLabel = "");
+    string SubjectLabel = "", string TargetLabel = "")
+{
+    public bool RequestConflict { get; init; }
+}
 
 public sealed record UnreadableSchoolPublicationEditWorkspace(DateOnly Date, string Path, string Message, bool IsTransient);
 
@@ -207,8 +210,15 @@ public sealed class SchoolPublicationEditWorkspace
         return pending;
     }
 
-    public SchoolPublicationEditResult MarkNotFound(Guid requestId) =>
-        Update(RequireUnresolved(requestId) with { State = SchoolPublicationEditState.NotFound });
+    public void MarkRequestConflict(Guid requestId) =>
+        Update(RequireUnresolved(requestId) with { State = SchoolPublicationEditState.Pending, RequestConflict = true });
+
+    public SchoolPublicationEditResult MarkNotFound(Guid requestId)
+    {
+        var current = RequireUnresolved(requestId);
+        if (current.RequestConflict) throw new InvalidDataException("冲突编号不能重发。");
+        return Update(current with { State = SchoolPublicationEditState.NotFound });
+    }
 
     public void BeginReceiptCheck(Guid requestId)
     {
@@ -221,7 +231,7 @@ public sealed class SchoolPublicationEditWorkspace
     public SchoolPublicationEditResult BeginRetry(Guid requestId)
     {
         var current = RequireUnresolved(requestId);
-        if (current.State != SchoolPublicationEditState.NotFound)
+        if (current.RequestConflict || current.State != SchoolPublicationEditState.NotFound)
             throw new InvalidDataException("再次发送前须先查无原编号回执。");
         return Update(current with { State = SchoolPublicationEditState.Pending });
     }
@@ -229,7 +239,7 @@ public sealed class SchoolPublicationEditWorkspace
     public SchoolPublicationEditResult Accept(Guid requestId, SchoolPublicationEditReceipt receipt, bool recovered = false)
     {
         var current = RequireUnresolved(requestId);
-        if (!receipt.Matches(current.Operation)) throw new InvalidDataException("修改回执与原编号或作业范围不符。");
+        if (current.RequestConflict || !receipt.Matches(current.Operation)) throw new InvalidDataException("修改回执与原编号或作业范围不符。");
         return Update(current with { State = SchoolPublicationEditState.Saved, Receipt = receipt, Recovered = recovered });
     }
 

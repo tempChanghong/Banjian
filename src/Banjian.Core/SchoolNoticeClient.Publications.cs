@@ -46,6 +46,12 @@ public sealed partial class SchoolNoticeClient
     private const int HistoryPageSize = 20;
 
     public async Task<SchoolPublicationVersion> ReadPublicationCurrentAsync(Uri origin, SchoolScreenSession session,
+        SchoolPublicationIdentity identity, CancellationToken cancellation) =>
+        await ReadPublicationInScopeAsync(origin, session, identity, cancellation).ConfigureAwait(false)
+            ?? throw new InvalidDataException("当前作业已变更，请刷新板面后再试。");
+
+    // Only a well-formed version of the same publication can establish a scope change.
+    public async Task<SchoolPublicationVersion?> ReadPublicationInScopeAsync(Uri origin, SchoolScreenSession session,
         SchoolPublicationIdentity identity, CancellationToken cancellation)
     {
         ValidatePublicationRequest(origin, session, identity);
@@ -54,12 +60,14 @@ public sealed partial class SchoolNoticeClient
         var item = document.RootElement.GetProperty("data");
         int revision = ReadPositiveInteger(item, "revision");
         if (RequiredString(item, "id") != identity.PublicationId || revision < identity.Revision ||
-            !HasPublicationScope(item, identity))
+            RequiredString(item, "type") != "ASSIGNMENT" || RequiredString(item, "status") != "PUBLISHED" ||
+            !TryReadDate(RequiredString(item, "boardDate"), out var date))
             throw new InvalidDataException("当前作业已变更，请刷新板面后再试。");
         var targets = ReadPublicationArray(item, "targets").EnumerateArray()
             .Select(target => RequiredString(target, "workspaceId")).ToHashSet(StringComparer.Ordinal);
-        if (!identity.WorkspaceIds.All(targets.Contains))
-            throw new InvalidDataException("当前作业去向已变更，请刷新板面后再试。");
+        // The feed lists only targets visible to this screen. A shared publication can have other classes.
+        if (date != identity.BoardDate || RequiredString(item, "subjectId") != identity.SubjectId ||
+            !identity.WorkspaceIds.All(targets.Contains)) return null;
 
         string actor = OptionalString(item, "latestActorType") == "CLASSROOM_SCREEN"
             ? ReadActor(item, "latestScreenBinding", "班级大屏") : "";
