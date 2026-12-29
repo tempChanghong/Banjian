@@ -105,10 +105,10 @@ internal sealed partial class BoardViewModel
     public string ComparisonHint => RetryReview ? "重发只会使用原编号和原内容，不会提交其他草稿。"
         : "追加会新增一条学校作业。撤下只影响这台大屏，草稿仍会保留。";
     public string ComparisonLocalLabel => RetryReview ? "原提交" : _comparison?.DisplayId is null ? "本机草稿" : "本机展示";
-    public bool PreferLocalDisplay => ShowLocalActions && !HasLiveJob && (TemporaryEntry ||
+    public bool PreferLocalDisplay => PreferLocalSchoolEdit || ShowLocalActions && !HasLiveJob && (TemporaryEntry ||
         SelectedDisplay is { } shown && shown.Draft != DraftFor(shown.Choice) ||
         !HasLocalDisplay && (LocalDraftOnly || !_liveReachable || HasNoticeStatus));
-    public string DisplayLocalLabel => HasLocalDisplay ? "更新本机展示" : "在本机展示";
+    public string DisplayLocalLabel => IsSchoolCardEditing ? "仅本机修改" : HasLocalDisplay ? "更新本机展示" : "在本机展示";
     public string TemporaryHelp => !TemporaryEntry ? "" : _entryCacheUnreadable
         ? "暂时无法核实学校设置，作业仅保存在本机。联网后请重新核对。"
         : "本机还没有学校科目。联网后请选好科目和班级，再带入本机作业。";
@@ -140,7 +140,11 @@ internal sealed partial class BoardViewModel
             CloseDetail();
             UpdateBoard();
         }, card => ReferenceEquals(card, Detail) && ShowWaitingActions);
-        DisplayLocalCommand = Command(_ => ChangeDisplay(false), _ => ShowLocalActions && !ShowLocalReview && CanSaveLocally);
+        DisplayLocalCommand = Command(_ =>
+        {
+            if (IsSchoolCardEditing) DisplaySchoolEdit();
+            else ChangeDisplay(false);
+        }, _ => IsSchoolCardEditing ? CanDisplaySchoolEdit : ShowLocalActions && !ShowLocalReview && CanSaveLocally);
         ReviewLocalCommand = Command(_ =>
         {
             if (_liveSelected?.LiveChoice is { } choice && FlushDrafts()) _ = PublishLiveAsync(choice);
@@ -276,7 +280,7 @@ internal sealed partial class BoardViewModel
         _nextDisplayCheck = null;
         var official = _noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
             ? snapshot.Assignments.Select(SchoolCard) : OfflineHomework?.Cards ?? [];
-        return [..official, ..CurrentDisplays().Select(item =>
+        return [..official.Select(WithDisplayedSchoolEdit), ..CurrentDisplays().Select(item =>
         {
             var draft = item.Draft;
             if (NeedsManualCheck(item))

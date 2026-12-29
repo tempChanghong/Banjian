@@ -118,6 +118,9 @@ internal static class SchoolPublicationEditChecks
             [Workspace, "physics-b"], 5) { Origin = Origin };
         var current = await client.ReadPublicationCurrentAsync(Origin, Session, identity, CancellationToken.None);
         var draft = new SchoolEntryDraft("physics", Workspace, "核对新版图表。", "", "实验本", "2030-12-01");
+        var copy = SchoolPublicationVersion.BoardCopy(identity, "", "旧版", "", "", null, "", null);
+        await Expect<InvalidDataException>(() => Task.FromResult(SchoolNoticeClient.PreparePublicationEdit(
+            context, copy, draft, Guid.NewGuid())), "a cached board copy cannot authorize an edit request");
         var edit = SchoolNoticeClient.PreparePublicationEdit(context, current, draft, Guid.NewGuid());
         currentDate = BoardDate.AddDays(1);
         var tomorrow = await client.ReadPublicationCurrentAsync(Origin, Session, identity with { BoardDate = currentDate }, CancellationToken.None);

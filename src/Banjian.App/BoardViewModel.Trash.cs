@@ -34,7 +34,7 @@ internal sealed partial class BoardViewModel
     public string TrashMenuLabel => _trashJournal?.Pending is null ? "作业回收站" : "回收站 · 结果待核对";
     public string DeleteHomeworkLabel => _trashJournal?.Pending is null ? "删除作业" : "核对原操作";
     public bool ShowDeleteHomework => SupportsTrash && IsSchoolCardEditing && !ShowSchoolEditRecovery &&
-        !ShowSchoolEditReview && _schoolEditBaseline is { IsCertified: false, TeacherManaged: false, EditIdentity: not null };
+        !ShowSchoolEditReview && _schoolEditBaseline is { IsBoardCopy: false, IsCertified: false, TeacherManaged: false, EditIdentity: not null };
     private bool CanDeleteHomework => ShowDeleteHomework && !TrashOpen && !TrashBusy && CanEditSchoolCardDraft &&
         !SchoolEditConflictNeedsReview && _schoolEditAccess == SchoolEditAccess.Available &&
         _schoolCardEdit is { } edit && IsLiveDestinationAvailable(edit.Choice);

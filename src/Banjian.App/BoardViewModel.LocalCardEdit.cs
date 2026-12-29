@@ -56,7 +56,7 @@ internal sealed partial class BoardViewModel
     private bool MayPickExisting => EntryOpen && CanSelectExisting &&
         (Editing || (ShowNewEntryAction && !HasLiveDraftStorageError));
     public bool ShowBoardEditAction => !LiveComposerCompact && ShowNewEntryAction && CanSelectExisting && !HasLiveDraftStorageError &&
-        AllCards.Any(CanPickPublishedCard);
+        AllCards.Any(CanEditBoardCard);
     public string PickerReturnLabel => _section == Section.BoardPicker ? "返回作业板" : "返回录入";
     public ICommand OpenBoardEditsCommand { get; private set; } = null!;
     public bool ShowExistingAction => Editing && MayPickExisting && !LiveComposerCompact &&
@@ -127,7 +127,7 @@ internal sealed partial class BoardViewModel
             foreach (var card in AllCards)
             {
                 int position = PublicationNumber(card);
-                if (!CanPickPublishedCard(card)) continue;
+                if (!CanEditBoardCard(card)) continue;
                 string label = string.IsNullOrWhiteSpace(card.Group) ? card.Subject : $"{card.Subject} · {card.Group}";
                 if (position > 0) label += $" · 第 {position} 条";
                 string summary = string.IsNullOrWhiteSpace(card.Body) ? card.Title : card.Body;
@@ -163,7 +163,7 @@ internal sealed partial class BoardViewModel
     {
         if (PreviewReadOnly || NoticeCenterOpen || HistoryOpen || !AllCards.Contains(card)) return;
         if (fromPicker ? !MayPickExisting || !CanEditBoardCard(card) : EntryOpen) return;
-        if (_schoolNotices && !fromPicker && CanEditBoardCard(card) && OpenDisplay(card)) return;
+        if (_schoolNotices && CanEditBoardCard(card) && OpenDisplay(card)) return;
         if (_schoolNotices && CanOpenSchoolCardEdit(card))
         {
             OpenSchoolCardEdit(card);

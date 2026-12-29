@@ -1200,6 +1200,7 @@ internal static partial class DesktopChecks
         private int _editPatches;
         internal int EditPatches => Volatile.Read(ref _editPatches);
         internal EditFixtureBaseline? EditBaseline { get; set; }
+        internal bool RemoteEdit { get; set; }
         internal int FeedReads => Volatile.Read(ref _feedReads);
         internal string? LastFeedDate { get; private set; }
         internal TaskCompletionSource? ReleaseNextFeed { get; set; }
@@ -1433,12 +1434,12 @@ internal static partial class DesktopChecks
 
         internal object EditPublication(EditFixtureBaseline baseline, string date, string id = "edit-fixture") => new
         {
-            id, revision = Restored && id == "edit-fixture" ? 3 : id == "edit-second" && TrashPosts == 4 ? 2 : 1,
+            id, revision = Restored && id == "edit-fixture" ? 3 : RemoteEdit || id == "edit-second" && TrashPosts == 4 ? 2 : 1,
             latestActorType = TwoAssignments && id == "edit-second" ? "ACCOUNT" : "CLASSROOM_SCREEN",
             boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
             subjectId = "math", subject = new { id = "math", name = MathName },
             title = baseline == EditFixtureBaseline.NoHomework ? "今日无作业" : "课堂练习",
-            content = id == "edit-second" ? TrashPosts == 4 ? "再次修改" : "整理本周错题。" : baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
+            content = RemoteEdit ? "学校改为第八题" : id == "edit-second" ? TrashPosts == 4 ? "再次修改" : "整理本周错题。" : baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
             contentJson = baseline == EditFixtureBaseline.NoHomework
                 ? (object)new { kind = "NO_HOMEWORK", version = 1 }
                 : new { optionalContent = "第 9 题", preparation = new { text = "直尺", date } },

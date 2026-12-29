@@ -129,6 +129,41 @@ internal sealed partial class BoardViewModel
         _schoolEditBaseline is { } baseline && SchoolCardDraft is { IsValid: true } draft &&
         SchoolPublicationEditWorkspace.HasDraftChanges(baseline, draft);
 
+    private bool PreferLocalSchoolEdit => CanEditSchoolCardDraft && _schoolEditAccess == SchoolEditAccess.Unchecked &&
+        !SchoolEditConflictNeedsReview && _schoolCardEdit is { } edit && _schoolEditBaseline is { } baseline &&
+        edit.Original.WorkspaceIds.Count == 1 && IsLiveDestinationAvailable(edit.Choice) &&
+        AllCards.Any(card => card.RecordId == edit.Original.PublicationId && card.SchoolTargetId == edit.Choice.TargetId &&
+            card.SchoolRevision == baseline.Revision && card.CourseId == edit.Choice.SubjectId);
+
+    private bool CanDisplaySchoolEdit => PreferLocalSchoolEdit && !HasLiveJob && !HasLiveDueAtWarning &&
+        !ShowLiveKeyboardClose && CanDiscardSchoolEditDraft && SchoolCardDraft is { IsValid: true };
+
+    private void DisplaySchoolEdit()
+    {
+        if (!CanDisplaySchoolEdit || _schoolCardEdit is not { } edit || _liveContext is not { } context ||
+            !FlushDrafts() || !RunLocal(() => edit.Workspace.DisplayEdit(edit.Original.PublicationId,
+                edit.Choice.TargetId, context.CredentialVersion))) return;
+        CloseEntry();
+        SetLiveSaveNotice("已更新本机展示，学校作业未更改");
+    }
+
+    private BoardCard WithDisplayedSchoolEdit(BoardCard card)
+    {
+        if (card is not { SchoolTargetId: { } target, SchoolRevision: { } revision } ||
+            _schoolEditWorkspace is not { } workspace || workspace.Scope.Date != _boardDate ||
+            workspace.Scope != ActiveSchoolEditScope || _liveContext is not { } context ||
+            workspace.DisplayedEdit(card.RecordId, target, revision, context.CredentialVersion) is not { } draft ||
+            draft.SubjectId != card.CourseId) return card;
+        return card with
+        {
+            Body = draft.Body, Optional = draft.Optional, Bring = draft.Bring, BringDate = draft.BringDate,
+            Deadline = HomeworkQuickDeadlines.FormatDisplay(draft.DueAt),
+            DueAt = HomeworkQuickDeadlines.TryParseDueAt(draft.DueAt, out var due) ? due : null,
+            Group = card.Group.Length == 0 ? "仅本机修改" : $"仅本机修改 · {card.Group}",
+            NoHomework = false, Title = card.NoHomework ? "" : card.Title, Correction = ""
+        };
+    }
+
     private void InitializeSchoolCardEdit()
     {
         OpenSchoolEditEntryCommand = Command(item => OpenSchoolEditEntry((SchoolEditEntry)item!),
@@ -205,8 +240,16 @@ internal sealed partial class BoardViewModel
     {
         publication = ResolveSchoolPublication(card.SubjectId);
         choice = null;
-        if (publication is null || ActiveSchoolEditScope is not { } scope || scope.Date != _boardDate || _schoolEditWorkspace?.Scope != scope ||
+        if (ActiveSchoolEditScope is not { } scope || scope.Date != _boardDate || _schoolEditWorkspace?.Scope != scope ||
             _liveContext is not { SupportsPublicationEditReceiptLookup: true })
+            return false;
+        // Older display-only caches lack a target. Never infer it from a subject name.
+        if (publication is null && OfflineHomework is not null && _homeworkContext == _liveContext &&
+            card is { SchoolRevision: > 0, SchoolTargetId.Length: > 0, CourseId.Length: > 0 } &&
+            SchoolNoticeClient.IsPublicationRouteId(card.RecordId))
+            publication = new(card.RecordId, card.CourseId, scope.Date, scope.SchoolId, scope.BindingId,
+                [card.SchoolTargetId], card.SchoolRevision.Value) { Origin = new Uri(scope.Origin) };
+        if (publication is null || publication.Revision != card.SchoolRevision || publication.SubjectId != card.CourseId)
             return false;
         var subjectId = publication.SubjectId;
         var originalWorkspaces = publication.WorkspaceIds;
@@ -232,8 +275,9 @@ internal sealed partial class BoardViewModel
             ShowSchoolCardEditor(new(screen, workspace, pending.Operation.Original, target));
             return;
         }
-        ShowSchoolCardEditor(new(screen, workspace, publication, target));
-        _ = ReadSchoolEditBaselineAsync();
+        var copy = SchoolPublicationVersion.BoardCopy(publication, card.Title, card.Body, card.Optional,
+            card.Bring, card.SchoolBringDate, card.Submission, card.DueAt);
+        ShowSchoolCardEditor(new(screen, workspace, publication, target), copy);
     }
 
     private void OpenSchoolEditEntry(SchoolEditEntry item)
@@ -261,7 +305,6 @@ internal sealed partial class BoardViewModel
             candidate.TargetId == item.TargetId) ?? new(original.SubjectId, item.SubjectLabel, item.TargetId,
             item.TargetLabel, item.TargetId != item.Scope.ClassId);
         ShowSchoolCardEditor(new(screen, workspace, original, choice));
-        if (!item.IsPending) _ = ReadSchoolEditBaselineAsync();
     }
 
     internal static SchoolPublicationEditWorkspace? ResolveSchoolEditWorkspace(SchoolEntryScope scope,
@@ -269,18 +312,21 @@ internal sealed partial class BoardViewModel
         (current is { } workspace && workspace.Scope == scope ? workspace : null) ??
         others.FirstOrDefault(workspace => workspace.Scope == scope);
 
-    private void ShowSchoolCardEditor(SchoolCardEdit edit)
+    private void ShowSchoolCardEditor(SchoolCardEdit edit, SchoolPublicationVersion? copy = null)
     {
         SetSchoolEditDiscardConfirmation(false);
         _schoolCardEdit = edit;
         var draft = PersistedSchoolCardDraft;
-        _schoolEditBaseline = draft?.Baseline;
+        _schoolEditBaseline = draft?.Baseline ?? copy;
         _schoolEditReview = null;
         _schoolEditConflictReviewed = draft is null;
         _schoolEditAccess = SchoolEditAccess.Unchecked;
-        _schoolEditMessage = "";
+        bool offline = !_liveReachable || _noticeReadFailed || NoticeRateLimited || OfflineHomework is not null;
+        bool pending = ShowSchoolEditRecovery;
+        _schoolEditMessage = offline && !pending ? OfflineSchoolEditHint : "";
         SetFeedback("");
         OpenEntry();
+        if (!pending && !offline) _ = ReadSchoolEditBaselineAsync();
     }
 
     private bool SchoolEditScopeIsCurrent(SchoolCardEdit edit) => !_schoolEditScopeExpired && _schoolNotices && _noticeScreen == edit.Screen &&
@@ -451,10 +497,12 @@ internal sealed partial class BoardViewModel
         if (!TryNotifySteadyDraftEdit(previous, draft)) UpdateLiveEntry();
     }
 
+    private const string OfflineSchoolEditHint = "修改仅保存在本机。联网后点「刷新原作业」核对，再提交。";
+
     private async Task ReadSchoolEditBaselineAsync()
     {
         if (_schoolCardEdit is not { } edit || ShowSchoolEditRecovery) return;
-        string offline = SchoolCardDraft is null ? "暂时读不到原作业，请稍后刷新。" : "离线草稿可继续编辑。联网后点「刷新原作业」。";
+        string offline = SchoolCardDraft is null ? "暂时读不到原作业，请稍后刷新。" : OfflineSchoolEditHint;
         await RunSchoolEditNetworkAsync(edit, "正在读取原作业…", offline,
             async (session, request) =>
             {
@@ -468,13 +516,14 @@ internal sealed partial class BoardViewModel
                 var current = await _noticeClient.ReadPublicationCurrentAsync(edit.Original.Origin, session, edit.Original, request.Token);
                 if (!SchoolEditRequestIsCurrent(edit, request)) return;
                 ReplaceOrCompareSchoolBaseline(edit, current);
-            });
+            }, timeoutSeconds: 6);
     }
 
     private void ReplaceOrCompareSchoolBaseline(SchoolCardEdit edit, SchoolPublicationVersion current)
     {
         _schoolEditAccess = SchoolEditAccess.Available;
-        if (PersistedSchoolCardDraft is { } saved && (saved.Baseline.Revision != current.Revision || SchoolEditConflictNeedsReview))
+        if (PersistedSchoolCardDraft is { } saved && (saved.Baseline.Revision != current.Revision || SchoolEditConflictNeedsReview ||
+            saved.Baseline.IsBoardCopy && SchoolPublicationEditWorkspace.HasDraftChanges(current, DraftFromSchoolVersion(saved.Baseline, edit.Choice))))
         {
             _schoolEditBaseline = saved.Baseline;
             _schoolEditReview = new(current, DraftFromSchoolVersion(saved.Baseline, edit.Choice), saved.Draft,
@@ -612,10 +661,10 @@ internal sealed partial class BoardViewModel
         ReferenceEquals(_schoolEditJob, request) && ReferenceEquals(_schoolCardEdit, edit) && SchoolEditScopeIsCurrent(edit);
 
     private async Task RunSchoolEditNetworkAsync(SchoolCardEdit edit, string busy, string unavailable,
-        Func<SchoolScreenSession, CancellationTokenSource, Task> work)
+        Func<SchoolScreenSession, CancellationTokenSource, Task> work, int timeoutSeconds = 35)
     {
         if (SchoolEditLoading || !SchoolEditScopeIsCurrent(edit) || edit.Screen.Session is not { } session) return;
-        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
         _schoolEditJob = request;
         _schoolEditMessage = busy;
         UpdateLiveEntry();
@@ -648,12 +697,20 @@ internal sealed partial class BoardViewModel
         }
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
-            if (SchoolEditRequestIsCurrent(edit, request))
-                _schoolEditMessage = SchoolEditDraftUnavailable ? "暂时无法刷新。草稿仍可查看和复制。"
-                    : SchoolEditConflictNeedsReview ? CurrentSchoolEditResult?.Error ?? ""
-                    : ShowSchoolEditRecovery || _schoolEditAccess == SchoolEditAccess.Unchecked ? unavailable
-                    : error is InvalidDataException && error.Message.StartsWith("请先将“今日无作业”", StringComparison.Ordinal)
-                        ? error.Message : "未完成本次修改，草稿已保留。";
+            if (!SchoolEditRequestIsCurrent(edit, request)) return;
+            // Before Queue there is no write to reconcile. After Queue only the original receipt may settle it.
+            if (!ShowSchoolEditRecovery && !SchoolEditDraftUnavailable && !SchoolEditConflictNeedsReview &&
+                error is HttpRequestException or OperationCanceledException or SchoolNoticeException { Status: >= System.Net.HttpStatusCode.InternalServerError })
+            {
+                _schoolEditAccess = SchoolEditAccess.Unchecked;
+                _schoolEditMessage = OfflineSchoolEditHint;
+                return;
+            }
+            _schoolEditMessage = SchoolEditDraftUnavailable ? "暂时无法刷新。草稿仍可查看和复制。"
+                : SchoolEditConflictNeedsReview ? CurrentSchoolEditResult?.Error ?? ""
+                : ShowSchoolEditRecovery || _schoolEditAccess == SchoolEditAccess.Unchecked ? unavailable
+                : error is InvalidDataException && error.Message.StartsWith("请先将“今日无作业”", StringComparison.Ordinal)
+                    ? error.Message : "未完成本次修改，草稿已保留。";
         }
         finally
         {

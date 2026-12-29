@@ -477,7 +477,9 @@ internal sealed partial class BoardViewModel : ViewState
         item.CourseGroups, item.Optional, item.Bring, item.Submission,
         item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "", item.Correction)
     {
-        SchoolRevision = item.Publication?.Revision, CourseId = item.SubjectId, DueAt = item.DueAt, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
+        SchoolRevision = item.Publication?.Revision, CourseId = item.SubjectId, DueAt = item.DueAt,
+        SchoolTargetId = item.Publication?.WorkspaceIds is [var target] ? target : null,
+        SchoolBringDate = item.BringDate, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
     };
 
     private BoardCard[] BuildTrialCards()

@@ -29,6 +29,12 @@ public sealed record SchoolPublicationVersion(int Revision, string Title, string
 {
     public bool TeacherManaged { get; internal init; }
     public bool IsPurged { get; init; }
+    // Board summaries omit edit metadata. They can seed drafts, never a PATCH.
+    public bool IsBoardCopy { get; init; }
+    public static SchoolPublicationVersion BoardCopy(SchoolPublicationIdentity original, string title, string body,
+        string optional, string bring, DateOnly? bringDate, string submission, DateTimeOffset? dueAt) =>
+        new(original.Revision, title, body, optional, bring, bringDate, submission, dueAt,
+            default, "", "BOARD_COPY", false) { EditIdentity = original, IsBoardCopy = true };
     public SchoolPublicationIdentity? EditIdentity { get; internal init; }
     internal JsonElement? OriginalEditMetadata { get; init; }
 }
@@ -107,7 +113,7 @@ public sealed partial class SchoolNoticeClient
         return new(items.ToArray(), next);
     }
 
-    internal static bool IsPublicationRouteId(string? id) => id is { Length: > 0 and <= 191 } &&
+    public static bool IsPublicationRouteId(string? id) => id is { Length: > 0 and <= 191 } &&
         id.All(value => char.IsAsciiLetterOrDigit(value) || value is '-' or '_');
 
     private static void ValidatePublicationRequest(Uri origin, SchoolScreenSession session, SchoolPublicationIdentity identity)

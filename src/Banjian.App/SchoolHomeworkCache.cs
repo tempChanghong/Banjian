@@ -4,7 +4,7 @@ using Banjian.Core;
 
 namespace Banjian;
 
-// Display data only. Never hydrate a live snapshot, a publication identity or a receipt from disk.
+// A scoped board copy can seed a local draft. It is never a verified edit version or a receipt.
 internal sealed record CachedHomework(DateOnly Date, DateTimeOffset ObservedAt, BoardCard[] Cards);
 
 internal sealed class SchoolHomeworkCache

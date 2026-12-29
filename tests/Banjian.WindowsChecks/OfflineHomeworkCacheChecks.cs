@@ -11,6 +11,79 @@ internal static partial class DesktopChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    private static async Task CheckOfflineSchoolEdits(string output, SavedNoticeScreen login, List<string> checks)
+    {
+        string folder = Path.Combine(output, "offline-edit-" + Guid.NewGuid().ToString("N"));
+        new SchoolNoticeProfile(folder).Save(login);
+        using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+        using var http = new HttpClient(feed, disposeHandler: false);
+        var clock = new ContinuityClock();
+        BoardViewModel Start()
+        {
+            var view = new BoardViewModel(folder, new SchoolNoticeClient(http), null, clock,
+                startup: new StartupSchoolContext(StartupLoginPolicy.Auto, () => null));
+            view.StartNotices();
+            return view;
+        }
+
+        var model = Start();
+        await WaitForNotice(() => model.AllCards is [var row] && model.CanEditBoardCard(row));
+        feed.Offline = true;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.HasNoticeStatus);
+        model.OpenCardCommand.Execute(model.AllCards.Single());
+        Require(model.CanEditLiveDraft && !model.SchoolEditLoading && model.EditorText == "写出第 6 题的过程。" &&
+            model.OptionalText == "第 9 题" && model.BringText == "直尺" && model.BringDateText == feed.LastFeedDate &&
+            !model.ShowDeleteHomework && !model.CanPublishLive, "An offline first edit starts from the board without network rights", checks);
+        model.CloseEntryCommand.Execute(null);
+        model.StopNotices();
+        model = Start();
+        model.OpenBoardEditsCommand.Execute(null);
+        model.EditExistingCommand.Execute(model.EditOptions.Single());
+        Require(model.CanEditLiveDraft && !model.SchoolEditLoading && model.CanReloadSchoolEditVersion &&
+            model.BringDateText == feed.LastFeedDate, "A cold offline start can edit a scoped cached assignment", checks);
+        model.EditorText = "本机改成第七题";
+        Require(!model.CanPublishLive && model.PreferLocalDisplay && model.DisplayLocalCommand.CanExecute(null),
+            "The offline editor offers a local change only", checks);
+        model.DisplayLocalCommand.Execute(null);
+        Require(model.AllCards is [{ Body: "本机改成第七题", Group: "仅本机修改" }] && feed.EditPatches == 0,
+            "An explicit local edit replaces just the displayed copy without posting", checks);
+        model.OpenCardCommand.Execute(model.AllCards.Single());
+        model.EditorText = "尚未展示的修改";
+        model.CloseEntryCommand.Execute(null);
+        model.StopNotices();
+        model = Start();
+        Require(model.AllCards.Single().Body == "本机改成第七题" && model.HasSchoolEditEntries,
+            "A later draft stays separate from the explicitly displayed edit after restart", checks);
+        model.OpenSchoolEditEntryCommand.Execute(model.SchoolEditEntries.Single());
+        Require(model.CanEditLiveDraft && model.EditorText == "尚未展示的修改" && !model.SchoolEditLoading,
+            "An unsent school draft reopens immediately offline", checks);
+        feed.Offline = false;
+        model.ReloadSchoolEditVersionCommand.Execute(null);
+        await WaitForNotice(() => !model.SchoolEditLoading);
+        Require(model.CanPublishLive && model.EditorText == "尚未展示的修改" && feed.EditPatches == 0 &&
+            feed.Attempts.Length == 0, "Verifying a matching original unlocks explicit save without automatic submission", checks);
+        feed.Offline = true;
+        model.PublishLiveCommand.Execute(null);
+        await WaitForNotice(() => !model.SchoolEditLoading);
+        Require(model.PreferLocalDisplay && !model.ShowSchoolEditRecovery && !model.CanPublishLive,
+            "Losing the connection before a write allows local editing without a fictitious receipt", checks);
+        feed.Offline = false;
+        feed.RemoteEdit = true;
+        model.ReloadSchoolEditVersionCommand.Execute(null);
+        await WaitForNotice(() => !model.SchoolEditLoading);
+        Require(model.ShowSchoolEditReview && !model.CanPublishLive && !model.CanReloadSchoolEditVersion &&
+            model.SchoolEditReviewFields.Any(field => field.NeedsChoice && field.DraftText == "尚未展示的修改" &&
+                field.SchoolText == "学校改为第八题") && feed.EditPatches == 0,
+            "A concurrent school edit requires a field choice before either version may be submitted", checks);
+        model.CloseEntryCommand.Execute(null);
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.AllCards.SingleOrDefault()?.SchoolRevision == 2);
+        Require(model.AllCards.Single().Body == "学校改为第八题" && model.HasSchoolEditEntries && feed.EditPatches == 0,
+            "A newer school revision replaces the local display without losing or publishing the draft", checks);
+        model.StopNotices();
+    }
+
     private static async Task CheckHomeworkContinuity(string output, SavedNoticeScreen login, List<string> checks)
     {
         string profile = Path.Combine(output, "continuity-" + Guid.NewGuid().ToString("N"));
