@@ -321,7 +321,8 @@ internal sealed partial class BoardViewModel
         _schoolEditReview = null;
         _schoolEditConflictReviewed = draft is null;
         _schoolEditAccess = SchoolEditAccess.Unchecked;
-        bool offline = !_liveReachable || _noticeReadFailed || NoticeRateLimited || OfflineHomework is not null;
+        // A date switch can display a cached board while its online feed is still in flight.
+        bool offline = !_liveReachable || _noticeReadFailed || NoticeRateLimited;
         bool pending = ShowSchoolEditRecovery;
         _schoolEditMessage = offline && !pending ? OfflineSchoolEditHint : "";
         SetFeedback("");
