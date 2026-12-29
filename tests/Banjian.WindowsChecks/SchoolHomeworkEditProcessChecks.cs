@@ -120,6 +120,11 @@ internal static partial class DesktopChecks
             var day = DateOnly.ParseExact(fixture.Today, "yyyy-MM-dd", CultureInfo.InvariantCulture);
             var scope = context.Scope(origin, day);
             Require(context.SupportsPublicationTrash, "Real screen session opted in to trash", checks);
+            Task<TrashItem[]> ReadList() => context.SupportsTrashPages
+                ? client.ReadScreenTrashAsync(origin, session, context, default)
+                : client.ReadTrashAsync(origin, session, context, choice.TargetId, default);
+            Require(context.CanManageTrash(choice.TargetId),
+                context.SupportsTrashPages ? "Screen-wide trash covers the selected target" : "Legacy single-target trash", checks);
 
             async Task<string> Publish(string body) => await client.SubmitEntryAsync(origin, session, scope,
                 new(Guid.NewGuid(), new(choice.SubjectId, choice.TargetId, body, "", "", ""), choice, SchoolEntryState.Pending),
@@ -130,7 +135,7 @@ internal static partial class DesktopChecks
             var deleted = await client.SendTrashAsync(origin, session, context, remove, null, default);
             Require(deleted == await client.FindTrashReceiptAsync(origin, session, context, remove, default),
                 "The delete response matches the original receipt", checks);
-            var item = (await client.ReadTrashAsync(origin, session, context, choice.TargetId, default))
+            var item = (await ReadList())
                 .Single(i => i.TrashId == deleted.TrashId);
             Require(item.PublicationId == first && !(await client.ReadAsync(origin, session, day, default)).Assignments.Any(a => a.Id == first),
                 "The removed assignment is in trash and absent from the school feed", checks);
@@ -153,7 +158,7 @@ internal static partial class DesktopChecks
             var receipt = await client.SendTrashAsync(origin, session, context, restore, review.Token, default);
             var after = await client.ReadAsync(origin, session, day, default);
             Require(after.Assignments.Any(a => a.Id == receipt.PublicationId) && after.Assignments.Any(a => a.Id == second) &&
-                !(await client.ReadTrashAsync(origin, session, context, choice.TargetId, default)).Any(i => i.TrashId == item.TrashId),
+                !(await ReadList()).Any(i => i.TrashId == item.TrashId),
                 "Both assignments are visible and the recovered item has left the trash", checks);
             return new { restored = true };
         }

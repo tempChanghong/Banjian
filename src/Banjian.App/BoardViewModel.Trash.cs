@@ -34,6 +34,7 @@ internal sealed partial class BoardViewModel
     public string TrashMenuLabel => _trashJournal?.Pending is null ? "作业回收站" : "回收站 · 结果待核对";
     public string DeleteHomeworkLabel => _trashJournal?.Pending is null ? "删除作业" : "核对原操作";
     public bool ShowDeleteHomework => SupportsTrash && IsSchoolCardEditing && !ShowSchoolEditRecovery &&
+        _schoolCardEdit is { } edit && _liveContext!.CanManageTrash(edit.Choice.TargetId) &&
         !ShowSchoolEditReview && _schoolEditBaseline is { IsBoardCopy: false, IsCertified: false, TeacherManaged: false, EditIdentity: not null };
     private bool CanDeleteHomework => ShowDeleteHomework && !TrashOpen && !TrashBusy && CanEditSchoolCardDraft &&
         !SchoolEditConflictNeedsReview && _schoolEditAccess == SchoolEditAccess.Available &&
@@ -274,23 +275,33 @@ internal sealed partial class BoardViewModel
             var op = pending ?? write;
             if (op is null)
             {
-                var entries = new List<TrashRow>();
-                foreach (var group in context.Choices.GroupBy(c => c.TargetId))
+                var items = new List<TrashItem>();
+                bool incomplete = false;
+                if (context.SupportsTrashPages)
+                    items.AddRange(await _noticeClient.ReadScreenTrashAsync(origin, session, context, job.Token));
+                else
                 {
-                    try
+                    foreach (var target in context.Choices.Select(c => c.TargetId).Distinct().Where(context.CanManageTrash))
                     {
-                        var items = await _noticeClient.ReadTrashAsync(origin, session, context, group.Key, job.Token);
+                        try { items.AddRange(await _noticeClient.ReadTrashAsync(origin, session, context, target, job.Token)); }
+                        catch (SchoolNoticeException e) when (e is { IsKvFailure: true, Status: HttpStatusCode.Forbidden, Code: "SCREEN_TARGET_FORBIDDEN" })
+                        { incomplete = true; }
                         if (!Current()) return;
-                        foreach (var item in items)
-                            if (group.FirstOrDefault(c => c.SubjectId == item.SubjectId) is { } choice)
-                                entries.Add(new(item, Label(choice, item.BoardDate)));
                     }
-                    catch (SchoolNoticeException e) when (e.IsKvFailure && e.Code == "SCREEN_TARGET_FORBIDDEN")
-                    { /* Shared groups are managed by teachers. */ }
                 }
-                TrashRows = entries.Where(row => row.Item.ExpiresAt > SchoolNow)
-                    .OrderByDescending(row => row.Item.DeletedAt).ToArray();
-                Report(TrashPage.List, TrashRows.Length == 0 ? "今天还没有可恢复的作业。" : "按删除时间排列，明天 00:00 自动清除。");
+                if (!Current()) return;
+                var choices = context.Choices.ToLookup(c => (c.TargetId, c.SubjectId));
+                var entries = new List<TrashRow>();
+                foreach (var item in items.Where(i => i.ExpiresAt > SchoolNow))
+                {
+                    if (choices[(item.WorkspaceId, item.SubjectId)].FirstOrDefault() is { } choice)
+                        entries.Add(new(item, Label(choice, item.BoardDate)));
+                    else incomplete = true;
+                }
+                TrashRows = entries.OrderByDescending(row => row.Item.DeletedAt)
+                    .ThenByDescending(row => row.Item.TrashId, StringComparer.Ordinal).ToArray();
+                Report(TrashPage.List, incomplete ? "部分班组或科目无法核对，仅显示可管理的记录。" :
+                    TrashRows.Length == 0 ? "今天还没有可恢复的作业。" : "按删除时间排列，明天 00:00 自动清除。");
                 return;
             }
 
@@ -341,7 +352,8 @@ internal sealed partial class BoardViewModel
             else
             {
                 var choice = context.Choices.FirstOrDefault(c => c.SubjectId == op.SubjectId && c.TargetId == op.WorkspaceId);
-                if (choice is null || (!op.Restore && (_schoolCardEdit is not { } edit || !CurrentSchoolEditScope ||
+                if (choice is null || !context.CanManageTrash(op.WorkspaceId) ||
+                    (!op.Restore && (_schoolCardEdit is not { } edit || !CurrentSchoolEditScope ||
                     op.PublicationId != edit.Original.PublicationId || op.Scope != edit.Workspace.Scope || !ShowDeleteHomework ||
                     !SameLiveDestination(choice, edit.Choice) || _schoolEditBaseline?.Revision != op.Revision || ShowSchoolEditRecovery)))
                 {

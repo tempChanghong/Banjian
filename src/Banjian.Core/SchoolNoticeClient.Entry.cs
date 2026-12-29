@@ -16,6 +16,11 @@ public sealed record SchoolEntryContext(string SchoolId, string TermId, string B
     public bool LegacyReadOnly { get; init; }
     public bool SupportsTerminalRejection { get; init; }
     public bool SupportsPublicationTrash { get; init; }
+    public bool SupportsTrashPages { get; init; }
+    public string[]? TrashWorkspaceIds { get; init; }
+    public bool CanManageTrash(string targetId) => SupportsPublicationTrash &&
+        (TrashWorkspaceIds?.Contains(targetId, StringComparer.Ordinal) ?? !SupportsTrashPages) &&
+        Choices.Any(choice => choice.TargetId == targetId);
     public bool SupportsPublicationEditReceiptLookup { get; init; }
     public HomeworkQuickDeadline[] QuickDeadlines { get; init; } = HomeworkQuickDeadlines.Defaults;
     internal Uri? EditReceiptOrigin { get; init; }
@@ -138,12 +143,27 @@ public sealed partial class SchoolNoticeClient
                     break;
             }
         }
+        bool supportsTrash = canEditWithReceipt && data.TryGetProperty("publicationTrash", out var trash) &&
+            trash.ValueKind == JsonValueKind.True;
+        bool paged = supportsTrash && data.TryGetProperty("publicationTrashPages", out var pages) &&
+            pages.ValueKind == JsonValueKind.True;
+        string[]? trashIds = null;
+        if (supportsTrash && (paged || data.TryGetProperty("trashWorkspaceIds", out _)))
+        {
+            // An invalid optional extension must not disable homework entry or enable the legacy write path.
+            trashIds = data.TryGetProperty("trashWorkspaceIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+                ? ids.EnumerateArray().Select(id => id.ValueKind == JsonValueKind.String ? id.GetString()! : "").ToArray()
+                : [];
+            if (trashIds.Length == 0 || trashIds.Distinct(StringComparer.Ordinal).Count() != trashIds.Length ||
+                trashIds.Any(id => sessionWorkspaces?.Contains(id) != true)) supportsTrash = false;
+        }
         return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray())
         {
             ClassName = className,
             SessionWorkspaces = sessionWorkspaces,
-            SupportsPublicationTrash = canEditWithReceipt && data.TryGetProperty("publicationTrash", out var trash) &&
-                trash.ValueKind == JsonValueKind.True,
+            SupportsPublicationTrash = supportsTrash,
+            SupportsTrashPages = supportsTrash && paged,
+            TrashWorkspaceIds = trashIds,
             SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
                 terminal.ValueKind == JsonValueKind.True,
             SupportsPublicationEditReceiptLookup = canEditWithReceipt,

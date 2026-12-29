@@ -26,30 +26,78 @@ public sealed partial class SchoolNoticeClient
         string workspaceId, CancellationToken cancellation)
     {
         CheckTrashScope(origin, session, context, context.Scope(origin, default));
-        if (!context.SupportsPublicationTrash || !context.Choices.Any(c => c.TargetId == workspaceId))
+        if (!context.CanManageTrash(workspaceId))
             throw new InvalidDataException("班组已变化。");
         using var response = await Send(origin, HttpMethod.Get, "publications/trash?workspaceId=" + Uri.EscapeDataString(workspaceId),
             session.Token, null, cancellation, dataKind: JsonValueKind.Array).ConfigureAwait(false);
         return response.RootElement.GetProperty("data").EnumerateArray().Select(row =>
         {
-            var trashId = RequiredString(row, "trashId");
-            var publicationId = RequiredString(row, "publicationId");
-            var subjectId = RequiredString(row, "subjectId");
-            if (!IsPublicationRouteId(trashId) || !IsPublicationRouteId(publicationId) ||
-                RequiredString(row, "workspaceId") != workspaceId ||
-                !TryReadDate(RequiredString(row, "boardDate"), out var date))
-                throw new InvalidDataException("回收记录范围不符。");
-            return new TrashItem(trashId, publicationId, workspaceId, subjectId, date, ReadPositiveInteger(row, "deletedRevision"),
-                row.GetProperty("deletedAt").GetDateTimeOffset(), row.GetProperty("expiresAt").GetDateTimeOffset(),
-                OptionalString(row, "content") ?? OptionalString(row, "title") ?? "");
+            var item = ParseTrashItem(row);
+            if (item.WorkspaceId != workspaceId) throw new InvalidDataException("回收记录班组不符。");
+            return item;
         }).ToArray();
+    }
+
+    public Task<TrashItem[]> ReadScreenTrashAsync(Uri origin, SchoolScreenSession session, SchoolEntryContext context,
+        CancellationToken cancellation)
+    {
+        CheckTrashScope(origin, session, context, context.Scope(origin, default));
+        if (!context.SupportsPublicationTrash || !context.SupportsTrashPages || context.TrashWorkspaceIds is not { Length: > 0 } ids)
+            throw new InvalidDataException("学校暂不支持合并读取回收站。");
+        var allowed = ids.ToHashSet(StringComparer.Ordinal);
+        return ReadConsistentPagesAsync(async () =>
+        {
+            var items = new List<TrashItem>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string cursor = "";
+            string? version = null;
+            for (int page = 0; page < MaxPages; page++)
+            {
+                using var response = await Send(origin, HttpMethod.Get,
+                    $"publications/trash-page?limit={PageSize}&afterId={Uri.EscapeDataString(cursor)}",
+                    session.Token, null, cancellation).ConfigureAwait(false);
+                var data = response.RootElement.GetProperty("data");
+                var scope = ReadPublicationArray(data, "workspaceIds");
+                if (scope.GetArrayLength() != allowed.Count || !allowed.SetEquals(scope.EnumerateArray().Select(id => id.GetString()!)))
+                    throw new InvalidDataException("回收站班级范围已变化。");
+                version = CheckPageVersion(data, page, version, required: true);
+                var rows = ReadPublicationArray(data, "items");
+                if (rows.GetArrayLength() > PageSize) throw new InvalidDataException("回收站分页超限。");
+                foreach (var row in rows.EnumerateArray())
+                {
+                    var item = ParseTrashItem(row);
+                    if (!allowed.Contains(item.WorkspaceId) || !seen.Add(item.TrashId))
+                        throw new InvalidDataException("回收记录重复或范围不符。");
+                    items.Add(item);
+                }
+                var next = data.GetProperty("nextAfterId").GetString();
+                if (next is null) return items.ToArray();
+                if (rows.GetArrayLength() != PageSize || next != items[^1].TrashId)
+                    throw new InvalidDataException("回收站分页位置不正确。");
+                cursor = next;
+            }
+            throw new InvalidDataException("回收站超过本次读取上限。");
+        }, cancellation);
+    }
+
+    private static TrashItem ParseTrashItem(JsonElement row)
+    {
+        var trashId = RequiredString(row, "trashId");
+        var publicationId = RequiredString(row, "publicationId");
+        var subjectId = RequiredString(row, "subjectId");
+        if (!IsPublicationRouteId(trashId) || !IsPublicationRouteId(publicationId) ||
+            !TryReadDate(RequiredString(row, "boardDate"), out var date))
+            throw new InvalidDataException("回收记录范围不符。");
+        return new TrashItem(trashId, publicationId, RequiredString(row, "workspaceId"), subjectId, date, ReadPositiveInteger(row, "deletedRevision"),
+            row.GetProperty("deletedAt").GetDateTimeOffset(), row.GetProperty("expiresAt").GetDateTimeOffset(),
+            OptionalString(row, "content") ?? OptionalString(row, "title") ?? "");
     }
 
     public async Task<TrashReceipt> SendTrashAsync(Uri origin, SchoolScreenSession session, SchoolEntryContext context,
         TrashOperation operation, string? reviewToken, CancellationToken cancellation)
     {
         CheckTrashScope(origin, session, context, operation.Scope);
-        if (!context.SupportsPublicationTrash || operation.RequestId == Guid.Empty || operation.Revision < 1 ||
+        if (!context.CanManageTrash(operation.WorkspaceId) || operation.RequestId == Guid.Empty || operation.Revision < 1 ||
             !IsPublicationRouteId(operation.PublicationId) || operation.Restore && !IsPublicationRouteId(operation.TrashId))
             throw new InvalidDataException("未能验证作业删除权限。");
         RequireEditableTarget(context, operation.SubjectId, operation.WorkspaceId);

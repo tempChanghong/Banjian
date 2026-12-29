@@ -104,7 +104,34 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             RequiredString(binding.GetProperty("administrativeClass"), "name"));
     }
 
-    public async Task<SchoolBoardSnapshot> ReadAsync(Uri origin, SchoolScreenSession session, DateOnly date,
+    private sealed class PageChangedException : Exception;
+
+    private static async Task<T> ReadConsistentPagesAsync<T>(Func<Task<T>> read, CancellationToken cancellation)
+    {
+        try { return await read().ConfigureAwait(false); }
+        catch (PageChangedException) { cancellation.ThrowIfCancellationRequested(); }
+        try { return await read().ConfigureAwait(false); }
+        catch (PageChangedException) { throw new InvalidDataException("学校数据连续变化，请稍后刷新。"); }
+    }
+
+    private static string? CheckPageVersion(JsonElement result, int page, string? previous, bool required)
+    {
+        string? version = null;
+        if (required || result.TryGetProperty("pageVersion", out _))
+        {
+            version = RequiredString(result, "pageVersion");
+            if (version.Length != 64 || !version.All(char.IsAsciiHexDigit))
+                throw new InvalidDataException("分页版本格式不正确。");
+        }
+        if (page > 0 && previous != version) throw new PageChangedException();
+        return version;
+    }
+
+    public Task<SchoolBoardSnapshot> ReadAsync(Uri origin, SchoolScreenSession session, DateOnly date,
+        CancellationToken cancellation) =>
+        ReadConsistentPagesAsync(() => ReadBoardPagesAsync(origin, session, date, cancellation), cancellation);
+
+    private async Task<SchoolBoardSnapshot> ReadBoardPagesAsync(Uri origin, SchoolScreenSession session, DateOnly date,
         CancellationToken cancellation)
     {
         var notices = new List<SchoolNotice>();
@@ -122,6 +149,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         long observedTimestamp = 0;
         DateTimeOffset? transition = null;
         string cursor = "";
+        string? version = null;
         for (int page = 0; page < MaxPages; page++)
         {
             using JsonDocument document = await Send(origin, HttpMethod.Get,
@@ -136,6 +164,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             if (scope is not null && !scope.SetEquals(pageScope))
                 throw new SchoolNoticeException(HttpStatusCode.Conflict, "BOARD_SCOPE_CHANGED");
             scope = pageScope;
+            version = CheckPageVersion(result, page, version, required: false);
             bool hasFlag = result.TryGetProperty("includesPreparations", out var flag);
             if (hasFlag && flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("需带清单的读取范围格式不正确。");
