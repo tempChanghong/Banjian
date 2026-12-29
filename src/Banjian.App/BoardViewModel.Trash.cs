@@ -216,8 +216,6 @@ internal sealed partial class BoardViewModel
         _ = RunTrashAsync(null, silent: true);
     }
 
-    private const string BrowserOriginHint = "学校将请求识别为已停用的网页大屏，请联系管理员检查代理设置。";
-
     private static bool IsTrashRejection(SchoolNoticeException error) => error.IsKvFailure &&
         (error.Status, error.Code) is
             (HttpStatusCode.Gone, "HOMEWORK_TRASH_EXPIRED") or

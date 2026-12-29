@@ -46,6 +46,7 @@ public sealed record SchoolPreparation(string PublicationId, DateOnly BoardDate,
 public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
     DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt)
 {
+    public bool SupportsNoticeDelivery { get; init; }
     public IReadOnlyList<SchoolPreparation> Preparations { get; init; } = [];
     public bool IncludesPreparations { get; init; }
     public IReadOnlySet<string> WorkspaceIds { get; init; } = new HashSet<string>();
@@ -69,7 +70,7 @@ public sealed class SchoolNoticeException(HttpStatusCode status, string code, Ti
     public bool IsBrowserScreenRetired => IsKvFailure && Status == HttpStatusCode.Gone && Code == "BROWSER_SCREEN_RETIRED";
 }
 
-/// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>
+/// <summary>Native classroom screen client. Browser access to these endpoints has retired.</summary>
 public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? timeProvider = null)
 {
     private const string ScreenRoot = "api/v2/classroom-screens/";
@@ -150,6 +151,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         DateTimeOffset? transition = null;
         string cursor = "";
         string? version = null;
+        bool supportsDelivery = true;
         for (int page = 0; page < MaxPages; page++)
         {
             using JsonDocument document = await Send(origin, HttpMethod.Get,
@@ -165,6 +167,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                 throw new SchoolNoticeException(HttpStatusCode.Conflict, "BOARD_SCOPE_CHANGED");
             scope = pageScope;
             version = CheckPageVersion(result, page, version, required: false);
+            supportsDelivery &= result.TryGetProperty("banjianNoticeDelivery", out var delivery) &&
+                delivery.ValueKind == JsonValueKind.True;
             bool hasFlag = result.TryGetProperty("includesPreparations", out var flag);
             if (hasFlag && flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("需带清单的读取范围格式不正确。");
@@ -247,6 +251,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     generatedAt, transition)
                 {
                     ObservedAt = estimate,
+                    SupportsNoticeDelivery = supportsDelivery,
                     IncludesPreparations = extended,
                     WorkspaceIds = pageScope,
                     AssignmentTargets = visibleTargets,
@@ -268,6 +273,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
     {
         if (!TryOrigin(origin.AbsoluteUri, out _)) throw new ArgumentException("服务器地址须为 HTTPS 站点根地址。");
         using var request = new HttpRequestMessage(method, new Uri(origin, root + path)) { Content = body };
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue(new ProductHeaderValue("Banjian")));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
         if (token is not null) request.Headers.Add("X-Classworks-Screen-Token", token);

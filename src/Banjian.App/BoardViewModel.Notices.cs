@@ -19,6 +19,7 @@ internal sealed partial class BoardViewModel
         "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本机演示", "高二 4 班", default, null);
     private const string ExpiredBoardStatus = "上次同步已超过 5 分钟 · 正在重试";
     private const string RateLimitedBoardStatus = "学校暂时限制刷新 · 将自动重试";
+    private const string BrowserOriginHint = "学校将请求识别为已停用的网页大屏，请联系管理员检查代理设置。";
     private const string UnreadableSchoolCredentialStatus = "本机大屏凭据无法读取，请重新连接";
 
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -233,6 +234,7 @@ internal sealed partial class BoardViewModel
             RefreshSchoolDate();
             ExpireTrash();
             UpdateNoticeList();
+            _ = SendNoticeDeliveriesAsync();
             if (CanRefreshNotices() && IsNoticeReadDue()) _ = ReadNoticesAsync();
             else if (NoticeRateLimited && IsNoticeReadDue()) RaiseCommandStates();
         };
@@ -280,6 +282,7 @@ internal sealed partial class BoardViewModel
 
     internal void StopNotices()
     {
+        ResetNoticeDeliveries();
         _noticeTimer.Stop();
         _startupRetryTimer.Stop();
         CloseHomeworkHistory();
@@ -338,6 +341,7 @@ internal sealed partial class BoardViewModel
             }
             _noticeScreen = saved;
             _noticeSnapshot = null;
+            ResetNoticeDeliveries();
             _expiredBoardDate = null;
             _noticeBackoff = default;
             _noticeRefresh.ClearRateLimit();
@@ -369,7 +373,7 @@ internal sealed partial class BoardViewModel
             else
             {
                 SetStartupRetry(null);
-                SetConnectionFeedback(error.Code switch
+                SetConnectionFeedback(error.IsBrowserScreenRetired ? BrowserOriginHint : error.Code switch
                 {
                     "SCREEN_DEVICE_MISMATCH" or "SCREEN_DEVICE_ALREADY_BOUND" => "该账号或设备已有绑定。请使用分配给班笺的独立大屏账号。",
                     "SCREEN_LOGIN_FAILED" => "学校代码、大屏账号或 PIN 不正确。",
@@ -491,7 +495,7 @@ internal sealed partial class BoardViewModel
             bool rateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
             _noticeRefresh.Failed(_noticeBackoff, failure?.RetryAfter, rateLimited);
             ExpireNoticeSnapshot();
-            ShowNoticeReadFailure();
+            ShowNoticeReadFailure(failure?.IsBrowserScreenRetired == true);
             if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally
@@ -506,9 +510,10 @@ internal sealed partial class BoardViewModel
         }
     }
 
-    private void ShowNoticeReadFailure()
+    private void ShowNoticeReadFailure(bool browserRejected = false)
     {
-        string status = NoticeRateLimited ? RateLimitedBoardStatus :
+        string status = browserRejected ? BrowserOriginHint :
+            NoticeRateLimited ? RateLimitedBoardStatus :
             SchoolBoardQuarantined ? "暂时无法核实班级 · 学校作业已隐藏，将自动重试" :
             OfflineHomework is not null ? "连接中断 · 学校作业为上次同步的副本" :
             _expiredBoardDate == _boardDate ? ExpiredBoardStatus :
@@ -698,6 +703,7 @@ internal sealed partial class BoardViewModel
 
     private void InvalidateNoticeScreen(SavedNoticeScreen previous)
     {
+        ResetNoticeDeliveries();
         _noticeScreen = null;
         _noticeTimer.Stop();
         CancelNoticeRequest();

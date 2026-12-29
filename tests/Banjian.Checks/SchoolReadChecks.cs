@@ -493,7 +493,9 @@ internal static class SchoolReadChecks
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != path ||
+            if (request.Headers.UserAgent.ToString() != "Banjian" || request.Headers.Contains("Origin") ||
+                request.Headers.Any(h => h.Key.StartsWith("Sec-Fetch-", StringComparison.OrdinalIgnoreCase)) ||
+                request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != path ||
                 (query is not null && request.RequestUri.Query != query) ||
                 !request.Headers.TryGetValues("X-Classworks-Screen-Token", out var tokens) || !tokens.SequenceEqual([Session.Token]))
                 throw new InvalidOperationException("Unexpected request in the read-only board fixture.");

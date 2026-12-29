@@ -1361,6 +1361,10 @@ internal static partial class DesktopChecks
         internal EntryCapabilityReply Capability { get; set; }
         internal HttpStatusCode FeedStatus { get; set; } = HttpStatusCode.OK;
         internal bool GatewayError { get; set; }
+        internal string FeedErrorCode { get; set; } = "WORKSPACE_NOT_FOUND";
+        internal List<NoticeDelivery[]> Deliveries { get; } = [];
+        internal bool DropDelivery { get; set; }
+        internal bool RevokeDelivery { get; set; }
         internal EntryReceiptPost[] Attempts => _attempts.ToArray();
         internal Guid[] ReceiptRequests => _receiptRequests.ToArray();
         internal string MathName { get; set; } = "数学";
@@ -1394,6 +1398,21 @@ internal static partial class DesktopChecks
             }
             string binding = request.Headers.TryGetValues("X-Classworks-Screen-Token", out var headers)
                 ? headers.Single()["token-".Length..] : "original";
+
+            if (path == screen + "notification-deliveries/banjian")
+            {
+                if (request.Method != HttpMethod.Post || binding != "original") throw new InvalidOperationException("Unexpected delivery identity");
+                using var body = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                var items = body!.RootElement.GetProperty("items");
+                if (items.EnumerateArray().Any(item => item.TryGetProperty("acknowledged", out _)))
+                    throw new InvalidOperationException("Unexpected manual confirmation");
+                var batch = items.Deserialize<NoticeDelivery[]>(JsonSerializerOptions.Web)!;
+                Deliveries.Add(batch);
+                if (DropDelivery) throw new HttpRequestException("Lost receipt");
+                if (RevokeDelivery)
+                    return new(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { success = false, code = "SCREEN_TOKEN_INVALID" }) };
+                return Success(new { items = batch });
+            }
 
             if (TrashEnabled && path.Contains("/trash", StringComparison.Ordinal))
             {
@@ -1529,7 +1548,7 @@ internal static partial class DesktopChecks
                 return new(FeedStatus)
                 {
                     Content = GatewayError ? new StringContent("<html>gateway</html>", System.Text.Encoding.UTF8, "text/html")
-                        : JsonContent.Create(new { success = false, code = "WORKSPACE_NOT_FOUND" })
+                        : JsonContent.Create(new { success = false, code = FeedErrorCode })
                 };
 
             if (path == screen + "session")

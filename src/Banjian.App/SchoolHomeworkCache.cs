@@ -89,6 +89,8 @@ internal sealed class SchoolHomeworkCache
         // The board polls every 15 seconds. Flush changes immediately, and otherwise once per displayed minute.
         bool unchanged = _days.TryGetValue(day.Date, out var last) &&
             last.ObservedAt.ToUnixTimeSeconds() / 60 == day.ObservedAt.ToUnixTimeSeconds() / 60 &&
+            (last.WorkspaceIds is null ? day.WorkspaceIds is null :
+                day.WorkspaceIds is not null && last.WorkspaceIds.SequenceEqual(day.WorkspaceIds)) &&
             last.Cards.SequenceEqual(day.Cards);
         _days[day.Date] = day;
         if (!unchanged) Persist();

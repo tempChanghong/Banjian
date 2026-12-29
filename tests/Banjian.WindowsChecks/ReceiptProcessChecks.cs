@@ -115,6 +115,16 @@ internal static partial class DesktopChecks
                 "The live board contains the administrative class, every seeded course assignment and the last group's urgent notice", checks);
             await Invoke(Named<Button>(board, "CloseNotices"));
             await Snapshot(board, output, "01-expanded-real-board.png");
+            if (feed.GetProperty("data").TryGetProperty("banjianNoticeDelivery", out var delivery) && delivery.GetBoolean())
+            {
+                var notice = model.Notices.First();
+                Require(board.RenderedSchoolNotices().Contains(notice),
+                    "The urgent notice has actual visible text in the laid-out board", checks);
+                var sent = new NoticeDelivery(notice.Id, notice.Revision, true);
+                var accepted = await client.ReportNoticeDeliveryAsync(origin, session, [sent], default);
+                Require(accepted is [var receipt] && receipt == sent,
+                    "The native HTTPS delivery endpoint records display of the current notice revision", checks);
+            }
 
             await Invoke(Named<Button>(board, "OpenEntry"));
             await Invoke(SubjectButton(board, "物理"));

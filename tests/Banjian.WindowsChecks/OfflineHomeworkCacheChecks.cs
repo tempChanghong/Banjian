@@ -11,6 +11,74 @@ internal static partial class DesktopChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    private static async Task CheckNoticeDelivery(string output, SavedNoticeScreen login, List<string> checks)
+    {
+        var folder = Path.Combine(output, "notice-delivery-" + Guid.NewGuid().ToString("N"));
+        new SchoolNoticeProfile(folder).Save(login);
+        var clock = new ContinuityClock();
+        using var feed = new EntryReceiptFeed();
+        using var http = new HttpClient(feed, disposeHandler: false);
+        var model = new BoardViewModel(folder, new SchoolNoticeClient(http), null, clock,
+            startup: new StartupSchoolContext(StartupLoginPolicy.Auto, () => null));
+        int revision = 1;
+        bool enabled = false;
+        feed.BoardResponse = date => new
+        {
+            boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room" }, nextAfterId = (string?)null,
+            banjianNoticeDelivery = enabled,
+            items = new[] { "first", "second" }.Select(id => new
+            {
+                id, revision, status = "PUBLISHED", type = "NOTICE", title = id, content = "测试通知", priority = "NORMAL",
+                publishAt = clock.Now.AddMinutes(-1), targets = new[] { new { workspaceId = "room", workspace = new { name = "班级" } } }
+            })
+        };
+        model.StartNotices();
+        await WaitForNotice(() => model.Notices.Count == 2);
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries.Count == 0, "A server without the delivery capability receives no reports", checks);
+        async Task Refresh()
+        {
+            revision++;
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => model.Notices.FirstOrDefault()?.Revision == revision);
+        }
+        enabled = true;
+        await Refresh();
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries is [var received] && received.Length == 2 && received.All(item => !item.Displayed),
+            "Receiving the board alone reports neither display nor confirmation", checks);
+        var visible = model.Notices.Single(n => n.Id == "second");
+        model.VisibleNoticeReader = () => [visible];
+        await model.SendNoticeDeliveriesAsync();
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries.Count == 2 && feed.Deliveries.Last() is [{ PublicationId: "second", Displayed: true }],
+            "Only the visible notice advances to displayed, once per version", checks);
+        feed.DropDelivery = true;
+        await Refresh();
+        await model.SendNoticeDeliveriesAsync();
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries.Count == 3 && feed.Deliveries.Last().All(item => item.Revision == revision && !item.Displayed) &&
+            !model.HasNoticeStatus, "A lost receipt cannot stall reading, repeat each tick or transfer display to a new version", checks);
+        feed.DropDelivery = false;
+        feed.Offline = true;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.HasNoticeStatus);
+        feed.Offline = false;
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries.Count == 3, "Cached notices cannot generate a delivery during a failed read", checks);
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => !model.HasNoticeStatus);
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries.Count == 4, "Fresh verified feed retries lost delivery without replaying homework", checks);
+        feed.RevokeDelivery = true;
+        await Refresh();
+        await model.SendNoticeDeliveriesAsync();
+        await model.SendNoticeDeliveriesAsync();
+        Require(feed.Deliveries.Count == 5 && model.Notices.Count == 0 && model.NoticeStatus.Contains("绑定已失效"),
+            "A canonical revocation during delivery stops reporting and removes the live notices", checks);
+        model.StopNotices();
+    }
+
     private static async Task CheckOfflineSchoolEdits(string output, SavedNoticeScreen login, List<string> checks)
     {
         string folder = Path.Combine(output, "offline-edit-" + Guid.NewGuid().ToString("N"));
@@ -229,6 +297,23 @@ internal static partial class DesktopChecks
         var model = OpenBoard();
         model.StartNotices();
         await WaitForNotice(() => model.AllCards.Count == 1 && model.LiveSubjects.Count == 2 && !model.ShowBoardSyncStatus);
+        var today = new DateOnly(2030, 11, 30);
+        var context = SchoolEntryContextCache.Load(profile, login.Origin, login.Session!)!;
+        SchoolHomeworkCache Cache() => new(profile, login, context, today);
+        var original = Cache().Find(today)!;
+        Cache().Remember(original with { WorkspaceIds = null });
+        Require(Cache().Find(today) is { WorkspaceIds: null }, "Legacy board copy opens without workspace metadata", checks);
+        Cache().Remember(original);
+        Require(Cache().Find(today)?.WorkspaceIds is ["room"], "A same-minute scope upgrade survives reopening unchanged homework", checks);
+        feed.FeedStatus = System.Net.HttpStatusCode.Gone;
+        feed.FeedErrorCode = "BROWSER_SCREEN_RETIRED";
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => model.NoticeStatus.Contains("代理设置"));
+        Require(model.AllCards.Count == 1 && !model.StartupLoginOpen && Cache().Find(today) is not null,
+            "Browser header misclassification explains the proxy issue without deleting the school copy or binding", checks);
+        feed.FeedStatus = System.Net.HttpStatusCode.OK;
+        model.RefreshNoticesCommand.Execute(null);
+        await WaitForNotice(() => !model.HasNoticeStatus);
         feed.Offline = true;
         clock.Seconds = 299;
         model.RefreshNoticesCommand.Execute(null);
