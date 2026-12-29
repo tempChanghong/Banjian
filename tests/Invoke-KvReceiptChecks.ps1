@@ -7,6 +7,7 @@ param(
     [string] $PostgresBin = $env:PGBIN,
     [switch] $HomeworkHistory,
     [switch] $HomeworkEdit,
+    [switch] $HomeworkTrash,
     [switch] $AllowWorkingTree,
     [string] $LegacyKvPath,
     [ValidatePattern('^[0-9a-fA-F]{40}$')] [string] $LegacyKvCommit
@@ -21,7 +22,8 @@ if (!$IsWindows -or [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) 
 if ([string]::IsNullOrWhiteSpace($PostgresBin)) {
     throw 'Set PGBIN or pass the directory containing the PostgreSQL executables.'
 }
-if (($HomeworkHistory -and $HomeworkEdit) -or ($AllowWorkingTree -and !$HomeworkEdit)) {
+if (($HomeworkHistory -and $HomeworkEdit) -or ($HomeworkTrash -and ($HomeworkHistory -or $HomeworkEdit)) -or
+    ($AllowWorkingTree -and !$HomeworkEdit)) {
     throw 'Choose a single test mode. AllowWorkingTree is explicit local opt-in for HomeworkEdit only.'
 }
 if (($LegacyKvPath -or $LegacyKvCommit) -and (!$HomeworkEdit -or !$LegacyKvPath -or !$LegacyKvCommit -or $AllowWorkingTree)) {
@@ -87,6 +89,7 @@ $dbName = 'npclassworks_test_banjian_receipt'
 $dbPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
 $childEnv = @{
     NODE_ENV = 'test'
+    HOMEWORK_TRASH_ENABLED = if ($HomeworkTrash) { 'true' } else { 'false' }
     TEMP = (Join-Path $private 'temp')
     TMP = (Join-Path $private 'temp')
     DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -165,12 +168,12 @@ try {
     [IO.File]::WriteAllText($childEnv.DOTENV_CONFIG_PATH, '')
 
     $windowsProject = Join-Path $PSScriptRoot 'Banjian.WindowsChecks/Banjian.WindowsChecks.csproj'
-    $windowsBuildOutput = if ($HomeworkHistory -or $HomeworkEdit) { '--artifacts-path' } else { '--output' }
+    $windowsBuildOutput = if ($HomeworkHistory -or $HomeworkEdit -or $HomeworkTrash) { '--artifacts-path' } else { '--output' }
     [void] (Invoke-Isolated 'windows-build' $dotnet $appRoot @(
         'build', $windowsProject, '--configuration', 'Release', $windowsBuildOutput, $build, '--nologo',
         '--disable-build-servers', '-nr:false'
     ) -TimeoutSeconds 240)
-    $checkExecutable = if ($HomeworkHistory -or $HomeworkEdit) { 'bin/Banjian.WindowsChecks/release/Banjian.WindowsChecks.exe' } else { 'Banjian.WindowsChecks.exe' }
+    $checkExecutable = if ($HomeworkHistory -or $HomeworkEdit -or $HomeworkTrash) { 'bin/Banjian.WindowsChecks/release/Banjian.WindowsChecks.exe' } else { 'Banjian.WindowsChecks.exe' }
     $checkExe = Join-Path $build $checkExecutable
 
     $report.stage = 'postgres-prepare'
@@ -218,7 +221,7 @@ try {
     } finally { $key.Dispose() }
 
     $report.stage = 'kv-fixture'
-    $fixtureMode = if ($HomeworkHistory) { '--homework-history' } elseif ($HomeworkEdit) { '--homework-edit' } else { '--expanded-board' }
+    $fixtureMode = if ($HomeworkHistory) { '--homework-history' } elseif ($HomeworkEdit -or $HomeworkTrash) { '--homework-edit' } else { '--expanded-board' }
     $fixtureArguments = @(
         (Join-Path $PSScriptRoot 'serve-kv-notices.mjs'), $kv, $fixturePath, '--entry', $fixtureMode
     )
@@ -256,6 +259,20 @@ try {
             throw 'Rollback did not recover the single original update without a new write.'
         }
         $report.rollback = $result.outcome
+    } elseif ($HomeworkTrash) {
+        try {
+            [void] (Invoke-Isolated 'homework-trash' $checkExe $private @(
+                $runPath, '--homework-edit-process', $fixtureJson, 'trash'
+            ))
+        } finally {
+            $source = Join-Path $runPath 'edit-trash-result.json'
+            if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $reportPath }
+        }
+        $result = Get-Content -LiteralPath (Join-Path $reportPath 'edit-trash-result.json') -Raw | ConvertFrom-Json
+        if ($result.status -cne 'PASSED' -or !$result.outcome.restored) {
+            throw 'Trash lookup, conflict review and restoration did not complete.'
+        }
+        $report.trash = $result.outcome
     } elseif ($HomeworkEdit) {
         try {
             foreach ($phase in @('seed', 'recover')) {

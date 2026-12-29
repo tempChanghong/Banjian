@@ -15,9 +15,19 @@ public sealed record SchoolEntryContext(string SchoolId, string TermId, string B
     // Older read-only servers omit the capability. An explicit false is a verified denial.
     public bool LegacyReadOnly { get; init; }
     public bool SupportsTerminalRejection { get; init; }
+    public bool SupportsPublicationTrash { get; init; }
+    public bool SupportsTrashPages { get; init; }
+    public string[]? TrashWorkspaceIds { get; init; }
+    public bool CanManageTrash(string targetId) => SupportsPublicationTrash &&
+        (TrashWorkspaceIds?.Contains(targetId, StringComparer.Ordinal) ?? !SupportsTrashPages) &&
+        Choices.Any(choice => choice.TargetId == targetId);
     public bool SupportsPublicationEditReceiptLookup { get; init; }
     public HomeworkQuickDeadline[] QuickDeadlines { get; init; } = HomeworkQuickDeadlines.Defaults;
     internal Uri? EditReceiptOrigin { get; init; }
+    // The catalogue can omit a subject. Keep the actual session scope separate from editable choices.
+    internal IReadOnlySet<string>? SessionWorkspaces { get; init; }
+    public bool MatchesBoardScope(IReadOnlySet<string> visible) =>
+        visible.Contains(ClassId) && SessionWorkspaces is not null && visible.SetEquals(SessionWorkspaces);
 
     public SchoolEntryScope Scope(Uri origin, DateOnly date) =>
         new(origin.AbsoluteUri, SchoolId, TermId, BindingId, ClassId, date);
@@ -54,7 +64,14 @@ public sealed record SchoolEntryReceipt(string ClientRequestId, string? Publicat
 
 public sealed partial class SchoolNoticeClient
 {
-    public async Task<SchoolEntryContext> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation)
+    public Task<SchoolEntryContext> ReadEntryContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation) =>
+        ReadContextAsync(origin, session, cancellation, receiptOnly: false);
+
+    // Never install this partial context as the live catalogue. It grants no editable destinations.
+    public Task<SchoolEntryContext> ReadReceiptContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation) =>
+        ReadContextAsync(origin, session, cancellation, receiptOnly: true);
+
+    private async Task<SchoolEntryContext> ReadContextAsync(Uri origin, SchoolScreenSession session, CancellationToken cancellation, bool receiptOnly)
     {
         using JsonDocument document = await Send(origin, HttpMethod.Get, "session", session.Token, null, cancellation).ConfigureAwait(false);
         JsonElement data = document.RootElement.GetProperty("data");
@@ -72,10 +89,20 @@ public sealed partial class SchoolNoticeClient
         bool canPublish = data.TryGetProperty("publicationReceiptLookup", out var capability) && capability.GetBoolean();
         bool canEditWithReceipt = data.TryGetProperty("publicationEditReceiptLookup", out var editCapability) &&
             editCapability.ValueKind == JsonValueKind.True;
+        if (receiptOnly)
+            return new(schoolId, termId, bindingId, classId, credentialVersion, [])
+            {
+                SupportsPublication = false,
+                SupportsPublicationEditReceiptLookup = canEditWithReceipt,
+                EditReceiptOrigin = canEditWithReceipt ? origin : null
+            };
+        var sessionWorkspaces = data.TryGetProperty("workspaces", out var workspaces) && workspaces.ValueKind == JsonValueKind.Array
+            ? workspaces.EnumerateArray().Select(row => RequiredString(row, "id")).ToHashSet(StringComparer.Ordinal) : null;
         if (!canPublish)
             return new(schoolId, termId, bindingId, classId, credentialVersion, [])
             {
                 ClassName = className,
+                SessionWorkspaces = sessionWorkspaces,
                 SupportsPublication = false,
                 LegacyReadOnly = capability.ValueKind == JsonValueKind.Undefined,
                 SupportsPublicationEditReceiptLookup = canEditWithReceipt,
@@ -116,9 +143,27 @@ public sealed partial class SchoolNoticeClient
                     break;
             }
         }
+        bool supportsTrash = canEditWithReceipt && data.TryGetProperty("publicationTrash", out var trash) &&
+            trash.ValueKind == JsonValueKind.True;
+        bool paged = supportsTrash && data.TryGetProperty("publicationTrashPages", out var pages) &&
+            pages.ValueKind == JsonValueKind.True;
+        string[]? trashIds = null;
+        if (supportsTrash && (paged || data.TryGetProperty("trashWorkspaceIds", out _)))
+        {
+            // An invalid optional extension must not disable homework entry or enable the legacy write path.
+            trashIds = data.TryGetProperty("trashWorkspaceIds", out var ids) && ids.ValueKind == JsonValueKind.Array
+                ? ids.EnumerateArray().Select(id => id.ValueKind == JsonValueKind.String ? id.GetString()! : "").ToArray()
+                : [];
+            if (trashIds.Length == 0 || trashIds.Distinct(StringComparer.Ordinal).Count() != trashIds.Length ||
+                trashIds.Any(id => sessionWorkspaces?.Contains(id) != true)) supportsTrash = false;
+        }
         return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray())
         {
             ClassName = className,
+            SessionWorkspaces = sessionWorkspaces,
+            SupportsPublicationTrash = supportsTrash,
+            SupportsTrashPages = supportsTrash && paged,
+            TrashWorkspaceIds = trashIds,
             SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
                 terminal.ValueKind == JsonValueKind.True,
             SupportsPublicationEditReceiptLookup = canEditWithReceipt,

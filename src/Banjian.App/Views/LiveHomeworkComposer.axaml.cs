@@ -188,6 +188,16 @@ internal sealed partial class LiveHomeworkComposer : UserControl
         LiveRecordButton.Flyout?.Hide();
     }
 
+    internal void FocusTrashCancel()
+    {
+        CancelBodyReveal();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (TrashCancel.IsEffectivelyVisible && TrashCancel.IsEffectivelyEnabled)
+                TrashCancel.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
     internal void FocusSchoolEditDiscardAction()
     {
         int version = _openFocusVersion;

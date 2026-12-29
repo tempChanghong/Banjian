@@ -30,6 +30,13 @@ internal static partial class DesktopChecks
         {
             try
             {
+                await CheckEditCommunication();
+                await CheckRequestConflicts();
+                await CheckTrashCommunication();
+                await CheckTrash();
+                await CheckTrashRecovery();
+                await CheckTrashMismatch();
+                await CheckTrashScopeConflict();
                 await CheckOfflineBoard(output, checks);
                 await CheckRevokedLockedDraft();
                 await CheckMidnightDraft();
@@ -919,6 +926,273 @@ internal static partial class DesktopChecks
             board.Close();
         }
 
+        static HttpResponseMessage Failure(HttpStatusCode status, string? code) => new(status)
+        {
+            Content = code is null ? new StringContent("<html>gateway</html>")
+                : JsonContent.Create(new { success = false, code })
+        };
+
+        async Task CheckEditCommunication()
+        {
+            using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            model.EditorText = "断网前修改";
+            feed.CatalogDown = true;
+            model.PublishLiveCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading);
+            Require(feed.EditPatches == 0 && !model.HasPendingSchoolEdit && model.EditorText == "断网前修改",
+                "A catalogue outage before PATCH leaves a local draft, no pending write", checks);
+            feed.CatalogDown = false;
+            model.ReloadSchoolEditVersionCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading && model.CanPublishLive);
+            feed.EditResponse = () => Failure(HttpStatusCode.BadGateway, "PUBLICATION_VALIDATION_FAILED");
+            model.PublishLiveCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading);
+            string id = model.SchoolEditRequestNumber;
+            Require(id.Length == 32 && feed.EditPatches == 1, "A 502 with a rejection code cannot settle a PATCH", checks);
+            feed.CatalogDown = true;
+            int reads = feed.CatalogReads;
+            foreach (var status in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound,
+                HttpStatusCode.Conflict, HttpStatusCode.Gone, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
+            {
+                feed.LookupResponse = () => Failure(status, status == HttpStatusCode.NotFound ? null : "SCREEN_PUBLICATION_EDIT_RECEIPT_NOT_FOUND");
+                model.VerifySchoolEditCommand.Execute(null);
+                await WaitForNotice(() => !model.SchoolEditLoading);
+                Require(model.SchoolEditRequestNumber == id && !model.CanRetrySchoolEdit && feed.EditPatches == 1 &&
+                    feed.CatalogReads == reads, $"Unconfirmed edit lookup {(int)status} keeps the same id without authorizing retry", checks);
+            }
+            feed.LookupResponse = null;
+            model.VerifySchoolEditCommand.Execute(null);
+            await WaitForNotice(() => !model.SchoolEditLoading);
+            Require(feed.EditLookups == 8 && feed.EditPatches == 1 && !model.HasPendingSchoolEdit && model.LiveSubjects.Count == 2 &&
+                new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).Results.Single() is
+                    { Recovered: true, State: SchoolPublicationEditState.Saved },
+                "An edit receipt can be recovered with the catalogue down, without replacing live choices", checks);
+            board.Close();
+        }
+
+        async Task CheckRequestConflicts()
+        {
+            foreach (bool moved in new[] { true, false })
+            {
+                using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation,
+                    EditResponse = () => Failure(HttpStatusCode.Conflict, moved
+                        ? "SCREEN_PUBLICATION_EDIT_SCOPE_CHANGED" : "SCREEN_PUBLICATION_EDIT_REQUEST_CONFLICT") };
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+                model.EditorText = "需保留的草稿";
+                int reads = feed.CurrentReads;
+                model.PublishLiveCommand.Execute(null);
+                await WaitForNotice(() => !model.SchoolEditLoading);
+                if (moved)
+                    Require(!model.ShowSchoolEditReview && !model.CanReloadSchoolEditVersion && feed.CurrentReads == reads &&
+                        model.SchoolEditDraftUnavailable && model.SchoolEditStatus.Contains("重新选择"),
+                        "A moved publication stops comparison and does not re-read the stale scope", checks);
+                else
+                {
+                    Require(new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).Results.Single().RequestConflict,
+                        "An edit number collision survives journal reload", checks);
+                    feed.LookupResponse = () => Failure(HttpStatusCode.NotFound, "SCREEN_PUBLICATION_EDIT_RECEIPT_NOT_FOUND");
+                    model.VerifySchoolEditCommand.Execute(null);
+                    await WaitForNotice(() => !model.SchoolEditLoading);
+                    Require(model.CanVerifySchoolEdit && !model.CanRetrySchoolEdit, "A conflicting number is never eligible for retry", checks);
+                    feed.LookupResponse = null;
+                    model.VerifySchoolEditCommand.Execute(null);
+                    await WaitForNotice(() => !model.SchoolEditLoading);
+                    Require(model.SchoolEditStatus.Contains("人工核对") && feed.EditLookups == 2,
+                        "Even a matching destination cannot prove which body won the edit number", checks);
+                }
+                Require(!model.CanPublishLive && feed.EditPatches == 1 && model.EditorText == "需保留的草稿" &&
+                    new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).UnsentDrafts.Single().Draft.Body == model.EditorText,
+                    "The original draft remains available without another write", checks);
+                board.Close();
+            }
+            using var creation = new EntryReceiptFeed { PostDenial = (HttpStatusCode.Conflict, "PUBLICATION_REQUEST_CONFLICT", true),
+                Receipt = EntryReceiptOutcome.Accepted };
+            using var client = new HttpClient(creation, disposeHandler: false);
+            var (window, vm, profile) = await OpenScenario(client);
+            var original = await PublishWithoutReply(window, vm, creation);
+            await Invoke(Named<Button>(window, "LiveVerifyReceipt"));
+            await WaitForNotice(() => !vm.HasLiveJob);
+            Require(ReadWorkspace(profile, original.Scope).Results.Single() is { RequestConflict: true, State: SchoolEntryState.Rejected }
+                && creation.Attempts.Length == 1 && creation.ReceiptRequests.Single() == original.RequestId &&
+                vm.EditorText.Contains("数学作业"), "A colliding POST receipt cannot consume the local draft", checks);
+            window.Close();
+        }
+
+        async Task CheckTrashCommunication()
+        {
+            foreach (string code in new[] { "BROWSER_SCREEN_RETIRED", "HOMEWORK_TRASH_REQUEST_CONFLICT", "HOMEWORK_TRASH_EXPIRED" })
+            {
+                bool conflict = code == "HOMEWORK_TRASH_REQUEST_CONFLICT";
+                using var feed = new EntryReceiptFeed { TrashEnabled = true, EditBaseline = EditFixtureBaseline.WithPreparation,
+                    TrashResponse = () => Failure(conflict ? HttpStatusCode.Conflict : HttpStatusCode.Gone, code) };
+                using var http = new HttpClient(feed, disposeHandler: false);
+                var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+                model.RequestDeleteCommand.Execute(null);
+                model.TrashActionCommand.Execute(null);
+                await WaitForNotice(() => !model.TrashBusy);
+                var journal = new TrashJournal(workspace.Profile, workspace.Scope);
+                if (code == "HOMEWORK_TRASH_EXPIRED")
+                {
+                    Require(journal.Pending is null && model.TrashMessage.Contains("已过恢复期限"), "Only a business expiry settles as expired", checks);
+                    board.Close();
+                    continue;
+                }
+                Require(journal.Pending is not null && journal.RequestConflict == conflict &&
+                    model.TrashMessage.Contains(conflict ? "编号" : "网页大屏") && !model.TrashMessage.Contains("过恢复期限"),
+                    $"{code} keeps the trash journal without reporting expiry", checks);
+                feed.CatalogDown = true;
+                int reads = feed.CatalogReads;
+                feed.LookupResponse = () => Failure(HttpStatusCode.ServiceUnavailable, "HOMEWORK_TRASH_NOT_FOUND");
+                model.TrashActionCommand.Execute(null);
+                await WaitForNotice(() => !model.TrashBusy);
+                Require(!model.TrashCanAcknowledge && model.TrashActionLabel == "查询回执",
+                    "Incorrect status cannot enable manual trash resolution", checks);
+                feed.LookupResponse = null;
+                model.TrashActionCommand.Execute(null);
+                await WaitForNotice(() => !model.TrashBusy);
+                Require(feed.TrashLookups == 2 && feed.TrashPosts == 1 && feed.CatalogReads == reads &&
+                    model.TrashCanAcknowledge == conflict &&
+                    (new TrashJournal(workspace.Profile, workspace.Scope).Pending is not null) == conflict,
+                    "Trash lookup skips the broken catalogue and preserves conflicts for human review", checks);
+                board.Close();
+            }
+        }
+
+        async Task CheckTrash()
+        {
+            using var feed = new EntryReceiptFeed { TrashEnabled = true, EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            await WaitForLayout();
+            var delete = Named<Button>(board, "DeleteSchoolHomework");
+            Require(delete.Bounds.Height >= 44 && !model.CanPublishLive && delete.IsEffectivelyEnabled,
+                "Delete is a separate touch action on an unchanged school assignment", checks);
+            foreach (bool left in new[] { true, false })
+            {
+                model.SetDockLeft(left);
+                await SimulateInputPane(board, new Rect(0, 380, 840, 220));
+                var area = BoundsIn(delete, board);
+                Require(area.Left >= 0 && area.Right <= 840 && area.Bottom <= 381 && area.Top >= 0 && delete.IsEffectivelyVisible,
+                    $"Delete stays above a docked keyboard on either side (left={left}, bounds={area})", checks);
+                await SimulateInputPane(board, null);
+            }
+            await Snapshot(board, output, "trash-edit.png");
+            await Invoke(delete);
+            await WaitForLayout();
+            Require(Named<Button>(board, "TrashCancel").IsFocused, "Cancel has default focus", checks);
+            await Snapshot(board, output, "trash-confirm.png");
+            Require(model.TrashContent.Contains("第 6 题") && model.TrashDanger && feed.TrashPosts == 0,
+                "Delete confirmation identifies the selected school version before writing", checks);
+            await Invoke(Named<Button>(board, "TrashCancel"));
+            Require(!model.TrashOpen && model.IsSchoolCardEditing && feed.TrashPosts == 0,
+                "Cancel returns to the same editor", checks);
+            Named<TextBox>(board, "LiveBring").Text = "未提交的修改";
+            await Invoke(delete);
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashActionLabel == "撤销删除" && feed.TrashPosts == 1 && model.AllCards.Count == 0 &&
+                new SchoolPublicationEditWorkspace(workspace.Profile, workspace.Scope).UnsentDrafts.Count == 1,
+                "A stale board response cannot revive a deletion and the local draft survives: " + model.TrashMessage, checks);
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashCompare && model.TrashCurrent.Contains("整理本周错题") && model.TrashContent.Contains("第 6 题") &&
+                feed.TrashPosts == 2, "Undo stops for a versioned side-by-side review: " + model.TrashMessage, checks);
+            await Invoke(Named<Button>(board, "TrashCancel"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashRows is [{ Item.TrashId: "recycle" }] && feed.TrashPosts == 2,
+                "Cancel does not force a restore and expired entries are hidden", checks);
+            await Invoke(Named<Button>(board, "PickTrashItem"));
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy && model.TrashCompare);
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(!feed.Restored && feed.TrashPosts == 4 && model.TrashCompare && model.TrashCurrent.Contains("再次修改") &&
+                model.TrashMessage.Contains("再次变化"),
+                "A changed peer requires another review and no automatic replay", checks);
+            await Snapshot(board, output, "trash-compare.png");
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(feed.Restored && feed.TrashPosts == 5 && model.TrashTitle == "已恢复作业",
+                "Only explicit review sends the new request with the current token", checks);
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.EntryOpen && model.AllCards.Count > 0);
+            board.Close();
+        }
+
+        async Task CheckTrashRecovery()
+        {
+            using var feed = new EntryReceiptFeed { TrashEnabled = true, LoseTrashResponse = true,
+                EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            await Invoke(Named<Button>(board, "DeleteSchoolHomework"));
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashActionLabel == "查询回执" && new TrashJournal(workspace.Profile, workspace.Scope).Pending is not null,
+                "Unknown write result is durable", checks);
+            board.Close();
+            var (again, next) = await Open(workspace.Profile, 840, 600, BoardPresentation.Spread, new SchoolNoticeClient(http));
+            window = again;
+            await WaitForNotice(() => feed.TrashLookups > 0 && !next.TrashBusy);
+            Require(feed.TrashPosts == 1 && new TrashJournal(workspace.Profile, workspace.Scope).Pending is null &&
+                !new TrashJournal(workspace.Profile, workspace.Scope with { ClassId = "other" }).IsRemoved("edit-fixture", workspace.Scope.Date, 1),
+                "Restart looks up the receipt once without resending or crossing classes", checks);
+            var more = Named<Button>(again, "DockTools");
+            var menu = (Flyout)more.Flyout!;
+            menu.ShowAt(more);
+            await WaitForLayout();
+            await Invoke(((Control)menu.Content!).GetVisualDescendants().OfType<Button>()
+                .Single(button => AutomationProperties.GetAutomationId(button) == "ToolsTrash"));
+            await WaitForNotice(() => next.TrashListVisible && !next.TrashBusy);
+            Require(next.TrashRows.Length == 1 && next.AllCards.Count == 0,
+                "The classroom trash list and the filtered board agree after restart", checks);
+            again.Close();
+        }
+
+        async Task CheckTrashScopeConflict()
+        {
+            using var feed = new EntryReceiptFeed { TrashEnabled = true, TwoAssignments = true,
+                EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, _) = await OpenScenario(http);
+            await WaitForNotice(() => model.AllCards.Count == 2 && model.AllCards.All(model.CanEditBoardCard));
+            await Invoke(CardButtons(board).Single(button => button.CommandParameter is BoardCard { RecordId: "edit-second" }));
+            await WaitForNotice(() => model.CanEditLiveDraft);
+            Require(!model.ShowDeleteHomework, "A teacher assignment in a same-subject group has no screen delete action", checks);
+            await Invoke(Named<Button>(board, "LiveCloseEditor"));
+            await WaitForNotice(() => !model.EntryOpen && !board.IsQuickEntryAnimating);
+            await Invoke(CardButtons(board).Single(button => button.CommandParameter is BoardCard { RecordId: "edit-fixture" }));
+            await WaitForNotice(() => model.CanEditLiveDraft);
+            await Invoke(Named<Button>(board, "DeleteSchoolHomework"));
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashMessage.Contains("已变化") && feed.TrashPosts == 1 && model.AllCards.Count == 2 &&
+                model.TrashMenuLabel == "作业回收站", "Revision conflict leaves both assignments intact and requires re-selection", checks);
+            board.Close();
+        }
+
+        async Task CheckTrashMismatch()
+        {
+            using var feed = new EntryReceiptFeed { TrashEnabled = true, BadReceipt = true,
+                EditBaseline = EditFixtureBaseline.WithPreparation };
+            using var http = new HttpClient(feed, disposeHandler: false);
+            var (board, model, workspace) = await OpenSchoolEditScenario(http, feed);
+            await Invoke(Named<Button>(board, "DeleteSchoolHomework"));
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashActionLabel == "查询回执" && model.DeleteHomeworkLabel == "核对原操作" && model.AllCards.Count == 1,
+                "A receipt for a different class cannot authorize a removal", checks);
+            await Invoke(Named<Button>(board, "TrashAction"));
+            await WaitForNotice(() => !model.TrashBusy);
+            Require(model.TrashCanAcknowledge && model.TrashContent.Contains("第 6 题") && feed.TrashPosts == 1 &&
+                new TrashJournal(workspace.Profile, workspace.Scope).Pending is not null,
+                "Missing receipt shows current school data and never triggers a retry", checks);
+            board.Close();
+        }
+
         async Task CheckUnchangedEditWhitespace()
         {
             using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
@@ -927,6 +1201,7 @@ internal static partial class DesktopChecks
             var optional = Named<TextBox>(board, "LiveOptional");
             var bring = Named<TextBox>(board, "LiveBring");
             var save = Named<Button>(board, "LivePublish");
+            Require(!model.ShowDeleteHomework && !model.ShowTrashMenu, "Legacy KV hides trash controls", checks);
             Require(optional.Text == "第 9 题" && bring.Text == "直尺" && !save.IsEffectivelyEnabled,
                 "The original optional and bring values are loaded without enabling Save", checks);
             optional.Text = "  第 9 题  ";
@@ -1046,6 +1321,23 @@ internal static partial class DesktopChecks
 
     private sealed class EntryReceiptFeed : HttpMessageHandler
     {
+        internal bool TwoAssignments { get; init; }
+        internal bool BadReceipt { get; init; }
+        internal bool TrashEnabled { get; init; }
+        internal bool LoseTrashResponse { get; init; }
+        internal bool CatalogDown { get; set; }
+        internal int CatalogReads { get; private set; }
+        internal int CurrentReads { get; private set; }
+        internal int EditLookups { get; private set; }
+        internal Func<HttpResponseMessage>? EditResponse { get; set; }
+        internal Func<HttpResponseMessage>? TrashResponse { get; init; }
+        internal Func<HttpResponseMessage>? LookupResponse { get; set; }
+        private string? _editId;
+        internal bool Restored { get; private set; }
+        internal int TrashLookups { get; private set; }
+        internal int TrashPosts => _trashIds.Count;
+        private readonly HashSet<string> _trashIds = [];
+        private string? _deleteId;
         internal const string Origin = "https://127.0.0.1/";
         private readonly ConcurrentQueue<EntryReceiptPost> _attempts = new();
         private readonly ConcurrentQueue<Guid> _receiptRequests = new();
@@ -1054,6 +1346,7 @@ internal static partial class DesktopChecks
         private int _editPatches;
         internal int EditPatches => Volatile.Read(ref _editPatches);
         internal EditFixtureBaseline? EditBaseline { get; set; }
+        internal bool RemoteEdit { get; set; }
         internal int FeedReads => Volatile.Read(ref _feedReads);
         internal string? LastFeedDate { get; private set; }
         internal TaskCompletionSource? ReleaseNextFeed { get; set; }
@@ -1067,6 +1360,11 @@ internal static partial class DesktopChecks
         internal TaskCompletionSource? ReleaseReceipt { get; set; }
         internal EntryCapabilityReply Capability { get; set; }
         internal HttpStatusCode FeedStatus { get; set; } = HttpStatusCode.OK;
+        internal bool GatewayError { get; set; }
+        internal string FeedErrorCode { get; set; } = "WORKSPACE_NOT_FOUND";
+        internal List<NoticeDelivery[]> Deliveries { get; } = [];
+        internal bool DropDelivery { get; set; }
+        internal bool RevokeDelivery { get; set; }
         internal EntryReceiptPost[] Attempts => _attempts.ToArray();
         internal Guid[] ReceiptRequests => _receiptRequests.ToArray();
         internal string MathName { get; set; } = "数学";
@@ -1087,8 +1385,86 @@ internal static partial class DesktopChecks
             const string screen = "/api/v2/classroom-screens/";
             var uri = request.RequestUri!;
             string path = uri.AbsolutePath;
+            if (path == "/api/v2/catalog/subjects")
+            {
+                CatalogReads++;
+                if (CatalogDown) throw new HttpRequestException("Synthetic catalogue outage");
+            }
+            if (_editId is not null && path == screen + "publication-edit-requests/" + _editId && request.Method == HttpMethod.Get)
+            {
+                EditLookups++;
+                return LookupResponse?.Invoke() ?? Success(new SchoolPublicationEditReceipt(_editId, "edit-fixture",
+                    "edit-fixture", 1, 2, "original", "school", "term", "room", LastFeedDate!, "math", "room"));
+            }
             string binding = request.Headers.TryGetValues("X-Classworks-Screen-Token", out var headers)
                 ? headers.Single()["token-".Length..] : "original";
+
+            if (path == screen + "notification-deliveries/banjian")
+            {
+                if (request.Method != HttpMethod.Post || binding != "original") throw new InvalidOperationException("Unexpected delivery identity");
+                using var body = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                var items = body!.RootElement.GetProperty("items");
+                if (items.EnumerateArray().Any(item => item.TryGetProperty("acknowledged", out _)))
+                    throw new InvalidOperationException("Unexpected manual confirmation");
+                var batch = items.Deserialize<NoticeDelivery[]>(JsonSerializerOptions.Web)!;
+                Deliveries.Add(batch);
+                if (DropDelivery) throw new HttpRequestException("Lost receipt");
+                if (RevokeDelivery)
+                    return new(HttpStatusCode.Unauthorized) { Content = JsonContent.Create(new { success = false, code = "SCREEN_TOKEN_INVALID" }) };
+                return Success(new { items = batch });
+            }
+
+            if (TrashEnabled && path.Contains("/trash", StringComparison.Ordinal))
+            {
+                var now = DateTimeOffset.UtcNow;
+                var expiresAt = now.AddHours(1);
+                var boardDate = LastFeedDate!;
+                HttpResponseMessage Receipt(string? clientRequestId, bool restore = false) => Success(new
+                {
+                    action = restore ? "RESTORE" : "TRASH", clientRequestId, trashId = "recycle", publicationId = "edit-fixture",
+                    workspaceId = BadReceipt ? "other" : "room", subjectId = "math", boardDate, deletedRevision = 2, acceptedRevision = restore ? 3 : 2, expiresAt
+                });
+                if (request.Method == HttpMethod.Get && path == screen + "publications/trash-requests/" + _deleteId)
+                {
+                    TrashLookups++;
+                    if (LookupResponse is not null) return LookupResponse();
+                    if (BadReceipt) return new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new
+                        { success = false, code = "HOMEWORK_TRASH_NOT_FOUND" }) };
+                    return Receipt(_deleteId);
+                }
+                if (request.Method == HttpMethod.Get && path == screen + "publications/trash" && uri.Query == "?workspaceId=room")
+                    return Success(new[]
+                    {
+                        new { trashId = "expired", publicationId = "old", workspaceId = "room", subjectId = "math",
+                            boardDate, deletedRevision = 2, deletedAt = now.AddDays(-1), expiresAt = now.AddSeconds(-1), content = "已过期" },
+                        new { trashId = "recycle", publicationId = "edit-fixture", workspaceId = "room", subjectId = "math",
+                            boardDate, deletedRevision = 2, deletedAt = now, expiresAt, content = "写出第 6 题的过程。" }
+                    });
+                using var json = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                var input = json!.RootElement;
+                var id = input.GetProperty("clientRequestId").GetString()!;
+                if (!Guid.TryParseExact(id, "N", out _) || !_trashIds.Add(id) || request.Method != HttpMethod.Post ||
+                    input.GetProperty("workspaceId").GetString() != "room") throw new InvalidOperationException("Wrong trash request");
+                var revision = request.Headers.IfMatch.Single().Tag.Trim('"');
+                if (path == screen + "publications/edit-fixture/trash" && revision == "1" &&
+                    input.GetProperty("boardDate").GetString() == boardDate && input.GetProperty("subjectId").GetString() == "math")
+                {
+                    if (TwoAssignments) return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new
+                        { success = false, code = "PUBLICATION_REVISION_CONFLICT" }) };
+                    _deleteId = id;
+                    if (TrashResponse is not null) return TrashResponse();
+                    if (LoseTrashResponse) throw new HttpRequestException("Lost response");
+                    return Receipt(id);
+                }
+                if (path != screen + "publications/trash/recycle/restore" || revision != "2")
+                    throw new InvalidOperationException("Wrong restore version");
+                if (!input.TryGetProperty("reviewToken", out var token) || TrashPosts == 4)
+                    return new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { success = false, code = "HOMEWORK_TRASH_CONFLICT",
+                        details = new { reviewToken = "review-" + TrashPosts, current = new[] { new { id = "edit-second", revision = TrashPosts == 4 ? 2 : 1 } } } }) };
+                if (token.GetString() != "review-" + (TrashPosts - 1)) throw new InvalidOperationException("Stale token");
+                Restored = true;
+                return Receipt(id, true);
+            }
 
             if (path == screen + "login")
             {
@@ -1130,10 +1506,17 @@ internal static partial class DesktopChecks
             if ((path == screen + "publications/edit-fixture" || path == screen + "publications/edit-second") &&
                 EditBaseline is { } edit)
             {
-                if (request.Method == HttpMethod.Get) return Success(EditPublication(edit, LastFeedDate!, path.Split('/')[^1]));
+                if (request.Method == HttpMethod.Get)
+                {
+                    CurrentReads++;
+                    return Success(EditPublication(edit, LastFeedDate!, path.Split('/')[^1]));
+                }
                 if (request.Method == HttpMethod.Patch)
                 {
                     Interlocked.Increment(ref _editPatches);
+                    using var patch = await request.Content!.ReadFromJsonAsync<JsonDocument>(cancellationToken);
+                    _editId = patch!.RootElement.GetProperty("clientRequestId").GetString();
+                    if (EditResponse is not null) return EditResponse();
                     return new(HttpStatusCode.BadRequest)
                         { Content = JsonContent.Create(new { success = false, code = "PUBLICATION_VALIDATION_FAILED" }) };
                 }
@@ -1164,7 +1547,8 @@ internal static partial class DesktopChecks
             if (path == screen + "feed" && FeedStatus != HttpStatusCode.OK)
                 return new(FeedStatus)
                 {
-                    Content = JsonContent.Create(new { success = false, code = "WORKSPACE_NOT_FOUND" })
+                    Content = GatewayError ? new StringContent("<html>gateway</html>", System.Text.Encoding.UTF8, "text/html")
+                        : JsonContent.Create(new { success = false, code = FeedErrorCode })
                 };
 
             if (path == screen + "session")
@@ -1194,7 +1578,10 @@ internal static partial class DesktopChecks
                         title = "作业", content = post.Body, subject = new { id = post.Subject, name = MathName },
                         publishAt = DateTimeOffset.UtcNow.AddMinutes(-1),
                         targets = new[] { new { workspaceId = "room", workspace = new { type = "ADMIN_CLASS" } } },
-                    }).ToArray() : EditBaseline is { } editFeed ? [EditPublication(editFeed, date!)] : [];
+                    }).ToArray() : EditBaseline is { } editFeed
+                        ? TwoAssignments ? [EditPublication(editFeed, date!), EditPublication(editFeed, date!, "edit-second")]
+                            : [EditPublication(editFeed, date!)]
+                        : [];
                 if (ReleaseNextFeed is { } release)
                 {
                     ReleaseNextFeed = null;
@@ -1216,6 +1603,7 @@ internal static partial class DesktopChecks
                         Capability == EntryCapabilityReply.Enabled,
                     publicationTerminalRejection = true,
                     publicationEditReceiptLookup = EditBaseline is not null,
+                    publicationTrash = TrashEnabled,
                     binding = new { schoolId = "school", id = Capability == EntryCapabilityReply.WrongBinding ? "foreign" : binding, administrativeClassId = "room",
                         administrativeClass = new { termId = TermId, name = ReportedClassName }, credentialVersion = CredentialVersion },
                     workspaces = new[] { new { termId = TermId, id = "room", name = RoomName, type = "ADMIN_CLASS",
@@ -1233,10 +1621,12 @@ internal static partial class DesktopChecks
 
         internal object EditPublication(EditFixtureBaseline baseline, string date, string id = "edit-fixture") => new
         {
-            id, revision = 1, boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
+            id, revision = Restored && id == "edit-fixture" ? 3 : RemoteEdit || id == "edit-second" && TrashPosts == 4 ? 2 : 1,
+            latestActorType = TwoAssignments && id == "edit-second" ? "ACCOUNT" : "CLASSROOM_SCREEN",
+            boardDate = date, type = "ASSIGNMENT", status = "PUBLISHED",
             subjectId = "math", subject = new { id = "math", name = MathName },
             title = baseline == EditFixtureBaseline.NoHomework ? "今日无作业" : "课堂练习",
-            content = id == "edit-second" ? "整理本周错题。" : baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
+            content = RemoteEdit ? "学校改为第八题" : id == "edit-second" ? TrashPosts == 4 ? "再次修改" : "整理本周错题。" : baseline == EditFixtureBaseline.NoHomework ? "本日该科目无作业。" : "写出第 6 题的过程。",
             contentJson = baseline == EditFixtureBaseline.NoHomework
                 ? (object)new { kind = "NO_HOMEWORK", version = 1 }
                 : new { optionalContent = "第 9 题", preparation = new { text = "直尺", date } },

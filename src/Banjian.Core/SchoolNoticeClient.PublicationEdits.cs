@@ -39,7 +39,7 @@ public sealed partial class SchoolNoticeClient
         SchoolPublicationVersion current, SchoolEntryDraft draft, Guid requestId)
     {
         var original = current.EditIdentity;
-        if (original is null || current.IsPurged || current.Revision != original.Revision)
+        if (original is null || current.IsBoardCopy || current.IsPurged || current.Revision != original.Revision)
             throw new InvalidDataException("修改前需读取该作业的当前版本。");
         RequirePublicationEditCapability(context, original.Origin);
         if (requestId == Guid.Empty || original.BindingId != context.BindingId || original.SchoolId != context.SchoolId ||

@@ -62,45 +62,69 @@ internal sealed partial class BoardViewModel
     private bool _readingPreparations;
     internal bool IsReadingPreparations => _readingPreparations;
     private SchoolBoardSnapshot? _preparationBoard;
-    private LocalDisplay[] _preparationDisplays = [];
+    private Dictionary<string, string> _preparationSources = [];
     public PreparationList? Preparations { get; private set; }
     public BoardCard? PreparationDetail => Preparations?.Detail;
     public bool ShowPreparations => Preparations is not null;
     public int? PreparationCount => _preparationBoard?.Preparations.Count;
     public string PreparationLabel => Preparations?.Label ?? "";
 
-    private void RefreshPreparations()
+    private static DateOnly? CarryingDate(SchoolEntryDraft draft) =>
+        !string.IsNullOrWhiteSpace(draft.Bring) && DateOnly.TryParseExact(draft.BringDate.Trim(), "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day)
+            ? day : null;
+
+    private void RefreshPreparations(IReadOnlyList<BoardCard> cards)
     {
         // Cross-day items are reminders, never assignment/edit targets on this board.
         SchoolBoardSnapshot? snapshot = _schoolNotices && _noticeScreen is not null &&
             _noticeSnapshot?.Date == _boardDate ? _noticeSnapshot : null;
-        var displays = CurrentDisplays().Where(d => !NeedsManualCheck(d) && !string.IsNullOrWhiteSpace(d.Draft.Bring) &&
-            DateOnly.TryParseExact(d.Draft.BringDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out var day) && day >= _boardDate).ToArray();
-        bool sameDisplays = _preparationDisplays.SequenceEqual(displays);
-        if (sameDisplays && displays.Length == 0 && ReferenceEquals(snapshot, _preparationBoard)) return;
-        _preparationDisplays = displays;
         var sources = new Dictionary<string, string>();
-        if (displays.Length > 0)
+        var combined = snapshot?.Preparations.ToList() ?? [];
+        // Use the exact version shown on the board, never the mutable editor draft.
+        foreach (var card in cards)
+        {
+            if (card.DisplayedEditGroup is not { } group) continue;
+            combined.RemoveAll(p => p.BoardDate == _boardDate && p.PublicationId == card.RecordId &&
+                p.SingleWorkspaceId == card.SchoolTargetId && p.Revision == card.SchoolRevision && p.SubjectId == card.CourseId);
+            if (card.SchoolBringDate is not { } day || day < _boardDate) continue;
+            sources[card.RecordId] = "仅本机修改";
+            combined.Add(new(card.RecordId, _boardDate, day, card.Subject, group, card.Bring)
+                { SingleWorkspaceId = card.SchoolTargetId, Revision = card.SchoolRevision, SubjectId = card.CourseId });
+        }
+        for (int i = combined.Count - 1; i >= 0; i--)
+        {
+            var item = combined[i];
+            if (item.BoardDate == _boardDate || DisplayedSchoolEdit(item.BoardDate, item.PublicationId,
+                item.SingleWorkspaceId, item.Revision, item.SubjectId) is not { } draft) continue;
+            if (CarryingDate(draft) is not { } day || day < _boardDate)
+                combined.RemoveAt(i);
+            else
+            {
+                sources[item.PublicationId] = $"仅本机修改 · 来自{item.BoardDate:M月d日}";
+                combined[i] = item with { Date = day, Items = draft.Bring };
+            }
+        }
+        foreach (var display in CurrentDisplays())
+        {
+            if (NeedsManualCheck(display) || CarryingDate(display.Draft) is not { } day || day < _boardDate) continue;
+            string key = $"local:{display.Id:N}";
+            sources[key] = display.Accepted ? "本机 · 学校已接收，正在核对" : "仅本机";
+            combined.Add(new(key, _boardDate, day, display.Choice.Subject,
+                display.Choice.IsCourseGroup ? display.Choice.Target : "", display.Draft.Bring));
+        }
+        if (snapshot is not null || combined.Count > 0)
         {
             snapshot ??= new(_boardDate, [], [], _schoolClock.GetUtcNow(), null);
-            var combined = snapshot.Preparations.ToList();
-            foreach (var display in displays)
-            {
-                string key = $"local:{display.Id:N}";
-                sources[key] = display.Accepted ? "本机 · 学校已接收，正在核对" : "仅本机";
-                combined.Add(new(key, _boardDate, DateOnly.ParseExact(display.Draft.BringDate, "yyyy-MM-dd",
-                    System.Globalization.CultureInfo.InvariantCulture), display.Choice.Subject,
-                    display.Choice.IsCourseGroup ? display.Choice.Target : "", display.Draft.Bring));
-            }
             snapshot = snapshot with { Preparations = combined.OrderBy(p => p.Date).ThenBy(p => p.BoardDate).ToArray() };
         }
         var previous = _preparationBoard;
+        if (snapshot is null && previous is null) return;
         _preparationBoard = snapshot;
-        if (sameDisplays && snapshot is not null && previous?.Date == snapshot.Date &&
+        if (_preparationSources.SequenceEqual(sources) && snapshot is not null && previous?.Date == snapshot.Date &&
             previous.IncludesPreparations == snapshot.IncludesPreparations &&
             previous.Preparations.SequenceEqual(snapshot.Preparations)) return;
-
+        _preparationSources = sources;
         Preparations = snapshot is null ? null : PreparationList.Create(snapshot, sources);
         if (_readingPreparations) RefreshReader(PreparationDetail);
         Changed(nameof(Preparations));

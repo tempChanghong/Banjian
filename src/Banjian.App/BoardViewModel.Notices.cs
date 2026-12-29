@@ -19,6 +19,7 @@ internal sealed partial class BoardViewModel
         "课代表按科目收齐后送到年级办公室。走班作业交任课老师。", "NORMAL", "本机演示", "高二 4 班", default, null);
     private const string ExpiredBoardStatus = "上次同步已超过 5 分钟 · 正在重试";
     private const string RateLimitedBoardStatus = "学校暂时限制刷新 · 将自动重试";
+    private const string BrowserOriginHint = "学校将请求识别为已停用的网页大屏，请联系管理员检查代理设置。";
     private const string UnreadableSchoolCredentialStatus = "本机大屏凭据无法读取，请重新连接";
 
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -231,7 +232,9 @@ internal sealed partial class BoardViewModel
         _noticeTimer.Tick += (_, _) =>
         {
             RefreshSchoolDate();
+            ExpireTrash();
             UpdateNoticeList();
+            _ = SendNoticeDeliveriesAsync();
             if (CanRefreshNotices() && IsNoticeReadDue()) _ = ReadNoticesAsync();
             else if (NoticeRateLimited && IsNoticeReadDue()) RaiseCommandStates();
         };
@@ -279,6 +282,7 @@ internal sealed partial class BoardViewModel
 
     internal void StopNotices()
     {
+        ResetNoticeDeliveries();
         _noticeTimer.Stop();
         _startupRetryTimer.Stop();
         CloseHomeworkHistory();
@@ -337,6 +341,7 @@ internal sealed partial class BoardViewModel
             }
             _noticeScreen = saved;
             _noticeSnapshot = null;
+            ResetNoticeDeliveries();
             _expiredBoardDate = null;
             _noticeBackoff = default;
             _noticeRefresh.ClearRateLimit();
@@ -368,7 +373,7 @@ internal sealed partial class BoardViewModel
             else
             {
                 SetStartupRetry(null);
-                SetConnectionFeedback(error.Code switch
+                SetConnectionFeedback(error.IsBrowserScreenRetired ? BrowserOriginHint : error.Code switch
                 {
                     "SCREEN_DEVICE_MISMATCH" or "SCREEN_DEVICE_ALREADY_BOUND" => "该账号或设备已有绑定。请使用分配给班笺的独立大屏账号。",
                     "SCREEN_LOGIN_FAILED" => "学校代码、大屏账号或 PIN 不正确。",
@@ -403,17 +408,44 @@ internal sealed partial class BoardViewModel
         }
         try
         {
-            SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(new Uri(saved.Origin), session, date, request.Token);
+            var origin = new Uri(saved.Origin);
+            SchoolEntryContext? verified = null;
+            if (SchoolBoardQuarantined)
+            {
+                // Never release a hidden archive on a session-only or feed-only success.
+                if (_liveContextRateLimited && !IsLiveContextReadDue())
+                    throw new InvalidDataException("等待学校重新核实班级。");
+                StopLiveContextRequest();
+                verified = await _noticeClient.ReadEntryContextAsync(origin, session, request.Token);
+                if (_noticeRequest != request || _boardDate != date || _noticeScreen != saved) return;
+            }
+            SchoolBoardSnapshot snapshot = await _noticeClient.ReadAsync(origin, session, date, request.Token);
             if (_noticeRequest != request || _boardDate != date || _noticeScreen != saved) return;
+            if (verified is not null)
+            {
+                if (!verified.MatchesBoardScope(snapshot.WorkspaceIds))
+                    throw new InvalidDataException("学校作业板与当前班组范围不一致。");
+                _liveReachable = ApplyVerifiedLiveContext(saved, session, verified);
+                // A binding change cancels this read and discards the old archive.
+                if (_noticeRequest != request || _boardDate != date || _noticeScreen != saved) return;
+            }
             long receivedAt = _schoolClock.GetTimestamp();
             if (_noticeSnapshot is { } previous)
             {
                 DateTimeOffset previousNow = previous.ObservedAt + _schoolClock.GetElapsedTime(_noticeReceivedAt, receivedAt);
                 if (previousNow > snapshot.ObservedAt) snapshot = snapshot with { ObservedAt = previousNow };
             }
+            snapshot = _trashJournal?.Filter(snapshot) ?? snapshot;
             RetireConfirmed(snapshot);
             _noticeSnapshot = snapshot;
             RememberHomework(snapshot);
+            if (verified is not null)
+            {
+                _homeworkCache?.Revalidate(snapshot.WorkspaceIds);
+                _boardVerificationRequired = false;
+                NotifyTrash();
+                UpdateLiveEntry();
+            }
             _expiredBoardDate = null;
             _noticeReceivedAt = receivedAt;
             _noticeBackoff = default;
@@ -439,9 +471,23 @@ internal sealed partial class BoardViewModel
                 or { Status: HttpStatusCode.UnprocessableEntity, Code: "TERM_NOT_ACTIVE" or "CROSS_TERM_TARGETS" };
             if (scopeChanged || failure is { Status: HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized })
             {
-                if (failure is { IsKvFailure: true } && (scopeChanged || failure.Status == HttpStatusCode.Forbidden))
+                if (failure is { IsKvFailure: true } && (scopeChanged ||
+                    failure is { Status: HttpStatusCode.Forbidden, Code: "SCREEN_TARGET_FORBIDDEN" or "WORKSPACE_NOT_FOUND" }))
+                {
                     RetireConfirmed(null);
-                _homeworkCache?.Clear();
+                    _homeworkCache?.Clear();
+                }
+                else
+                {
+                    // A proxy can return an HTML 401/403/409. Hide the board without destroying its offline copy.
+                    _boardVerificationRequired = true;
+                    _homeworkCache?.Quarantine();
+                    _comparison = null;
+                    CloseHomeworkHistory();
+                    ResetTrash();
+                    NotifyTrash();
+                    UpdateLiveEntry();
+                }
                 _noticeSnapshot = null;
                 _expiredBoardDate = null;
             }
@@ -449,7 +495,7 @@ internal sealed partial class BoardViewModel
             bool rateLimited = failure?.Status == HttpStatusCode.TooManyRequests;
             _noticeRefresh.Failed(_noticeBackoff, failure?.RetryAfter, rateLimited);
             ExpireNoticeSnapshot();
-            ShowNoticeReadFailure();
+            ShowNoticeReadFailure(failure?.IsBrowserScreenRetired == true);
             if (scopeChanged) _ = RefreshLiveContextAsync(force: refreshEntryContext);
         }
         finally
@@ -464,9 +510,11 @@ internal sealed partial class BoardViewModel
         }
     }
 
-    private void ShowNoticeReadFailure()
+    private void ShowNoticeReadFailure(bool browserRejected = false)
     {
-        string status = NoticeRateLimited ? RateLimitedBoardStatus :
+        string status = browserRejected ? BrowserOriginHint :
+            NoticeRateLimited ? RateLimitedBoardStatus :
+            SchoolBoardQuarantined ? "暂时无法核实班级 · 学校作业已隐藏，将自动重试" :
             OfflineHomework is not null ? "连接中断 · 学校作业为上次同步的副本" :
             _expiredBoardDate == _boardDate ? ExpiredBoardStatus :
             _noticeSnapshot is null ? "暂未读到学校作业板 · 将自动重试" :
@@ -655,6 +703,7 @@ internal sealed partial class BoardViewModel
 
     private void InvalidateNoticeScreen(SavedNoticeScreen previous)
     {
+        ResetNoticeDeliveries();
         _noticeScreen = null;
         _noticeTimer.Stop();
         CancelNoticeRequest();

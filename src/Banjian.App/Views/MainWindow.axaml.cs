@@ -31,6 +31,34 @@ internal sealed partial class MainWindow : Window
     private PixelRect? _inputPaneScreenArea;
     private InputPaneState _inputPaneState;
     private BoardViewModel Model => (BoardViewModel)DataContext!;
+
+    private IEnumerable<SchoolNotice> VisibleSchoolNotices() =>
+        IsVisible && IsActive && WindowState != WindowState.Minimized ? RenderedSchoolNotices() : [];
+
+    internal IEnumerable<SchoolNotice> RenderedSchoolNotices()
+    {
+        if (Model.EntryOpen ||
+            Model.HasDetail || Model.HistoryOpen || Model.StartupLoginOpen || Model.NoticeConnectionOpen) yield break;
+        if (Model.NoticeCenterOpen)
+        {
+            if (Model.SelectedNotice is { } selected && NoticePanel.GetVisualDescendants().OfType<TextBlock>()
+                .Any(text => AutomationProperties.GetAutomationId(text) == "NoticeBody" &&
+                    text.Text == selected.Content && Visible(text))) yield return selected;
+            yield break;
+        }
+        foreach (var button in this.GetVisualDescendants().OfType<Button>())
+            if (button.CommandParameter is SchoolNotice item &&
+                (button.Classes.Contains("notice-band-action") || AutomationProperties.GetAutomationId(button) == "ReadInlineSchoolNotice") &&
+                Visible(button) && button.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    (text.Classes.Contains("notice-title") || text.Text == item.DisplayTitle ||
+                        !string.IsNullOrWhiteSpace(text.Text) && item.Content.Contains(text.Text, StringComparison.Ordinal)) &&
+                    Visible(text))) yield return item;
+
+        static bool Visible(Control control) => control.IsEffectivelyVisible && control.Opacity > 0 &&
+            control.GetTransformedBounds() is { } bounds &&
+            bounds.Bounds.TransformToAABB(bounds.Transform).Intersect(bounds.Clip) is { Width: >= 12, Height: >= 8 };
+    }
+
     private WindowState _beforeFullScreen;
     private BoardOverlay _boardOverlay;
     private OverlayOpener? _boardOverlayOpener;
@@ -100,6 +128,7 @@ internal sealed partial class MainWindow : Window
             ResizeContent();
             UpdateBoardOverlayFocus();
             SyncDetailScroll();
+            Model.VisibleNoticeReader = VisibleSchoolNotices;
             Model.StartNotices();
             // Let the board render first. Do not open an overlay or measure its bound content.
             if (presentation != BoardPresentation.Preview)
@@ -151,6 +180,7 @@ internal sealed partial class MainWindow : Window
                 model.BoardReaderClosingByUser -= CaptureReadingExit;
                 model.PropertyChanged -= OnBoardOverlayChanged;
                 model.FullScreenRequested -= ToggleFullScreen;
+                model.VisibleNoticeReader = null;
                 model.StopNotices();
             }
         };

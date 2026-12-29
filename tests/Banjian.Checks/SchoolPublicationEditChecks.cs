@@ -85,6 +85,7 @@ internal static class SchoolPublicationEditChecks
         }));
         var client = new SchoolNoticeClient(http);
         var context = await client.ReadEntryContextAsync(Origin, Session, CancellationToken.None);
+        await CheckTrashPages();
         Check(context.QuickDeadlines.SequenceEqual(ExpectedQuickDeadlines),
             "/session reads homeworkSettings.quickDeadlines through the shared sanitizer");
 
@@ -117,8 +118,25 @@ internal static class SchoolPublicationEditChecks
         var identity = new SchoolPublicationIdentity(OriginalId, "physics", BoardDate, Session.SchoolId, Session.BindingId,
             [Workspace, "physics-b"], 5) { Origin = Origin };
         var current = await client.ReadPublicationCurrentAsync(Origin, Session, identity, CancellationToken.None);
+        Check(await client.ReadPublicationInScopeAsync(Origin, Session, identity with { WorkspaceIds = [Workspace] },
+            CancellationToken.None) is not null, "a shared assignment remains editable for the original visible target");
+        foreach (var changed in new[] { identity with { SubjectId = "chemistry" }, identity with { BoardDate = BoardDate.AddDays(1) },
+            identity with { WorkspaceIds = ["other"] } })
+            Check(await client.ReadPublicationInScopeAsync(Origin, Session, changed, CancellationToken.None) is null,
+                "moved assignments cannot be compared as another version in the old scope");
         var draft = new SchoolEntryDraft("physics", Workspace, "核对新版图表。", "", "实验本", "2030-12-01");
+        var copy = SchoolPublicationVersion.BoardCopy(identity, "", "旧版", "", "", null, "", null);
+        await Expect<InvalidDataException>(() => Task.FromResult(SchoolNoticeClient.PreparePublicationEdit(
+            context, copy, draft, Guid.NewGuid())), "a cached board copy cannot authorize an edit request");
         var edit = SchoolNoticeClient.PreparePublicationEdit(context, current, draft, Guid.NewGuid());
+        var readOnly = await client.ReadReceiptContextAsync(Origin, Session, CancellationToken.None);
+        Check(readOnly.SupportsPublicationEditReceiptLookup && readOnly.Choices.Length == 0 && !readOnly.SupportsPublication,
+            "a receipt session is independent of all editable choices");
+        await Expect<InvalidDataException>(() => client.SubmitPublicationEditAsync(Origin, Session, readOnly, edit, CancellationToken.None),
+            "a receipt-only session cannot authorize PATCH");
+        await Expect<InvalidDataException>(() => client.SendTrashAsync(Origin, Session, readOnly,
+            new(Guid.NewGuid(), edit.Scope, Workspace, "physics", OriginalId, 6, null), null, CancellationToken.None),
+            "a receipt-only session cannot authorize deletion");
         currentDate = BoardDate.AddDays(1);
         var tomorrow = await client.ReadPublicationCurrentAsync(Origin, Session, identity with { BoardDate = currentDate }, CancellationToken.None);
         currentDate = BoardDate;
@@ -249,8 +267,62 @@ internal static class SchoolPublicationEditChecks
             ["boardDate"] = "2030-11-30", ["subjectId"] = "physics", ["targetWorkspaceId"] = Workspace,
         };
 
-    private static HttpResponseMessage SessionReply(object editCapability) => Envelope(new
+    private static async Task CheckTrashPages()
     {
+        async Task<SchoolEntryContext> ReadScope(params string[] ids)
+        {
+            using var sessionHttp = new HttpClient(new Scripted((request, _) => Task.FromResult(
+                request.RequestUri!.AbsolutePath == ScreenPath + "session" ? SessionReply(true, ids) : SubjectReply())));
+            return await new SchoolNoticeClient(sessionHttp).ReadEntryContextAsync(Origin, Session, default);
+        }
+        var scoped = await ReadScope(Workspace);
+        Check(scoped.SupportsTrashPages && scoped.CanManageTrash(Workspace) && !scoped.CanManageTrash("other"),
+            "trash capability is limited to editable targets explicitly allowed by the session");
+        foreach (var invalid in new[] { await ReadScope("other"), await ReadScope(Workspace, Workspace), await ReadScope() })
+            Check(invalid.SupportsPublication && !invalid.SupportsPublicationTrash && !invalid.CanManageTrash(Workspace),
+                "invalid trash scope does not activate legacy deletion or disable homework entry");
+        foreach (var scenario in new[] { "retry", "duplicate", "scope", "wrong-item", "outage" })
+        {
+            int calls = 0;
+            using var http = new HttpClient(new Scripted((request, _) =>
+            {
+                int n = ++calls;
+                bool first = n % 2 != 0;
+                string cursor = first ? "" : $"t{n - 1}-100";
+                if (request.RequestUri!.PathAndQuery != ScreenPath + $"publications/trash-page?limit=100&afterId={cursor}")
+                    throw new InvalidOperationException("Incorrect trash cursor or did not restart from the first page.");
+                if (!first && scenario == "outage") throw new HttpRequestException("Interrupted after first page");
+                var items = Enumerable.Range(1, first ? 100 : 1).Select(i => new
+                {
+                    trashId = !first && scenario == "duplicate" ? "t1-1" : $"t{n}-{i}",
+                    workspaceId = !first && scenario == "wrong-item" ? "other" : Workspace,
+                    publicationId = $"p{n}-{i}", subjectId = "physics", boardDate = "2030-11-30", deletedRevision = 1,
+                    deletedAt = "2030-11-30T08:00:00Z", expiresAt = "2030-11-30T16:00:00Z", content = "实验",
+                });
+                return Task.FromResult(Envelope(new
+                {
+                    workspaceIds = new[] { !first && scenario == "scope" ? "other" : Workspace },
+                    pageVersion = new string(scenario == "retry" && n > 1 ? 'b' : 'a', 64),
+                    nextAfterId = first ? $"t{n}-100" : null, items,
+                }));
+            }));
+            Task<TrashItem[]> Read() => new SchoolNoticeClient(http).ReadScreenTrashAsync(Origin, Session, scoped, default);
+            if (scenario == "retry")
+            {
+                var rows = await Read();
+                Check(calls == 4 && rows.Length == 101 && rows[0].TrashId == "t3-1" && rows[^1].TrashId == "t4-1",
+                    "trash restarts from scratch when the second page changes");
+            }
+            else if (scenario == "outage")
+                await Expect<HttpRequestException>(Read, "trash outage cannot return a partial list");
+            else
+                await Expect<InvalidDataException>(Read, $"reject inconsistent trash: {scenario}");
+        }
+    }
+
+    private static HttpResponseMessage SessionReply(object editCapability, string[]? trashIds = null) => Envelope(new
+    {
+        publicationTrash = trashIds != null, publicationTrashPages = trashIds != null, trashWorkspaceIds = trashIds,
         publicationReceiptLookup = true, publicationEditReceiptLookup = editCapability,
         homeworkSettings = new { quickDeadlines = QuickDeadlinesPayload },
         binding = new { id = Session.BindingId, schoolId = Session.SchoolId, administrativeClassId = "class-4",

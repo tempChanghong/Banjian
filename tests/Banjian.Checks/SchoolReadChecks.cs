@@ -22,6 +22,7 @@ internal static class SchoolReadChecks
         await ExpireNoticeWhileReceivingAsync();
         await KeepValidNoticeWithClockSkewAsync();
         await ExpireNoticeBetweenPagesAsync();
+        await CheckBoardVersionsAsync();
         await ReadTerminalRejectionAsync();
         await ReadPublicationHistoryAsync();
         await ReadRetryAfterAsync();
@@ -400,6 +401,36 @@ internal static class SchoolReadChecks
             "an older later page cannot keep an expired first-page notice when the local clock is skewed");
     }
 
+    private static async Task CheckBoardVersionsAsync()
+    {
+        foreach (var scenario in new[] { "stable-retry", "unstable", "lost-version", "too-many" })
+        {
+            int calls = 0;
+            using var http = new HttpClient(new ScriptedHandler(() =>
+            {
+                int n = ++calls;
+                bool full = n % 2 == 1 || scenario == "too-many";
+                string[] rows = Enumerable.Range(1, full ? 100 : 1).Select(i => Assignment($"p{n}-{i}", "{}")).ToArray();
+                var body = BoardResponse(rows, nextAfterId: full ? $"p{n}-100" : null);
+                char version = scenario == "too-many" || n == 1 || scenario == "unstable" && full ? 'a' : 'b';
+                if (scenario != "lost-version" || full)
+                    body = body.Replace("\"nextTransitionAt\": null", $"\"pageVersion\":\"{new string(version, 64)}\"");
+                return Json(HttpStatusCode.OK, body);
+            }));
+            try
+            {
+                var board = await new SchoolNoticeClient(http).ReadAsync(Origin, Session, BoardDate, default);
+                Require(scenario == "stable-retry" && calls == 4 && board.Assignments.Length == 101 &&
+                    board.Assignments.All(a => a.Id.StartsWith("p3-") || a.Id == "p4-1"),
+                    "changed board version discards all earlier pages and restarts once");
+            }
+            catch (InvalidDataException) when (scenario != "stable-retry")
+            {
+                Require(calls == (scenario == "too-many" ? 20 : 4), $"reject incomplete board with bounded requests: {scenario}");
+            }
+        }
+    }
+
     private static string BoardResponse(string[] entries, DateOnly? date = null, string? nextAfterId = null) => $$"""
         {
           "success": true,
@@ -462,7 +493,9 @@ internal static class SchoolReadChecks
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != path ||
+            if (request.Headers.UserAgent.ToString() != "Banjian" || request.Headers.Contains("Origin") ||
+                request.Headers.Any(h => h.Key.StartsWith("Sec-Fetch-", StringComparison.OrdinalIgnoreCase)) ||
+                request.Method != HttpMethod.Get || request.RequestUri?.AbsolutePath != path ||
                 (query is not null && request.RequestUri.Query != query) ||
                 !request.Headers.TryGetValues("X-Classworks-Screen-Token", out var tokens) || !tokens.SequenceEqual([Session.Token]))
                 throw new InvalidOperationException("Unexpected request in the read-only board fixture.");

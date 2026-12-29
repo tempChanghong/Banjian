@@ -100,6 +100,15 @@ internal static class SchoolPublicationEditWorkspaceChecks
                 workspace.FindResult(publicationId, workspaceId) is { State: SchoolPublicationEditState.Rejected, Error: "服务器版本发生冲突" },
                 "a definite version conflict preserves the draft and error for an explicit fresh edit");
 
+            var collision = original with { RequestId = Guid.NewGuid() };
+            workspace.Queue(collision);
+            workspace.MarkRequestConflict(collision.RequestId);
+            workspace = Open();
+            Expect<InvalidDataException>(() => workspace.MarkNotFound(collision.RequestId),
+                "a conflicting edit number cannot gain retry permission after restart");
+            Expect<InvalidDataException>(() => workspace.Accept(collision.RequestId, ReceiptOf(collision), recovered: true),
+                "a same-scope receipt cannot settle a known body conflict after restart");
+            workspace.Reject(collision.RequestId, "编号已占用，请核对");
             var replacement = original with { RequestId = Guid.NewGuid() };
             workspace.Queue(replacement);
             if (OperatingSystem.IsWindows())

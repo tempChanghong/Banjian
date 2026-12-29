@@ -11,7 +11,10 @@ public sealed record SchoolPublicationEditDraft(SchoolPublicationVersion Baselin
 
 public sealed record SchoolPublicationEditResult(SchoolPublicationEditOperation Operation, SchoolPublicationEditState State,
     SchoolPublicationEditReceipt? Receipt = null, string Error = "", bool Recovered = false,
-    string SubjectLabel = "", string TargetLabel = "");
+    string SubjectLabel = "", string TargetLabel = "")
+{
+    public bool RequestConflict { get; init; }
+}
 
 public sealed record UnreadableSchoolPublicationEditWorkspace(DateOnly Date, string Path, string Message, bool IsTransient);
 
@@ -24,6 +27,8 @@ public sealed class SchoolPublicationEditWorkspace
     private sealed record StagedEdit(SchoolPublicationIdentity Original, SchoolPublicationVersion Version,
         JsonElement? Metadata, SchoolEntryDraft Draft, string SubjectLabel, string TargetLabel)
     {
+        public SchoolEntryDraft? Displayed { get; init; }
+        public long DisplayCredential { get; init; }
         public SchoolPublicationEditDraft ToDraft() => new(
             Version with { EditIdentity = Original, OriginalEditMetadata = Metadata }, Draft, SubjectLabel, TargetLabel);
     }
@@ -115,7 +120,8 @@ public sealed class SchoolPublicationEditWorkspace
     private IEnumerable<StagedEdit> EnumerateUnsentDrafts()
     {
         var pending = _state.Results.Where(Unresolved).Select(result => TargetOf(result.Operation)).ToHashSet();
-        return _state.Drafts.Where(edit => !pending.Contains(TargetOf(edit)) && HasDraftChanges(edit.Version, edit.Draft));
+        return _state.Drafts.Where(edit => !pending.Contains(TargetOf(edit)) &&
+            (edit.Displayed is not null || HasDraftChanges(edit.Version, edit.Draft)));
     }
 
     public static bool HasDraftChanges(SchoolPublicationVersion baseline, SchoolEntryDraft draft)
@@ -136,6 +142,20 @@ public sealed class SchoolPublicationEditWorkspace
 
     public SchoolPublicationEditDraft? FindDraft(string publicationId, string targetId) =>
         StoredDraft((publicationId, targetId))?.ToDraft();
+
+    public SchoolEntryDraft? DisplayedEdit(string publicationId, string targetId, int revision, long credential) =>
+        StoredDraft((publicationId, targetId)) is { } edit && edit.Version.Revision == revision &&
+        edit.DisplayCredential == credential ? edit.Displayed : null;
+
+    public void DisplayEdit(string publicationId, string targetId, long credential)
+    {
+        var edit = StoredDraft((publicationId, targetId));
+        if (credential <= 0 || edit is null || !edit.Draft.IsValid || !EnumerateUnsentDrafts().Contains(edit))
+            throw new InvalidDataException("当前修改暂时不能在本机展示。");
+        var updated = edit with { Displayed = HasDraftChanges(edit.Version, edit.Draft) ? edit.Draft : null,
+            DisplayCredential = credential };
+        Save(_state with { Drafts = _state.Drafts.Select(row => ReferenceEquals(row, edit) ? updated : row).ToArray() });
+    }
 
     public SchoolPublicationEditResult? FindResult(string publicationId, string targetId) =>
         _state.Results.SingleOrDefault(result => TargetOf(result.Operation) == (publicationId, targetId));
@@ -163,6 +183,8 @@ public sealed class SchoolPublicationEditWorkspace
 
         var stripped = baseline with { EditIdentity = null, OriginalEditMetadata = null };
         var updated = new StagedEdit(FreezeIdentity(original), stripped, baseline.OriginalEditMetadata?.Clone(), draft, subjectLabel, targetLabel);
+        if (StoredDraft(target) is { } previous && previous.Original == original)
+            updated = updated with { Displayed = previous.Displayed, DisplayCredential = previous.DisplayCredential };
         var next = _state with { Drafts = [.. _state.Drafts.Where(edit => TargetOf(edit) != target), updated] };
         if (persistImmediately) Save(next);
         else
@@ -188,8 +210,15 @@ public sealed class SchoolPublicationEditWorkspace
         return pending;
     }
 
-    public SchoolPublicationEditResult MarkNotFound(Guid requestId) =>
-        Update(RequireUnresolved(requestId) with { State = SchoolPublicationEditState.NotFound });
+    public void MarkRequestConflict(Guid requestId) =>
+        Update(RequireUnresolved(requestId) with { State = SchoolPublicationEditState.Pending, RequestConflict = true });
+
+    public SchoolPublicationEditResult MarkNotFound(Guid requestId)
+    {
+        var current = RequireUnresolved(requestId);
+        if (current.RequestConflict) throw new InvalidDataException("冲突编号不能重发。");
+        return Update(current with { State = SchoolPublicationEditState.NotFound });
+    }
 
     public void BeginReceiptCheck(Guid requestId)
     {
@@ -202,7 +231,7 @@ public sealed class SchoolPublicationEditWorkspace
     public SchoolPublicationEditResult BeginRetry(Guid requestId)
     {
         var current = RequireUnresolved(requestId);
-        if (current.State != SchoolPublicationEditState.NotFound)
+        if (current.RequestConflict || current.State != SchoolPublicationEditState.NotFound)
             throw new InvalidDataException("再次发送前须先查无原编号回执。");
         return Update(current with { State = SchoolPublicationEditState.Pending });
     }
@@ -210,7 +239,7 @@ public sealed class SchoolPublicationEditWorkspace
     public SchoolPublicationEditResult Accept(Guid requestId, SchoolPublicationEditReceipt receipt, bool recovered = false)
     {
         var current = RequireUnresolved(requestId);
-        if (!receipt.Matches(current.Operation)) throw new InvalidDataException("修改回执与原编号或作业范围不符。");
+        if (current.RequestConflict || !receipt.Matches(current.Operation)) throw new InvalidDataException("修改回执与原编号或作业范围不符。");
         return Update(current with { State = SchoolPublicationEditState.Saved, Receipt = receipt, Recovered = recovered });
     }
 
@@ -269,6 +298,8 @@ public sealed class SchoolPublicationEditWorkspace
     private static bool ValidStoredDraft(StagedEdit? edit, SchoolEntryScope scope) =>
         edit is { Version: { IsPurged: false }, SubjectLabel: not null, TargetLabel: not null } &&
         ValidDraft(edit.Draft) && ValidMetadata(edit.Metadata) && ValidOriginal(edit.Original, edit.Draft.TargetId, scope) &&
+        (edit.Displayed is null || edit.DisplayCredential > 0 && ValidDraft(edit.Displayed) && edit.Displayed.IsValid &&
+            edit.Displayed.TargetId == edit.Draft.TargetId && edit.Displayed.SubjectId == edit.Draft.SubjectId) &&
         edit.Version.Revision == edit.Original.Revision && edit.Original.SubjectId == edit.Draft.SubjectId;
 
     private static bool ValidResult(SchoolPublicationEditResult? result, SchoolEntryScope scope) =>

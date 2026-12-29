@@ -38,12 +38,15 @@ public sealed record SchoolPreparation(string PublicationId, DateOnly BoardDate,
     string Subject, string CourseGroups, string Items)
 {
     // Only compare known single destinations within the current screen's scope.
+    public int? Revision { get; init; }
+    public string? SubjectId { get; init; }
     public string? SingleWorkspaceId { get; init; }
 }
 
 public sealed record SchoolBoardSnapshot(DateOnly Date, SchoolAssignment[] Assignments, SchoolNotice[] Notices,
     DateTimeOffset GeneratedAt, DateTimeOffset? NextTransitionAt)
 {
+    public bool SupportsNoticeDelivery { get; init; }
     public IReadOnlyList<SchoolPreparation> Preparations { get; init; } = [];
     public bool IncludesPreparations { get; init; }
     public IReadOnlySet<string> WorkspaceIds { get; init; } = new HashSet<string>();
@@ -62,10 +65,12 @@ public sealed class SchoolNoticeException(HttpStatusCode status, string code, Ti
     public string Code { get; } = code;
     public TimeSpan? RetryAfter { get; } = retryAfter;
     public bool IsBindingRevoked { get; internal init; }
+    internal JsonElement? TrashConflict { get; init; }
     public bool IsKvFailure { get; internal init; }
+    public bool IsBrowserScreenRetired => IsKvFailure && Status == HttpStatusCode.Gone && Code == "BROWSER_SCREEN_RETIRED";
 }
 
-/// <summary>Uses the same classroom-screen credentials and feed as the Web board.</summary>
+/// <summary>Native classroom screen client. Browser access to these endpoints has retired.</summary>
 public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? timeProvider = null)
 {
     private const string ScreenRoot = "api/v2/classroom-screens/";
@@ -100,7 +105,34 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             RequiredString(binding.GetProperty("administrativeClass"), "name"));
     }
 
-    public async Task<SchoolBoardSnapshot> ReadAsync(Uri origin, SchoolScreenSession session, DateOnly date,
+    private sealed class PageChangedException : Exception;
+
+    private static async Task<T> ReadConsistentPagesAsync<T>(Func<Task<T>> read, CancellationToken cancellation)
+    {
+        try { return await read().ConfigureAwait(false); }
+        catch (PageChangedException) { cancellation.ThrowIfCancellationRequested(); }
+        try { return await read().ConfigureAwait(false); }
+        catch (PageChangedException) { throw new InvalidDataException("学校数据连续变化，请稍后刷新。"); }
+    }
+
+    private static string? CheckPageVersion(JsonElement result, int page, string? previous, bool required)
+    {
+        string? version = null;
+        if (required || result.TryGetProperty("pageVersion", out _))
+        {
+            version = RequiredString(result, "pageVersion");
+            if (version.Length != 64 || !version.All(char.IsAsciiHexDigit))
+                throw new InvalidDataException("分页版本格式不正确。");
+        }
+        if (page > 0 && previous != version) throw new PageChangedException();
+        return version;
+    }
+
+    public Task<SchoolBoardSnapshot> ReadAsync(Uri origin, SchoolScreenSession session, DateOnly date,
+        CancellationToken cancellation) =>
+        ReadConsistentPagesAsync(() => ReadBoardPagesAsync(origin, session, date, cancellation), cancellation);
+
+    private async Task<SchoolBoardSnapshot> ReadBoardPagesAsync(Uri origin, SchoolScreenSession session, DateOnly date,
         CancellationToken cancellation)
     {
         var notices = new List<SchoolNotice>();
@@ -118,6 +150,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         long observedTimestamp = 0;
         DateTimeOffset? transition = null;
         string cursor = "";
+        string? version = null;
+        bool supportsDelivery = true;
         for (int page = 0; page < MaxPages; page++)
         {
             using JsonDocument document = await Send(origin, HttpMethod.Get,
@@ -132,6 +166,9 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             if (scope is not null && !scope.SetEquals(pageScope))
                 throw new SchoolNoticeException(HttpStatusCode.Conflict, "BOARD_SCOPE_CHANGED");
             scope = pageScope;
+            version = CheckPageVersion(result, page, version, required: false);
+            supportsDelivery &= result.TryGetProperty("banjianNoticeDelivery", out var delivery) &&
+                delivery.ValueKind == JsonValueKind.True;
             bool hasFlag = result.TryGetProperty("includesPreparations", out var flag);
             if (hasFlag && flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("需带清单的读取范围格式不正确。");
@@ -185,7 +222,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     }
                     if (assignment.BringDate is { } day && day >= date && !string.IsNullOrWhiteSpace(assignment.Bring))
                         preparations.Add((new(id, sourceDate, day, assignment.Subject, assignment.CourseGroups,
-                            assignment.Bring) { SingleWorkspaceId = targets.Length == 1 ? targets[0] : null }, assignment.PublishAt));
+                            assignment.Bring) { Revision = assignment.Publication?.Revision, SubjectId = assignment.SubjectId,
+                            SingleWorkspaceId = targets.Length == 1 ? targets[0] : null }, assignment.PublishAt));
                 }
             }
             string? nextCursor = result.GetProperty("nextAfterId").GetString();
@@ -213,6 +251,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     generatedAt, transition)
                 {
                     ObservedAt = estimate,
+                    SupportsNoticeDelivery = supportsDelivery,
                     IncludesPreparations = extended,
                     WorkspaceIds = pageScope,
                     AssignmentTargets = visibleTargets,
@@ -234,6 +273,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
     {
         if (!TryOrigin(origin.AbsoluteUri, out _)) throw new ArgumentException("服务器地址须为 HTTPS 站点根地址。");
         using var request = new HttpRequestMessage(method, new Uri(origin, root + path)) { Content = body };
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue(new ProductHeaderValue("Banjian")));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
         if (token is not null) request.Headers.Add("X-Classworks-Screen-Token", token);
@@ -245,6 +285,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         {
             string code = "NOTICE_HTTP_FAILED";
             bool kvFailure = false;
+            JsonElement? conflict = null;
             try
             {
                 using JsonDocument error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
@@ -255,6 +296,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     code = remoteCode.GetString() ?? code;
                     kvFailure = string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) &&
                         error.RootElement.TryGetProperty("success", out var successFlag) && successFlag.ValueKind == JsonValueKind.False;
+                    if (kvFailure && code == "HOMEWORK_TRASH_CONFLICT" &&
+                        error.RootElement.TryGetProperty("details", out var details)) conflict = details.Clone();
                 }
             }
             catch (JsonException) { }
@@ -263,6 +306,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             if (retryDelay < TimeSpan.Zero) retryDelay = TimeSpan.Zero;
             throw new SchoolNoticeException(response.StatusCode, code, retryDelay)
             {
+                TrashConflict = conflict,
                 IsKvFailure = kvFailure,
                 IsBindingRevoked = kvFailure && token is not null && root == ScreenRoot &&
                     (response.StatusCode, code) is (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID") or

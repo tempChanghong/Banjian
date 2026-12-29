@@ -12,6 +12,15 @@ using Banjian.Views;
 
 internal static partial class DesktopChecks
 {
+    // The first school feed replaces the demo surface. On a cold start the visual tree can
+    // already have the final bounds while InputHitTest still returns the empty presenter.
+    private static Task WaitForBoardHitTest(Window window) => WaitForNotice(() =>
+    {
+        var board = window.GetVisualDescendants().OfType<AdaptiveHomeworkBoard>().Single();
+        var hit = window.InputHitTest(BoundsIn(board, window).Center) as Visual;
+        return hit == board || hit?.GetVisualAncestors().Contains(board) == true;
+    }, timeoutSeconds: 3);
+
     private static Rect[] CheckDockAlignment(Window window, List<string> checks)
     {
         var dock = Named<Control>(window, "BoardDock");
@@ -171,6 +180,7 @@ internal static partial class DesktopChecks
                 Require(model.ClockText == "23:59" && model.BoardDockDate == "11/30" &&
                     BoundsIn(entry, window).Right <= window.ClientSize.Width + 1 && CardButtons(window).Count() == 3,
                     $"{width}: visible school board uses UTC+8 and keeps its entry action on screen", checks);
+                await WaitForBoardHitTest(window);
                 CheckActionClearance(window, checks);
                 var initialDock = CheckDockAlignment(window, checks);
                 await Snapshot(window, output, $"board-{width}.png");
@@ -262,7 +272,7 @@ internal static partial class DesktopChecks
                     window.MinWidth = 420;
                     window.MinHeight = 280;
                     await ResizeTestViewport(window, 420, 360, CloakWindows);
-                    await WaitForLayout();
+                    await WaitForBoardHitTest(window);
                     CheckActionClearance(window, checks);
                     await CheckNarrowMasthead(window, output, checks);
                     await Snapshot(window, output, "board-420.png");
@@ -580,8 +590,11 @@ internal static partial class DesktopChecks
                 clock.ExpireCache();
                 await WaitForNotice(() => model.BoardSyncTitle == "上次同步的作业" && !window.IsReadingOverlayAnimating);
                 Require(!model.HasDetail && model.PreparationCount is null && !materials.IsEffectivelyVisible &&
-                        model.AllCards.Count == 3 && !model.ShowBoardEditAction && Named<Button>(window, "DockTools").IsFocused,
-                    "Expired reminders restore focus to More while the three homework cards remain read-only", checks);
+                        Named<Button>(window, "DockTools").IsFocused,
+                    "Expired reminders close the reader and restore focus to More", checks);
+                Require(model.AllCards.Count == 3 && model.ShowBoardEditAction && model.OpenBoardEditsCommand.CanExecute(null) &&
+                        model.AllCards.Count(model.CanEditBoardCard) == 2 && !model.CanPublishLive,
+                    "Only the two scoped assignments remain editable locally without publishing rights", checks);
                 await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 await WaitForNotice(() => feed.LastFeedDate == "2030-11-29" && model.ShowBoardSyncRetry);
                 Require(model.BoardSyncTitle == "暂未同步作业" && !model.ShowPreparations && !model.HasDetail,

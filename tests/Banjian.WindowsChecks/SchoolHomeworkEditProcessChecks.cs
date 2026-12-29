@@ -67,7 +67,7 @@ internal static partial class DesktopChecks
         using var http = new HttpClient(handler) { BaseAddress = origin, Timeout = TimeSpan.FromSeconds(10) };
         string profile = Path.Combine(output, "edit-profile");
         string seedPath = Path.Combine(output, "edit-seed-state.json");
-        bool fresh = phase is "seed" or "rollback";
+        bool fresh = phase is "seed" or "rollback" or "trash";
         if (fresh && (File.Exists(seedPath) || Directory.Exists(profile)))
             throw new InvalidOperationException("Choose a new fixture output directory.");
 
@@ -81,12 +81,13 @@ internal static partial class DesktopChecks
         {
             try
             {
-                (window, var model) = await Open(profile, phase == "seed" ? 1280 : 840, phase == "seed" ? 720 : 600,
+                (window, var model) = await Open(profile, phase is "seed" or "trash" ? 1280 : 840, phase is "seed" or "trash" ? 720 : 600,
                     BoardPresentation.Spread, new SchoolNoticeClient(http), schoolClock: schoolClock);
                 nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
                 outcome = phase switch
                 {
                     "seed" => await Seed(window, model),
+                    "trash" => await CheckTrash(window, model),
                     "rollback" => await Rollback(window, model),
                     _ => await Recover(window, model)
                 };
@@ -108,6 +109,59 @@ internal static partial class DesktopChecks
         });
         Dispatcher.UIThread.MainLoop(stop.Token);
         return error is null ? 0 : 1;
+
+        async Task<object> CheckTrash(MainWindow board, BoardViewModel model)
+        {
+            await Connect(board, model);
+            var session = new SchoolNoticeProfile(profile).Load()!.Session!;
+            var client = new SchoolNoticeClient(http);
+            var context = await client.ReadEntryContextAsync(origin, session, default);
+            var choice = context.Choices.First(x => x.Subject == "数学");
+            var day = DateOnly.ParseExact(fixture.Today, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var scope = context.Scope(origin, day);
+            Require(context.SupportsPublicationTrash, "Real screen session opted in to trash", checks);
+            Task<TrashItem[]> ReadList() => context.SupportsTrashPages
+                ? client.ReadScreenTrashAsync(origin, session, context, default)
+                : client.ReadTrashAsync(origin, session, context, choice.TargetId, default);
+            Require(context.CanManageTrash(choice.TargetId),
+                context.SupportsTrashPages ? "Screen-wide trash covers the selected target" : "Legacy single-target trash", checks);
+
+            async Task<string> Publish(string body) => await client.SubmitEntryAsync(origin, session, scope,
+                new(Guid.NewGuid(), new(choice.SubjectId, choice.TargetId, body, "", "", ""), choice, SchoolEntryState.Pending),
+                default) ?? throw new InvalidDataException("Missing publication ID.");
+
+            var first = await Publish("作业回收联验，解题过程写在纸上。");
+            var remove = new TrashOperation(Guid.NewGuid(), scope, choice.TargetId, choice.SubjectId, first, 1, null);
+            var deleted = await client.SendTrashAsync(origin, session, context, remove, null, default);
+            Require(deleted == await client.FindTrashReceiptAsync(origin, session, context, remove, default),
+                "The delete response matches the original receipt", checks);
+            var item = (await ReadList())
+                .Single(i => i.TrashId == deleted.TrashId);
+            Require(item.PublicationId == first && !(await client.ReadAsync(origin, session, day, default)).Assignments.Any(a => a.Id == first),
+                "The removed assignment is in trash and absent from the school feed", checks);
+
+            var second = await Publish("联验新增一份，预习新章节。");
+            var restore = new TrashOperation(Guid.NewGuid(), scope, choice.TargetId, choice.SubjectId, first,
+                item.DeletedRevision, item.TrashId);
+            TrashReview review;
+            try
+            {
+                await client.SendTrashAsync(origin, session, context, restore, null, default);
+                throw new InvalidOperationException("Expected a same-subject conflict.");
+            }
+            catch (SchoolNoticeException ex) when (ex.Code == "HOMEWORK_TRASH_CONFLICT")
+            {
+                review = await client.ReadTrashReviewAsync(origin, session, restore, ex, default);
+            }
+            Require(review.Current.Any(body => body.Contains("预习新章节")), "Review includes the new assignment", checks);
+            restore = restore with { RequestId = Guid.NewGuid() };
+            var receipt = await client.SendTrashAsync(origin, session, context, restore, review.Token, default);
+            var after = await client.ReadAsync(origin, session, day, default);
+            Require(after.Assignments.Any(a => a.Id == receipt.PublicationId) && after.Assignments.Any(a => a.Id == second) &&
+                !(await ReadList()).Any(i => i.TrashId == item.TrashId),
+                "Both assignments are visible and the recovered item has left the trash", checks);
+            return new { restored = true };
+        }
 
         async Task<HomeworkEditControlResult> StartPendingEdit(MainWindow board, BoardViewModel model)
         {

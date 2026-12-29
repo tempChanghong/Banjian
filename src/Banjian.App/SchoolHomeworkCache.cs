@@ -4,12 +4,14 @@ using Banjian.Core;
 
 namespace Banjian;
 
-// Display data only. Never hydrate a live snapshot, a publication identity or a receipt from disk.
-internal sealed record CachedHomework(DateOnly Date, DateTimeOffset ObservedAt, BoardCard[] Cards);
+// A scoped board copy can seed a local draft. It is never a verified edit version or a receipt.
+internal sealed record CachedHomework(DateOnly Date, DateTimeOffset ObservedAt, BoardCard[] Cards,
+    string[]? WorkspaceIds = null);
 
 internal sealed class SchoolHomeworkCache
 {
-    private sealed record Archive(DateOnly SavedOn, CachedHomework[] Days);
+    private sealed record Archive(DateOnly SavedOn, CachedHomework[] Days, bool Quarantined = false);
+    internal bool Quarantined { get; private set; }
     private const int MaxBytes = 16 * 1024 * 1024;
     private static readonly JsonSerializerOptions Options = new() { IgnoreReadOnlyProperties = true };
     private readonly Dictionary<DateOnly, CachedHomework> _days = [];
@@ -39,6 +41,7 @@ internal sealed class SchoolHomeworkCache
             finally { CryptographicOperations.ZeroMemory(clear); }
             if (archive?.Days is not { Length: <= 7 } days || archive.SavedOn > today ||
                 days.Any(day => day?.Cards is null || day.Cards.Any(card => card is null))) return;
+            Quarantined = archive.Quarantined;
             foreach (var day in days)
                 if (InWindow(day.Date)) _days[day.Date] = day;
             if (_days.Count != days.Length) Persist();
@@ -50,7 +53,25 @@ internal sealed class SchoolHomeworkCache
         error is IOException or UnauthorizedAccessException or CryptographicException or JsonException;
 
     private bool InWindow(DateOnly date) => _today.DayNumber - date.DayNumber is >= 0 and < 7;
-    internal CachedHomework? Find(DateOnly date) => _days.GetValueOrDefault(date);
+    internal CachedHomework? Find(DateOnly date) => Quarantined ? null : _days.GetValueOrDefault(date);
+
+    internal void Quarantine()
+    {
+        if (Quarantined) return;
+        Quarantined = true;
+        Persist();
+    }
+
+    // Only the main feed, after a fresh binding check, can release previously hidden dates.
+    internal void Revalidate(IReadOnlySet<string> visible)
+    {
+        if (!Quarantined) return;
+        foreach (var day in _days.Values.ToArray())
+            if (day.WorkspaceIds is not { Length: > 0 } ids || !visible.SetEquals(ids))
+                _days.Remove(day.Date);
+        Quarantined = false;
+        Persist();
+    }
 
     internal void RollTo(DateOnly today)
     {
@@ -68,13 +89,25 @@ internal sealed class SchoolHomeworkCache
         // The board polls every 15 seconds. Flush changes immediately, and otherwise once per displayed minute.
         bool unchanged = _days.TryGetValue(day.Date, out var last) &&
             last.ObservedAt.ToUnixTimeSeconds() / 60 == day.ObservedAt.ToUnixTimeSeconds() / 60 &&
+            (last.WorkspaceIds is null ? day.WorkspaceIds is null :
+                day.WorkspaceIds is not null && last.WorkspaceIds.SequenceEqual(day.WorkspaceIds)) &&
             last.Cards.SequenceEqual(day.Cards);
         _days[day.Date] = day;
         if (!unchanged) Persist();
     }
 
+    internal void ApplyRemovals(TrashJournal journal)
+    {
+        foreach (var day in _days.Values.ToArray())
+        {
+            var cards = day.Cards.Where(row => !journal.IsRemoved(row.RecordId, day.Date, row.SchoolRevision)).ToArray();
+            if (cards.Length != day.Cards.Length) Remember(day with { Cards = cards });
+        }
+    }
+
     internal void Clear()
     {
+        Quarantined = false;
         _days.Clear();
         Persist();
     }
@@ -84,8 +117,8 @@ internal sealed class SchoolHomeworkCache
         if (!OperatingSystem.IsWindows()) return;
         try
         {
-            if (_days.Count == 0) { File.Delete(_path); return; }
-            var clear = JsonSerializer.SerializeToUtf8Bytes(new Archive(_today, [.. _days.Values]), Options);
+            if (_days.Count == 0 && !Quarantined) { File.Delete(_path); return; }
+            var clear = JsonSerializer.SerializeToUtf8Bytes(new Archive(_today, [.. _days.Values], Quarantined), Options);
             try
             {
                 if (clear.Length > MaxBytes) { File.Delete(_path); return; }

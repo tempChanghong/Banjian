@@ -130,8 +130,8 @@ internal sealed partial class BoardViewModel
         }
     }
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
-    public bool CanPublishLive => !TemporaryEntry && !ShowLocalReview && !PreferLocalDisplay && CanSaveLocally;
-    private bool CanSaveLocally => !PickingExisting && !ShowLiveKeyboardClose && !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
+    public bool CanPublishLive => !SchoolBoardQuarantined && !TemporaryEntry && !ShowLocalReview && !PreferLocalDisplay && CanSaveLocally;
+    private bool CanSaveLocally => !TrashOpen && !PickingExisting && !ShowLiveKeyboardClose && !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
         (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
         ? LocalCardDraft is { IsValid: true } edited && edited != _localCardEdit!.Original
         : _schoolNotices && _liveWorkspace is { } workspace &&
@@ -236,6 +236,7 @@ internal sealed partial class BoardViewModel
             if (_liveLookup == id) return "正在查询原回执…";
             if (_liveRetry == id) return "正在发送原作业…";
             if (_liveRecoveryDetail is { } detail && detail.RequestId == id) return detail.Detail;
+            if (operation.RequestConflict) return RequestConflictHint;
             if (_liveContext is { SupportsPublication: false })
                 return operation.State == SchoolEntryState.Unsent ? "学校当前不支持录入作业，原草稿与编号已保留。"
                     : _checkedMissing == id ? "暂未查到原回执。学校当前不支持重发。"
@@ -329,6 +330,7 @@ internal sealed partial class BoardViewModel
     {
         _entryProfile = profile;
         InitializeOffline();
+        InitializeTrash();
         InitializeSchoolCardEdit();
         _saveNoticeTimer.Tick += (_, _) => SetLiveSaveNotice("");
         RetryLiveDraftSaveCommand = Command(_ =>
@@ -427,7 +429,10 @@ internal sealed partial class BoardViewModel
     {
         var screen = EntryScreen;
         if (_liveScreen == screen) return;
+        ResetTrash();
+        _trashJournal = null;
         _homeworkCache?.Clear();
+        _boardVerificationRequired = false;
         _homeworkCache = null;
         _homeworkContext = null;
         ExpireSchoolCardEditScope();
@@ -494,6 +499,7 @@ internal sealed partial class BoardViewModel
     private void StopLiveRequests()
     {
         StopLiveContextRequest();
+        ResetTrash();
         ResetSchoolCardEditor();
         _saveNoticeTimer.Stop();
         CancelLivePublication();
@@ -514,6 +520,7 @@ internal sealed partial class BoardViewModel
     {
         if (!_schoolNotices) return;
         SyncLiveBinding();
+        if (SchoolBoardQuarantined && _noticeRequest is not null) return;
         if (_liveRead is not null || IsPublishingLive || _liveScreen is not { Session: { } session } saved ||
             saved != _noticeScreen || (!IsLiveContextReadDue() && (!force || _liveContextRateLimited))) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(18));
@@ -526,6 +533,7 @@ internal sealed partial class BoardViewModel
                 _liveLookup is not null && _liveJobWorkspace is { } lookup &&
                 context.Scope(origin, lookup.Scope.Date) != lookup.Scope) return;
             _liveReachable = ApplyVerifiedLiveContext(saved, session, context);
+            if (_liveReachable) RecoverTrash();
             ScheduleLiveContextRead(TimeSpan.FromSeconds(_liveReachable ? 60 : 5));
             _liveContextRateLimited = false;
         }
@@ -601,7 +609,10 @@ internal sealed partial class BoardViewModel
             ExpireSchoolCardEditScope();
         var className = ClassName;
         var previous = _liveContext;
+        if (context is null || previous is null || previous.CredentialVersion != context.CredentialVersion ||
+            previous.Scope(new Uri(saved.Origin), default) != context.Scope(new Uri(saved.Origin), default)) ResetTrash();
         _liveContext = context;
+        if (_schoolNotices && context is not null && context != _temporaryContext) BindTrash(saved, context);
         if (previous is { SupportsPublication: false } && context is { SupportsPublication: true } &&
             _liveWorkspace?.Scope == context.Scope(new Uri(saved.Origin), _boardDate))
             RefreshTemporaryBook();
@@ -732,7 +743,7 @@ internal sealed partial class BoardViewModel
         _liveContext?.Choices.Any(candidate => SameLiveDestination(candidate, choice)) == true;
 
     private bool CanRetryLiveOperation(SchoolEntryOperation operation) =>
-        _liveContext is { SupportsPublication: true } && IsLiveDestinationAvailable(operation.Choice) &&
+        !operation.RequestConflict && !SchoolBoardQuarantined && _liveContext is { SupportsPublication: true } && IsLiveDestinationAvailable(operation.Choice) &&
         (operation.State == SchoolEntryState.Unsent ||
             operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId);
 
@@ -970,6 +981,7 @@ internal sealed partial class BoardViewModel
             nameof(LiveRecovery), nameof(HasMultipleLiveRecoveries), nameof(LiveRecoveryCycleLabel),
             nameof(ShowLiveRecovery), nameof(LiveRecoveryTitle), nameof(LiveRecoveryRecord), nameof(LiveRecoveryDetail),
             nameof(ShowEntryAction), nameof(EntryActionLabel), nameof(SyncLabel), nameof(ActiveSubject),
+            nameof(ShowDeleteHomework), nameof(DeleteHomeworkLabel), nameof(ShowTrashMenu), nameof(TrashMenuLabel),
             nameof(IsSchoolCardEditing), nameof(SchoolEditLoading), nameof(ShowSchoolEditRecovery), nameof(SchoolEditStatus),
             nameof(HasSchoolEditStatus), nameof(SchoolEditRequestNumber), nameof(SchoolEditReloadLabel), nameof(CanVerifySchoolEdit),
             nameof(CanRetrySchoolEdit), nameof(CanReloadSchoolEditVersion), nameof(ShowSchoolEditReload), nameof(ShowSchoolEditReview),
@@ -1005,7 +1017,7 @@ internal sealed partial class BoardViewModel
     {
         if (!_schoolNotices || HasLiveJob || _liveScreen is not { Session: { } session } saved || saved != _noticeScreen ||
             _liveWorkspace is not { } workspace || _liveContext is not { SupportsPublication: true } original) return;
-        if (TemporaryEntry) return;
+        if (TemporaryEntry || SchoolBoardQuarantined) return;
         var pinned = retry is null ? SelectedDisplay : null;
         var retryItem = retry is null ? null : workspace.Results.SingleOrDefault(r => r.RequestId == retry);
         if (confirmed != _comparison || retry is not null && (retryItem is null || !SameLiveDestination(retryItem.Choice, choice) ||
@@ -1100,7 +1112,7 @@ internal sealed partial class BoardViewModel
                     }
                 }
             }
-            if (retry is null && HasDueAtWarning(DraftFor(currentChoice)?.DueAt)) return;
+            if (SchoolBoardQuarantined || retry is null && HasDueAtWarning(DraftFor(currentChoice)?.DueAt)) return;
             var item = retryItem ?? workspace.Queue(currentChoice, confirmed?.Draft, fingerprint);
             var sending = workspace.Begin(item.RequestId, fingerprint);
             _comparison = null;
@@ -1133,7 +1145,12 @@ internal sealed partial class BoardViewModel
             catch (SchoolNoticeException error) when (IsDefinitiveRejection(error))
             {
                 if (!IsCurrent()) return;
-                if (item.State == SchoolEntryState.Pending || error.Code == "PUBLICATION_REQUEST_CONFLICT")
+                if (error is { Status: HttpStatusCode.Conflict, Code: "PUBLICATION_REQUEST_CONFLICT" })
+                {
+                    workspace.MarkRequestConflict(item.RequestId);
+                    if (IsVisible()) _liveRecoveryDetail = (item.RequestId, RequestConflictHint);
+                }
+                else if (item.State == SchoolEntryState.Pending)
                 {
                     if (IsVisible()) _liveRecoveryDetail = (item.RequestId, "学校拒绝了本次发送，原提交结果仍待核实。");
                 }
@@ -1154,7 +1171,8 @@ internal sealed partial class BoardViewModel
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
             if (!IsCurrent() || !IsVisible()) return;
-            if (postedId is { } id) _liveRecoveryDetail = (id, "未能确认保存结果。");
+            if (postedId is { } id) _liveRecoveryDetail = (id, error is SchoolNoticeException { IsBrowserScreenRetired: true }
+                ? BrowserOriginHint + "原编号已保留。" : "未能确认保存结果。");
             else if (retry is { } originalId) _liveRecoveryDetail = (originalId, "暂时无法发送，原操作已保留。");
             else if (editor == _entrySession) SetFeedback("暂时无法发布，草稿已保留。");
             if (ShowLocalReview && editor == _entrySession) SetFeedback("暂时无法核对学校作业，请稍后再试。");
@@ -1202,7 +1220,8 @@ internal sealed partial class BoardViewModel
         catch (Exception error) when (IsNoticeReadError(error) || IsStorageError(error))
         {
             if (_liveJob == operation && saved == _noticeScreen && workspace == _liveWorkspace)
-                _liveRecoveryDetail = (item.RequestId, "暂时无法查询原回执，请重试。");
+                _liveRecoveryDetail = (item.RequestId, error is SchoolNoticeException { IsBrowserScreenRetired: true }
+                    ? BrowserOriginHint : "暂时无法查询原回执，请重试。");
         }
         finally
         {
@@ -1218,9 +1237,24 @@ internal sealed partial class BoardViewModel
         }
     }
 
+    private const string RequestConflictHint = "编号已被其他请求占用。请查原回执，并人工核对学校作业。";
+    private const string RequestConflictReview = "编号冲突，回执不能证明本稿已保存。请人工核对学校作业，草稿已保留。";
+
     private bool ApplyLiveReceipt(SchoolEntryWorkspace workspace, SchoolEntryOperation item, SchoolEntryReceipt? receipt, long editor)
     {
         bool visible = workspace == _liveWorkspace;
+        // KV receipts identify the destination, not the body that won a request-id conflict.
+        if (item.RequestConflict)
+        {
+            if (receipt is null || !receipt.Matches(workspace.Scope, item))
+            {
+                if (visible) _liveRecoveryDetail = (item.RequestId, RequestConflictHint);
+                return false;
+            }
+            workspace.Reject(item.RequestId, RequestConflictReview);
+            if (visible && editor == _entrySession) SetFeedback(RequestConflictReview);
+            return false;
+        }
         if (receipt?.Matches(workspace.Scope, item) != true)
         {
             if (visible)
@@ -1300,13 +1334,11 @@ internal sealed partial class BoardViewModel
     }
 
     private static bool IsDefinitiveRejection(SchoolNoticeException error) =>
-        error.IsBindingRevoked || error.IsKvFailure && (
-            (error.Status, error.Code) is (HttpStatusCode.Forbidden, "SCREEN_TARGET_FORBIDDEN") or
-                (HttpStatusCode.UnprocessableEntity, "SCREEN_SINGLE_TARGET_REQUIRED") or
-                (HttpStatusCode.Conflict, "DUPLICATE_ASSIGNMENT_SUSPECTED") ||
-            error.Status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or
-                HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity &&
-            error.Code.StartsWith("PUBLICATION_", StringComparison.Ordinal));
+        error.IsBindingRevoked || error.IsKvFailure && (error.Status, error.Code) is
+            (HttpStatusCode.Forbidden, "SCREEN_TARGET_FORBIDDEN") or
+            (HttpStatusCode.UnprocessableEntity, "SCREEN_SINGLE_TARGET_REQUIRED") or
+            (HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity, "PUBLICATION_VALIDATION_FAILED") or
+            (HttpStatusCode.Conflict, "DUPLICATE_ASSIGNMENT_SUSPECTED" or "PUBLICATION_REQUEST_CONFLICT" or "PUBLICATION_COURSE_GROUP_CHANGED");
 
     private static string DescribeRejection(string code) => code switch
     {

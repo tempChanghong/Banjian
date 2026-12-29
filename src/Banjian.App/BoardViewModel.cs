@@ -313,6 +313,7 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void DismissLiveComposer()
     {
+        if (TrashOpen) { DismissTrash(); return; }
         if (ShowLocalReview)
         {
             if (HasLiveJob) return;
@@ -328,6 +329,7 @@ internal sealed partial class BoardViewModel : ViewState
     private void CloseEntry()
     {
         if (!FlushDrafts()) return;
+        ResetTrash();
         _choosingDestination = false;
         if (!IsEditingBoardCard) _lastClosedLiveDraft = HasSelectedLiveDraft ? EditableLiveSelection : null;
         _confirmRetry = null;
@@ -408,11 +410,11 @@ internal sealed partial class BoardViewModel : ViewState
 
     private void UpdateBoard()
     {
-        RefreshPreparations();
         UpdateHomeworkHistoryAvailability();
         IReadOnlyList<BoardCard> cards = _schoolNotices
             ? SchoolAndLocalCards()
             : _boardDate == TrialBoard.Scope.Date ? BuildTrialCards() : [];
+        RefreshPreparations(cards);
         if (AllCards.SequenceEqual(cards))
         {
             RefreshEditOptions();
@@ -475,7 +477,9 @@ internal sealed partial class BoardViewModel : ViewState
         item.CourseGroups, item.Optional, item.Bring, item.Submission,
         item.BringDate?.ToString("M 月 d 日", CultureInfo.InvariantCulture) ?? "", item.Correction)
     {
-        CourseId = item.SubjectId, DueAt = item.DueAt, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
+        SchoolRevision = item.Publication?.Revision, CourseId = item.SubjectId, DueAt = item.DueAt,
+        SchoolTargetId = item.Publication?.WorkspaceIds is [var target] ? target : null,
+        SchoolBringDate = item.BringDate, NoHomework = item.NoHomework, ConflictingHomework = item.ConflictingHomework
     };
 
     private BoardCard[] BuildTrialCards()

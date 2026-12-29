@@ -8,6 +8,12 @@ internal sealed record BoardCard(string SubjectId, string Subject, string Title,
 {
     // SubjectId is the legacy row key (publication ID on a school board). Never group by name.
     public string RecordId => SubjectId;
+    public int? SchoolRevision { get; init; }
+    public string? SchoolTargetId { get; init; }
+    public DateOnly? SchoolBringDate { get; init; }
+    // The unadorned group label is retained only on a projected local edit.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DisplayedEditGroup { get; init; }
     public string? CourseId { get; init; }
     public bool NoHomework { get; init; }
     public bool ConflictingHomework { get; init; }

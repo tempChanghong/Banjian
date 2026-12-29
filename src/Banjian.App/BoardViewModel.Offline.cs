@@ -15,8 +15,10 @@ internal sealed partial class BoardViewModel
     private bool _entryCacheUnreadable;
     private SchoolHomeworkCache? _homeworkCache;
     private SchoolEntryContext? _homeworkContext;
+    private bool _boardVerificationRequired;
+    private bool SchoolBoardQuarantined => _boardVerificationRequired || _homeworkCache?.Quarantined == true;
     private CachedHomework? OfflineHomework => _schoolNotices && _noticeScreen is not null &&
-        _noticeSnapshot?.Date != _boardDate ? _homeworkCache?.Find(_boardDate) : null;
+        !SchoolBoardQuarantined && _noticeSnapshot?.Date != _boardDate ? _homeworkCache?.Find(_boardDate) : null;
 
     // Bind to the school's catalogue, never to a temporary workspace opened to edit a local card.
     private void BindHomeworkCache(SavedNoticeScreen saved, SchoolEntryContext context)
@@ -47,6 +49,7 @@ internal sealed partial class BoardViewModel
             return;
         if (changedScope) _homeworkCache?.Clear();
         _homeworkCache = new(_entryProfile, saved, context, SchoolToday);
+        if (_boardVerificationRequired) _homeworkCache.Quarantine();
         // A first feed may have arrived before the verified catalogue.
         if (_noticeSnapshot is { } snapshot) RememberHomework(snapshot);
     }
@@ -54,7 +57,8 @@ internal sealed partial class BoardViewModel
     private void RememberHomework(SchoolBoardSnapshot snapshot)
     {
         _homeworkCache?.RollTo(SchoolToday);
-        _homeworkCache?.Remember(new(snapshot.Date, snapshot.ObservedAt, snapshot.Assignments.Select(SchoolCard).ToArray()));
+        _homeworkCache?.Remember(new(snapshot.Date, snapshot.ObservedAt, snapshot.Assignments.Select(SchoolCard).ToArray(),
+            snapshot.WorkspaceIds.Order(StringComparer.Ordinal).ToArray()));
     }
 
     public bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
@@ -89,7 +93,7 @@ internal sealed partial class BoardViewModel
         return age < TimeSpan.Zero || age >= DisplayGrace;
     }
     public bool ShowLocalReview => _comparison is not null && Editing;
-    public bool ShowRegularComposer => !PickingExisting && !ShowLocalReview;
+    public bool ShowRegularComposer => !TrashOpen && !PickingExisting && !ShowLocalReview;
     public bool ShowLocalActions => _schoolNotices && !PreviewReadOnly && !IsStudyCompanion &&
         Editing && !PickingExisting && !IsEditingBoardCard && ShowLiveWriting && _liveSelected?.LiveChoice is { } c &&
         _liveScreen == _noticeScreen && _liveScreen is not null && _liveContext is { SupportsPublication: true } &&
@@ -105,10 +109,10 @@ internal sealed partial class BoardViewModel
     public string ComparisonHint => RetryReview ? "重发只会使用原编号和原内容，不会提交其他草稿。"
         : "追加会新增一条学校作业。撤下只影响这台大屏，草稿仍会保留。";
     public string ComparisonLocalLabel => RetryReview ? "原提交" : _comparison?.DisplayId is null ? "本机草稿" : "本机展示";
-    public bool PreferLocalDisplay => ShowLocalActions && !HasLiveJob && (TemporaryEntry ||
+    public bool PreferLocalDisplay => PreferLocalSchoolEdit || ShowLocalActions && !HasLiveJob && (TemporaryEntry ||
         SelectedDisplay is { } shown && shown.Draft != DraftFor(shown.Choice) ||
         !HasLocalDisplay && (LocalDraftOnly || !_liveReachable || HasNoticeStatus));
-    public string DisplayLocalLabel => HasLocalDisplay ? "更新本机展示" : "在本机展示";
+    public string DisplayLocalLabel => IsSchoolCardEditing ? "仅本机修改" : HasLocalDisplay ? "更新本机展示" : "在本机展示";
     public string TemporaryHelp => !TemporaryEntry ? "" : _entryCacheUnreadable
         ? "暂时无法核实学校设置，作业仅保存在本机。联网后请重新核对。"
         : "本机还没有学校科目。联网后请选好科目和班级，再带入本机作业。";
@@ -140,17 +144,21 @@ internal sealed partial class BoardViewModel
             CloseDetail();
             UpdateBoard();
         }, card => ReferenceEquals(card, Detail) && ShowWaitingActions);
-        DisplayLocalCommand = Command(_ => ChangeDisplay(false), _ => ShowLocalActions && !ShowLocalReview && CanSaveLocally);
+        DisplayLocalCommand = Command(_ =>
+        {
+            if (IsSchoolCardEditing) DisplaySchoolEdit();
+            else ChangeDisplay(false);
+        }, _ => IsSchoolCardEditing ? CanDisplaySchoolEdit : ShowLocalActions && !ShowLocalReview && CanSaveLocally);
         ReviewLocalCommand = Command(_ =>
         {
             if (_liveSelected?.LiveChoice is { } choice && FlushDrafts()) _ = PublishLiveAsync(choice);
-        }, _ => ShowDraftReviewAction && !ShowLocalReview && CanSaveLocally);
+        }, _ => !SchoolBoardQuarantined && ShowDraftReviewAction && !ShowLocalReview && CanSaveLocally);
         WithdrawLocalCommand = Command(_ => ChangeDisplay(true), _ => HasLocalDisplay && !HasLiveJob);
         KeepLocalCommand = Command(_ => CloseEntry(), _ => ShowLocalReview && !RetryReview && !HasLiveJob);
         AppendLocalCommand = Command(_ =>
         {
             if (_comparison is { } check && FlushDrafts()) _ = PublishLiveAsync(check.Choice, check.RetryId, check);
-        }, _ => ShowLocalReview && !HasLiveJob && !TemporaryEntry &&
+        }, _ => !SchoolBoardQuarantined && ShowLocalReview && !HasLiveJob && !TemporaryEntry &&
             (RetryReview ? LiveRecovery?.LiveOperation is { } op && op.RequestId == _comparison?.RetryId &&
                 CanRetryLiveOperation(op) : CanSaveLocally));
         ImportLocalCommand = Command(value => ImportTemporary((TemporaryItem)value!),
@@ -276,7 +284,7 @@ internal sealed partial class BoardViewModel
         _nextDisplayCheck = null;
         var official = _noticeSnapshot is { } snapshot && snapshot.Date == _boardDate
             ? snapshot.Assignments.Select(SchoolCard) : OfflineHomework?.Cards ?? [];
-        return [..official, ..CurrentDisplays().Select(item =>
+        return [..official.Select(WithDisplayedSchoolEdit), ..CurrentDisplays().Select(item =>
         {
             var draft = item.Draft;
             if (NeedsManualCheck(item))

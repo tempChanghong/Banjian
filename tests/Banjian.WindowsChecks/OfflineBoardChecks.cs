@@ -26,7 +26,10 @@ internal static partial class DesktopChecks
         }
 
         await CheckWindow();
+        await CheckNoticeDelivery(output, login, checks);
         await CheckHomeworkContinuity(output, login, checks);
+        await CheckGatewayQuarantine(output, login, checks);
+        await CheckOfflineSchoolEdits(output, login, checks);
         CheckCacheFailures();
         CheckTemporaryMidnight();
         await CheckDraftIntent();
@@ -54,6 +57,11 @@ internal static partial class DesktopChecks
         model.StopNotices();
         model = Start();
         Require(model.AllCards.Single().Body == "第一题", "A cold restart restores the local display", checks);
+        model.OpenBoardEditsCommand.Execute(null);
+        model.EditExistingCommand.Execute(model.EditOptions.Single());
+        Require(model.HasLocalDisplay && model.EditorText == "第一题" && !model.IsSchoolCardEditing,
+            "The edit picker opens a local display without reading a school publication", checks);
+        model.CloseEntryCommand.Execute(null);
         feed.Offline = false;
         model.RefreshNoticesCommand.Execute(null);
         await WaitForNotice(() => model.LiveSubjects.Count == 2);
