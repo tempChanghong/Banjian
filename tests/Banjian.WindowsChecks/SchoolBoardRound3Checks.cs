@@ -590,8 +590,11 @@ internal static partial class DesktopChecks
                 clock.ExpireCache();
                 await WaitForNotice(() => model.BoardSyncTitle == "上次同步的作业" && !window.IsReadingOverlayAnimating);
                 Require(!model.HasDetail && model.PreparationCount is null && !materials.IsEffectivelyVisible &&
-                        model.AllCards.Count == 3 && !model.ShowBoardEditAction && Named<Button>(window, "DockTools").IsFocused,
-                    "Expired reminders restore focus to More while the three homework cards remain read-only", checks);
+                        Named<Button>(window, "DockTools").IsFocused,
+                    "Expired reminders close the reader and restore focus to More", checks);
+                Require(model.AllCards.Count == 3 && model.ShowBoardEditAction && model.OpenBoardEditsCommand.CanExecute(null) &&
+                        model.AllCards.Count(model.CanEditBoardCard) == 2 && !model.CanPublishLive,
+                    "Only the two scoped assignments remain editable locally without publishing rights", checks);
                 await Invoke(Named<Button>(window, "BoardPreviousDate"));
                 await WaitForNotice(() => feed.LastFeedDate == "2030-11-29" && model.ShowBoardSyncRetry);
                 Require(model.BoardSyncTitle == "暂未同步作业" && !model.ShowPreparations && !model.HasDetail,
