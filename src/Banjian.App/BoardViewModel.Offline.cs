@@ -15,8 +15,10 @@ internal sealed partial class BoardViewModel
     private bool _entryCacheUnreadable;
     private SchoolHomeworkCache? _homeworkCache;
     private SchoolEntryContext? _homeworkContext;
+    private bool _boardVerificationRequired;
+    private bool SchoolBoardQuarantined => _boardVerificationRequired || _homeworkCache?.Quarantined == true;
     private CachedHomework? OfflineHomework => _schoolNotices && _noticeScreen is not null &&
-        _noticeSnapshot?.Date != _boardDate ? _homeworkCache?.Find(_boardDate) : null;
+        !SchoolBoardQuarantined && _noticeSnapshot?.Date != _boardDate ? _homeworkCache?.Find(_boardDate) : null;
 
     // Bind to the school's catalogue, never to a temporary workspace opened to edit a local card.
     private void BindHomeworkCache(SavedNoticeScreen saved, SchoolEntryContext context)
@@ -47,6 +49,7 @@ internal sealed partial class BoardViewModel
             return;
         if (changedScope) _homeworkCache?.Clear();
         _homeworkCache = new(_entryProfile, saved, context, SchoolToday);
+        if (_boardVerificationRequired) _homeworkCache.Quarantine();
         // A first feed may have arrived before the verified catalogue.
         if (_noticeSnapshot is { } snapshot) RememberHomework(snapshot);
     }
@@ -54,7 +57,8 @@ internal sealed partial class BoardViewModel
     private void RememberHomework(SchoolBoardSnapshot snapshot)
     {
         _homeworkCache?.RollTo(SchoolToday);
-        _homeworkCache?.Remember(new(snapshot.Date, snapshot.ObservedAt, snapshot.Assignments.Select(SchoolCard).ToArray()));
+        _homeworkCache?.Remember(new(snapshot.Date, snapshot.ObservedAt, snapshot.Assignments.Select(SchoolCard).ToArray(),
+            snapshot.WorkspaceIds.Order(StringComparer.Ordinal).ToArray()));
     }
 
     public bool TemporaryEntry => _temporaryContext is not null && _liveContext == _temporaryContext;
@@ -148,13 +152,13 @@ internal sealed partial class BoardViewModel
         ReviewLocalCommand = Command(_ =>
         {
             if (_liveSelected?.LiveChoice is { } choice && FlushDrafts()) _ = PublishLiveAsync(choice);
-        }, _ => ShowDraftReviewAction && !ShowLocalReview && CanSaveLocally);
+        }, _ => !SchoolBoardQuarantined && ShowDraftReviewAction && !ShowLocalReview && CanSaveLocally);
         WithdrawLocalCommand = Command(_ => ChangeDisplay(true), _ => HasLocalDisplay && !HasLiveJob);
         KeepLocalCommand = Command(_ => CloseEntry(), _ => ShowLocalReview && !RetryReview && !HasLiveJob);
         AppendLocalCommand = Command(_ =>
         {
             if (_comparison is { } check && FlushDrafts()) _ = PublishLiveAsync(check.Choice, check.RetryId, check);
-        }, _ => ShowLocalReview && !HasLiveJob && !TemporaryEntry &&
+        }, _ => !SchoolBoardQuarantined && ShowLocalReview && !HasLiveJob && !TemporaryEntry &&
             (RetryReview ? LiveRecovery?.LiveOperation is { } op && op.RequestId == _comparison?.RetryId &&
                 CanRetryLiveOperation(op) : CanSaveLocally));
         ImportLocalCommand = Command(value => ImportTemporary((TemporaryItem)value!),

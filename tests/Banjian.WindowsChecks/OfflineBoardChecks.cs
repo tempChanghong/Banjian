@@ -27,6 +27,7 @@ internal static partial class DesktopChecks
 
         await CheckWindow();
         await CheckHomeworkContinuity(output, login, checks);
+        await CheckGatewayQuarantine(output, login, checks);
         await CheckOfflineSchoolEdits(output, login, checks);
         CheckCacheFailures();
         CheckTemporaryMidnight();

@@ -130,7 +130,7 @@ internal sealed partial class BoardViewModel
         }
     }
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
-    public bool CanPublishLive => !TemporaryEntry && !ShowLocalReview && !PreferLocalDisplay && CanSaveLocally;
+    public bool CanPublishLive => !SchoolBoardQuarantined && !TemporaryEntry && !ShowLocalReview && !PreferLocalDisplay && CanSaveLocally;
     private bool CanSaveLocally => !TrashOpen && !PickingExisting && !ShowLiveKeyboardClose && !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
         (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
         ? LocalCardDraft is { IsValid: true } edited && edited != _localCardEdit!.Original
@@ -431,6 +431,7 @@ internal sealed partial class BoardViewModel
         ResetTrash();
         _trashJournal = null;
         _homeworkCache?.Clear();
+        _boardVerificationRequired = false;
         _homeworkCache = null;
         _homeworkContext = null;
         ExpireSchoolCardEditScope();
@@ -518,6 +519,7 @@ internal sealed partial class BoardViewModel
     {
         if (!_schoolNotices) return;
         SyncLiveBinding();
+        if (SchoolBoardQuarantined && _noticeRequest is not null) return;
         if (_liveRead is not null || IsPublishingLive || _liveScreen is not { Session: { } session } saved ||
             saved != _noticeScreen || (!IsLiveContextReadDue() && (!force || _liveContextRateLimited))) return;
         using var request = new CancellationTokenSource(TimeSpan.FromSeconds(18));
@@ -740,7 +742,7 @@ internal sealed partial class BoardViewModel
         _liveContext?.Choices.Any(candidate => SameLiveDestination(candidate, choice)) == true;
 
     private bool CanRetryLiveOperation(SchoolEntryOperation operation) =>
-        _liveContext is { SupportsPublication: true } && IsLiveDestinationAvailable(operation.Choice) &&
+        !SchoolBoardQuarantined && _liveContext is { SupportsPublication: true } && IsLiveDestinationAvailable(operation.Choice) &&
         (operation.State == SchoolEntryState.Unsent ||
             operation.State == SchoolEntryState.Pending && _checkedMissing == operation.RequestId);
 
@@ -1014,7 +1016,7 @@ internal sealed partial class BoardViewModel
     {
         if (!_schoolNotices || HasLiveJob || _liveScreen is not { Session: { } session } saved || saved != _noticeScreen ||
             _liveWorkspace is not { } workspace || _liveContext is not { SupportsPublication: true } original) return;
-        if (TemporaryEntry) return;
+        if (TemporaryEntry || SchoolBoardQuarantined) return;
         var pinned = retry is null ? SelectedDisplay : null;
         var retryItem = retry is null ? null : workspace.Results.SingleOrDefault(r => r.RequestId == retry);
         if (confirmed != _comparison || retry is not null && (retryItem is null || !SameLiveDestination(retryItem.Choice, choice) ||
@@ -1109,7 +1111,7 @@ internal sealed partial class BoardViewModel
                     }
                 }
             }
-            if (retry is null && HasDueAtWarning(DraftFor(currentChoice)?.DueAt)) return;
+            if (SchoolBoardQuarantined || retry is null && HasDueAtWarning(DraftFor(currentChoice)?.DueAt)) return;
             var item = retryItem ?? workspace.Queue(currentChoice, confirmed?.Draft, fingerprint);
             var sending = workspace.Begin(item.RequestId, fingerprint);
             _comparison = null;

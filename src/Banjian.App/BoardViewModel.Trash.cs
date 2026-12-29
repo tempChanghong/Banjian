@@ -28,7 +28,7 @@ internal sealed partial class BoardViewModel
     public TrashRow[] TrashRows { get; private set; } = [];
     public bool TrashOpen => _trashPage != TrashPage.Closed;
     public bool TrashBusy => _trashJob is not null;
-    private bool SupportsTrash => _schoolNotices && !PreviewReadOnly && !TemporaryEntry &&
+    private bool SupportsTrash => _schoolNotices && !SchoolBoardQuarantined && !PreviewReadOnly && !TemporaryEntry &&
         _liveScreen == _noticeScreen && _liveContext is { SupportsPublicationTrash: true };
     public bool ShowTrashMenu => SupportsTrash || _trashJournal?.Pending is not null;
     public string TrashMenuLabel => _trashJournal?.Pending is null ? "作业回收站" : "回收站 · 结果待核对";
@@ -318,6 +318,11 @@ internal sealed partial class BoardViewModel
                 if (op.Restore && (_trashItem is not { } item || item.ExpiresAt <= SchoolNow))
                 {
                     Report(TrashPage.Error, "已过恢复期限。");
+                    return;
+                }
+                if (SchoolBoardQuarantined)
+                {
+                    Report(TrashPage.Error, "请先刷新学校作业板，核实班级后再操作。");
                     return;
                 }
                 journal.Begin(op);

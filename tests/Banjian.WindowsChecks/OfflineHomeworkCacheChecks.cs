@@ -84,6 +84,78 @@ internal static partial class DesktopChecks
         model.StopNotices();
     }
 
+    private static async Task CheckGatewayQuarantine(string output, SavedNoticeScreen login, List<string> checks)
+    {
+        string folder = Path.Combine(output, "gateway-" + Guid.NewGuid().ToString("N"));
+        new SchoolNoticeProfile(folder).Save(login);
+        using var feed = new EntryReceiptFeed { EditBaseline = EditFixtureBaseline.WithPreparation };
+        using var http = new HttpClient(feed, disposeHandler: false);
+        var clock = new ContinuityClock();
+        BoardViewModel Open() => new(folder, new SchoolNoticeClient(http), null, clock,
+            startup: new StartupSchoolContext(StartupLoginPolicy.Auto, () => null));
+        var model = Open();
+        model.StartNotices();
+        await WaitForNotice(() => model.AllCards.Count == 1 && model.LiveSubjects.Count == 2);
+        model.PreviousBoardDateCommand.Execute(null);
+        await WaitForNotice(() => model.AllCards.Count == 1 && !model.HasNoticeStatus);
+        model.TodayBoardDateCommand.Execute(null);
+        await WaitForNotice(() => model.AllCards.Count == 1 && !model.HasNoticeStatus);
+        foreach (var status in new[] { System.Net.HttpStatusCode.Forbidden, System.Net.HttpStatusCode.Unauthorized,
+            System.Net.HttpStatusCode.Conflict })
+        {
+            feed.GatewayError = true;
+            feed.FeedStatus = status;
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => model.HasNoticeStatus && !model.HasBoardForSelectedDate);
+            Require(!model.ShowPreparations && model.AllCards.Count == 0 && !model.ShowBoardEditAction,
+                $"A gateway {(int)status} hides school cards, editing and reminders", checks);
+            model.StopNotices();
+            model = Open();
+            Require(!model.HasBoardForSelectedDate && model.AllCards.Count == 0,
+                "An unverified board stays hidden across a cold restart", checks);
+            feed.FeedStatus = System.Net.HttpStatusCode.ServiceUnavailable;
+            model.StartNotices();
+            await WaitForNotice(() => model.HasNoticeStatus);
+            model.OpenEntryCommand.Execute(null);
+            model.SelectLiveSubjectCommand.Execute(model.LiveSubjects.Single(s => s.Name == "数学"));
+            model.EditorText = "本机草稿";
+            Require(model.CanEditLiveDraft && model.DisplayLocalCommand.CanExecute(null) && !model.CanPublishLive &&
+                !model.ReviewLocalCommand.CanExecute(null) && feed.Attempts.Length == 0,
+                "Session alone cannot release the archive or submit a draft, but local entry remains available", checks);
+            model.CloseEntryCommand.Execute(null);
+            feed.FeedStatus = System.Net.HttpStatusCode.OK;
+            feed.Capability = EntryCapabilityReply.Offline;
+            model.StopNotices();
+            model = Open();
+            model.StartNotices();
+            await WaitForNotice(() => model.HasNoticeStatus);
+            Require(model.AllCards.Count == 0, "A reachable feed cannot release the archive without session verification", checks);
+            feed.Capability = EntryCapabilityReply.Enabled;
+            feed.BoardResponse = date => new
+            {
+                boardDate = date, generatedAt = clock.Now, workspaceIds = new[] { "room", "unexpected" },
+                nextAfterId = (string?)null, items = new[] { feed.EditPublication(EditFixtureBaseline.WithPreparation, date) }
+            };
+            int reads = feed.FeedReads;
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => feed.FeedReads > reads && model.RefreshNoticesCommand.CanExecute(null));
+            Require(model.AllCards.Count == 0 && model.HasNoticeStatus,
+                "A wider feed than the verified session cannot release a hidden board", checks);
+            feed.BoardResponse = null;
+            model.RefreshNoticesCommand.Execute(null);
+            await WaitForNotice(() => !model.HasNoticeStatus && model.AllCards.Count == 1);
+            feed.Offline = true;
+            model.PreviousBoardDateCommand.Execute(null);
+            await WaitForNotice(() => model.HasNoticeStatus);
+            Require(model.AllCards.Count == 1 && model.HasBoardForSelectedDate && feed.Attempts.Length == 0,
+                "Reverification restores the other cached date without sending or downloading it again", checks);
+            feed.Offline = false;
+            model.TodayBoardDateCommand.Execute(null);
+            await WaitForNotice(() => !model.HasNoticeStatus && model.AllCards.Count == 1);
+        }
+        model.StopNotices();
+    }
+
     private static async Task CheckHomeworkContinuity(string output, SavedNoticeScreen login, List<string> checks)
     {
         string profile = Path.Combine(output, "continuity-" + Guid.NewGuid().ToString("N"));

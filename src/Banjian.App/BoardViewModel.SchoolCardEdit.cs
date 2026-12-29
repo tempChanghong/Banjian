@@ -83,7 +83,7 @@ internal sealed partial class BoardViewModel
     };
     public string SchoolEditRequestNumber => ShowSchoolEditRecovery ? CurrentSchoolEditResult!.Operation.RequestId.ToString("N") : "";
     public bool CanVerifySchoolEdit => ShowSchoolEditRecovery && !SchoolEditLoading && CurrentSchoolEditScope;
-    public bool CanRetrySchoolEdit => CanVerifySchoolEdit && CurrentSchoolEditResult?.State == SchoolPublicationEditState.NotFound &&
+    public bool CanRetrySchoolEdit => !SchoolBoardQuarantined && CanVerifySchoolEdit && CurrentSchoolEditResult?.State == SchoolPublicationEditState.NotFound &&
         _liveContext is { SupportsPublicationEditReceiptLookup: true } &&
         _schoolCardEdit is { } edit && IsLiveDestinationAvailable(edit.Choice);
     public bool CanReloadSchoolEditVersion => IsSchoolCardEditing && !SchoolEditLoading && !ShowSchoolEditRecovery &&
@@ -125,7 +125,7 @@ internal sealed partial class BoardViewModel
     private bool SchoolEditConflictNeedsReview => !_schoolEditConflictReviewed && CurrentSchoolEditResult is
         { State: SchoolPublicationEditState.Rejected } rejected &&
         (_schoolEditBaseline is null || _schoolEditBaseline.Revision <= rejected.Operation.Original.Revision);
-    private bool CanSaveSchoolCardDraft => CanEditSchoolCardDraft && _schoolEditAccess == SchoolEditAccess.Available && !SchoolEditConflictNeedsReview &&
+    private bool CanSaveSchoolCardDraft => !SchoolBoardQuarantined && CanEditSchoolCardDraft && _schoolEditAccess == SchoolEditAccess.Available && !SchoolEditConflictNeedsReview &&
         _schoolEditBaseline is { } baseline && SchoolCardDraft is { IsValid: true } draft &&
         SchoolPublicationEditWorkspace.HasDraftChanges(baseline, draft);
 
@@ -322,7 +322,7 @@ internal sealed partial class BoardViewModel
         _schoolEditConflictReviewed = draft is null;
         _schoolEditAccess = SchoolEditAccess.Unchecked;
         // A date switch can display a cached board while its online feed is still in flight.
-        bool offline = !_liveReachable || _noticeReadFailed || NoticeRateLimited;
+        bool offline = !_liveReachable || _noticeReadFailed || NoticeRateLimited || SchoolBoardQuarantined;
         bool pending = ShowSchoolEditRecovery;
         _schoolEditMessage = offline && !pending ? OfflineSchoolEditHint : "";
         SetFeedback("");
@@ -585,6 +585,7 @@ internal sealed partial class BoardViewModel
                     else MarkSchoolEditUnavailable("原班组暂不可修改。可选中复制草稿。");
                     return;
                 }
+                if (SchoolBoardQuarantined) return;
                 var operation = previous is { } frozen ? edit.Workspace.BeginRetry(frozen.Operation.RequestId).Operation
                     : edit.Workspace.Queue(SchoolNoticeClient.PreparePublicationEdit(context, _schoolEditBaseline!, draft!, Guid.NewGuid())).Operation;
                 _schoolEditConflictReviewed = false;

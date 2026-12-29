@@ -81,7 +81,8 @@ internal sealed partial class BoardViewModel
         BoardSyncState.Reconnect => "学校绑定已失效",
         _ => ""
     };
-    public string BoardSyncDetail => !HasBoardForSelectedDate && AllCards.Count > 0 ? "学校作业尚未同步，联网后请手动核对。" : BoardSync switch
+    public string BoardSyncDetail => SchoolBoardQuarantined ? "暂时无法核实班级，学校作业已隐藏。可继续在本机录入。"
+        : !HasBoardForSelectedDate && AllCards.Count > 0 ? "学校作业尚未同步，联网后请手动核对。" : BoardSync switch
     {
         BoardSyncState.Unavailable when ShowNewEntryAction => "尚未同步，可继续录入并在本机展示。",
         BoardSyncState.Unavailable => "尚未取得这一天的作业，正在等待重试。",

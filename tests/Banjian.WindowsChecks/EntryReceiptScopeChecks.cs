@@ -1214,6 +1214,7 @@ internal static partial class DesktopChecks
         internal TaskCompletionSource? ReleaseReceipt { get; set; }
         internal EntryCapabilityReply Capability { get; set; }
         internal HttpStatusCode FeedStatus { get; set; } = HttpStatusCode.OK;
+        internal bool GatewayError { get; set; }
         internal EntryReceiptPost[] Attempts => _attempts.ToArray();
         internal Guid[] ReceiptRequests => _receiptRequests.ToArray();
         internal string MathName { get; set; } = "数学";
@@ -1361,7 +1362,8 @@ internal static partial class DesktopChecks
             if (path == screen + "feed" && FeedStatus != HttpStatusCode.OK)
                 return new(FeedStatus)
                 {
-                    Content = JsonContent.Create(new { success = false, code = "WORKSPACE_NOT_FOUND" })
+                    Content = GatewayError ? new StringContent("<html>gateway</html>", System.Text.Encoding.UTF8, "text/html")
+                        : JsonContent.Create(new { success = false, code = "WORKSPACE_NOT_FOUND" })
                 };
 
             if (path == screen + "session")

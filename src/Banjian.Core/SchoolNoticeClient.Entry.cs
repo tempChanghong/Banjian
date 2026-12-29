@@ -19,6 +19,10 @@ public sealed record SchoolEntryContext(string SchoolId, string TermId, string B
     public bool SupportsPublicationEditReceiptLookup { get; init; }
     public HomeworkQuickDeadline[] QuickDeadlines { get; init; } = HomeworkQuickDeadlines.Defaults;
     internal Uri? EditReceiptOrigin { get; init; }
+    // The catalogue can omit a subject. Keep the actual session scope separate from editable choices.
+    internal IReadOnlySet<string>? SessionWorkspaces { get; init; }
+    public bool MatchesBoardScope(IReadOnlySet<string> visible) =>
+        visible.Contains(ClassId) && SessionWorkspaces is not null && visible.SetEquals(SessionWorkspaces);
 
     public SchoolEntryScope Scope(Uri origin, DateOnly date) =>
         new(origin.AbsoluteUri, SchoolId, TermId, BindingId, ClassId, date);
@@ -73,10 +77,13 @@ public sealed partial class SchoolNoticeClient
         bool canPublish = data.TryGetProperty("publicationReceiptLookup", out var capability) && capability.GetBoolean();
         bool canEditWithReceipt = data.TryGetProperty("publicationEditReceiptLookup", out var editCapability) &&
             editCapability.ValueKind == JsonValueKind.True;
+        var sessionWorkspaces = data.TryGetProperty("workspaces", out var workspaces) && workspaces.ValueKind == JsonValueKind.Array
+            ? workspaces.EnumerateArray().Select(row => RequiredString(row, "id")).ToHashSet(StringComparer.Ordinal) : null;
         if (!canPublish)
             return new(schoolId, termId, bindingId, classId, credentialVersion, [])
             {
                 ClassName = className,
+                SessionWorkspaces = sessionWorkspaces,
                 SupportsPublication = false,
                 LegacyReadOnly = capability.ValueKind == JsonValueKind.Undefined,
                 SupportsPublicationEditReceiptLookup = canEditWithReceipt,
@@ -120,6 +127,7 @@ public sealed partial class SchoolNoticeClient
         return new(schoolId, termId, bindingId, classId, credentialVersion, choices.Distinct().ToArray())
         {
             ClassName = className,
+            SessionWorkspaces = sessionWorkspaces,
             SupportsPublicationTrash = canEditWithReceipt && data.TryGetProperty("publicationTrash", out var trash) &&
                 trash.ValueKind == JsonValueKind.True,
             SupportsTerminalRejection = data.TryGetProperty("publicationTerminalRejection", out var terminal) &&
