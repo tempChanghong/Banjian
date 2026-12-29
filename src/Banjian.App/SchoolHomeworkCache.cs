@@ -73,6 +73,15 @@ internal sealed class SchoolHomeworkCache
         if (!unchanged) Persist();
     }
 
+    internal void ApplyRemovals(TrashJournal journal)
+    {
+        foreach (var day in _days.Values.ToArray())
+        {
+            var cards = day.Cards.Where(row => !journal.IsRemoved(row.RecordId, day.Date, row.SchoolRevision)).ToArray();
+            if (cards.Length != day.Cards.Length) Remember(day with { Cards = cards });
+        }
+    }
+
     internal void Clear()
     {
         _days.Clear();

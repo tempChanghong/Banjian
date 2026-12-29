@@ -131,7 +131,7 @@ internal sealed partial class BoardViewModel
     }
     public bool HasLiveValidationText => LiveValidationText.Length > 0;
     public bool CanPublishLive => !TemporaryEntry && !ShowLocalReview && !PreferLocalDisplay && CanSaveLocally;
-    private bool CanSaveLocally => !PickingExisting && !ShowLiveKeyboardClose && !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
+    private bool CanSaveLocally => !TrashOpen && !PickingExisting && !ShowLiveKeyboardClose && !HasLiveJob && CanEditLiveDraft && !HasLiveDueAtWarning &&
         (IsSchoolCardEditing ? CanSaveSchoolCardDraft : IsEditingBoardCard
         ? LocalCardDraft is { IsValid: true } edited && edited != _localCardEdit!.Original
         : _schoolNotices && _liveWorkspace is { } workspace &&
@@ -329,6 +329,7 @@ internal sealed partial class BoardViewModel
     {
         _entryProfile = profile;
         InitializeOffline();
+        InitializeTrash();
         InitializeSchoolCardEdit();
         _saveNoticeTimer.Tick += (_, _) => SetLiveSaveNotice("");
         RetryLiveDraftSaveCommand = Command(_ =>
@@ -427,6 +428,8 @@ internal sealed partial class BoardViewModel
     {
         var screen = EntryScreen;
         if (_liveScreen == screen) return;
+        ResetTrash();
+        _trashJournal = null;
         _homeworkCache?.Clear();
         _homeworkCache = null;
         _homeworkContext = null;
@@ -494,6 +497,7 @@ internal sealed partial class BoardViewModel
     private void StopLiveRequests()
     {
         StopLiveContextRequest();
+        ResetTrash();
         ResetSchoolCardEditor();
         _saveNoticeTimer.Stop();
         CancelLivePublication();
@@ -526,6 +530,7 @@ internal sealed partial class BoardViewModel
                 _liveLookup is not null && _liveJobWorkspace is { } lookup &&
                 context.Scope(origin, lookup.Scope.Date) != lookup.Scope) return;
             _liveReachable = ApplyVerifiedLiveContext(saved, session, context);
+            if (_liveReachable) RecoverTrash();
             ScheduleLiveContextRead(TimeSpan.FromSeconds(_liveReachable ? 60 : 5));
             _liveContextRateLimited = false;
         }
@@ -601,7 +606,10 @@ internal sealed partial class BoardViewModel
             ExpireSchoolCardEditScope();
         var className = ClassName;
         var previous = _liveContext;
+        if (context is null || previous is null || previous.CredentialVersion != context.CredentialVersion ||
+            previous.Scope(new Uri(saved.Origin), default) != context.Scope(new Uri(saved.Origin), default)) ResetTrash();
         _liveContext = context;
+        if (_schoolNotices && context is not null && context != _temporaryContext) BindTrash(saved, context);
         if (previous is { SupportsPublication: false } && context is { SupportsPublication: true } &&
             _liveWorkspace?.Scope == context.Scope(new Uri(saved.Origin), _boardDate))
             RefreshTemporaryBook();
@@ -970,6 +978,7 @@ internal sealed partial class BoardViewModel
             nameof(LiveRecovery), nameof(HasMultipleLiveRecoveries), nameof(LiveRecoveryCycleLabel),
             nameof(ShowLiveRecovery), nameof(LiveRecoveryTitle), nameof(LiveRecoveryRecord), nameof(LiveRecoveryDetail),
             nameof(ShowEntryAction), nameof(EntryActionLabel), nameof(SyncLabel), nameof(ActiveSubject),
+            nameof(ShowDeleteHomework), nameof(DeleteHomeworkLabel), nameof(ShowTrashMenu), nameof(TrashMenuLabel),
             nameof(IsSchoolCardEditing), nameof(SchoolEditLoading), nameof(ShowSchoolEditRecovery), nameof(SchoolEditStatus),
             nameof(HasSchoolEditStatus), nameof(SchoolEditRequestNumber), nameof(SchoolEditReloadLabel), nameof(CanVerifySchoolEdit),
             nameof(CanRetrySchoolEdit), nameof(CanReloadSchoolEditVersion), nameof(ShowSchoolEditReload), nameof(ShowSchoolEditReview),

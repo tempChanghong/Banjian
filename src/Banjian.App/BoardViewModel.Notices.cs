@@ -231,6 +231,7 @@ internal sealed partial class BoardViewModel
         _noticeTimer.Tick += (_, _) =>
         {
             RefreshSchoolDate();
+            ExpireTrash();
             UpdateNoticeList();
             if (CanRefreshNotices() && IsNoticeReadDue()) _ = ReadNoticesAsync();
             else if (NoticeRateLimited && IsNoticeReadDue()) RaiseCommandStates();
@@ -411,6 +412,7 @@ internal sealed partial class BoardViewModel
                 DateTimeOffset previousNow = previous.ObservedAt + _schoolClock.GetElapsedTime(_noticeReceivedAt, receivedAt);
                 if (previousNow > snapshot.ObservedAt) snapshot = snapshot with { ObservedAt = previousNow };
             }
+            snapshot = _trashJournal?.Filter(snapshot) ?? snapshot;
             RetireConfirmed(snapshot);
             _noticeSnapshot = snapshot;
             RememberHomework(snapshot);

@@ -26,6 +26,11 @@ internal sealed partial class MainWindow
             if (Model.Editing) LiveComposer.SwitchExistingPicker(Model.PickingExisting);
             return;
         }
+        if (args.PropertyName == nameof(BoardViewModel.TrashOpen) && Model.TrashOpen)
+        {
+            LiveComposer.FocusTrashCancel();
+            return;
+        }
         if (args.PropertyName == nameof(BoardViewModel.SchoolEditDiscardConfirmationOpen))
         {
             LiveComposer.FocusSchoolEditDiscardAction();

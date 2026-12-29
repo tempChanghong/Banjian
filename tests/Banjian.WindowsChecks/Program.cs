@@ -82,7 +82,7 @@ internal static partial class DesktopChecks
             return CheckSchoolNotices(noticeOutput, fixture);
         if (OperatingSystem.IsWindows() && args is [var historyOutput, "--homework-history", var historyFixture])
             return CheckSchoolHomeworkHistory(historyOutput, historyFixture);
-        if (OperatingSystem.IsWindows() && args is [var editOutput, "--homework-edit-process", var editFixture, var editPhase] && editPhase is ("seed" or "recover" or "rollback"))
+        if (OperatingSystem.IsWindows() && args is [var editOutput, "--homework-edit-process", var editFixture, var editPhase] && editPhase is ("seed" or "recover" or "rollback" or "trash"))
             return CheckSchoolHomeworkEditProcess(editOutput, editFixture, editPhase);
         if (OperatingSystem.IsWindows() && args is [var destinationOutput, "--entry-destination-refresh"])
             return CheckEntryDestinationRefresh(destinationOutput);

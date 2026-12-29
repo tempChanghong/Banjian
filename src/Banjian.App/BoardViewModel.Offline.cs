@@ -89,7 +89,7 @@ internal sealed partial class BoardViewModel
         return age < TimeSpan.Zero || age >= DisplayGrace;
     }
     public bool ShowLocalReview => _comparison is not null && Editing;
-    public bool ShowRegularComposer => !PickingExisting && !ShowLocalReview;
+    public bool ShowRegularComposer => !TrashOpen && !PickingExisting && !ShowLocalReview;
     public bool ShowLocalActions => _schoolNotices && !PreviewReadOnly && !IsStudyCompanion &&
         Editing && !PickingExisting && !IsEditingBoardCard && ShowLiveWriting && _liveSelected?.LiveChoice is { } c &&
         _liveScreen == _noticeScreen && _liveScreen is not null && _liveContext is { SupportsPublication: true } &&

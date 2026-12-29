@@ -76,6 +76,9 @@ internal sealed partial class BoardViewModel
         SchoolPublicationEditState.Pending => "修改结果待核实。请按原编号查询。",
         SchoolPublicationEditState.NotFound => "学校暂未找到原回执，可以按原编号再发。",
         SchoolPublicationEditState.Rejected when SchoolEditConflictNeedsReview => CurrentSchoolEditResult?.Error ?? "",
+        _ when IsSchoolCardEditing && _schoolEditBaseline is { } version && !SchoolEditLoading =>
+            version.IsCertified || version.TeacherManaged ? "教师发布或已确认的作业，请联系教师删除。" :
+            !SupportsTrash ? "学校暂未开放大屏删除。" : "",
         _ => ""
     };
     public string SchoolEditRequestNumber => ShowSchoolEditRecovery ? CurrentSchoolEditResult!.Operation.RequestId.ToString("N") : "";
@@ -117,7 +120,7 @@ internal sealed partial class BoardViewModel
     private bool CurrentSchoolEditScope => _schoolCardEdit is { } edit && SchoolEditScopeIsCurrent(edit);
     private SchoolEntryDraft? ReadableSchoolCardDraft => CurrentSchoolEditScope ? SchoolCardDraft : null;
     private bool CanReadSchoolCardDraft => ReadableSchoolCardDraft is not null;
-    private bool CanEditSchoolCardDraft => CanReadSchoolCardDraft && !SchoolEditLoading && !SchoolEditDraftUnavailable &&
+    private bool CanEditSchoolCardDraft => !TrashOpen && CanReadSchoolCardDraft && !SchoolEditLoading && !SchoolEditDraftUnavailable &&
         !ShowSchoolEditRecovery && !ShowSchoolEditReview && !SchoolEditDiscardConfirmationOpen;
     private bool SchoolEditConflictNeedsReview => !_schoolEditConflictReviewed && CurrentSchoolEditResult is
         { State: SchoolPublicationEditState.Rejected } rejected &&

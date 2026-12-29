@@ -232,6 +232,55 @@
             Classes.keyboard-close-only="{Binding ShowLiveKeyboardClose}"
             AutomationProperties.AutomationId="LiveEntrySurface">
         <Grid>
+        <Grid IsVisible="{Binding TrashOpen}" RowDefinitions="*,Auto" Margin="16,12" RowSpacing="10"
+              AutomationProperties.AutomationId="HomeworkTrash">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="{Binding TrashTitle}" FontSize="22" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding TrashSummary}" FontSize="18" Foreground="#F2BC7D" TextWrapping="Wrap"
+                               IsVisible="{Binding TrashSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                    <TextBlock Text="{Binding TrashMessage}" TextWrapping="Wrap" Foreground="#D8DED8" FontSize="16"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Text="{Binding TrashContent}" FontSize="19" TextWrapping="Wrap" IsVisible="{Binding !TrashCompare}"/>
+                    <Grid IsVisible="{Binding TrashCompare}" ColumnDefinitions="*,*" ColumnSpacing="16">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="回收站原文" Foreground="#F2BC7D"/>
+                            <TextBlock Text="{Binding TrashContent}" TextWrapping="Wrap" FontSize="18"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBlock Text="学校当前作业" Foreground="#A7D9CD"/>
+                            <TextBlock Text="{Binding TrashCurrent}" TextWrapping="Wrap" FontSize="18"/>
+                        </StackPanel>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding TrashRows}" IsVisible="{Binding TrashListVisible}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,8">
+                                    <StackPanel Spacing="5">
+                                        <TextBlock Text="{Binding Label}" Foreground="#F2BC7D" FontSize="17" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Preview}" FontSize="18" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Time}" Foreground="#C5C9BF"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="恢复…" Classes="classroom-action" MinHeight="48"
+                                            AutomationProperties.AutomationId="PickTrashItem"
+                                            Command="{Binding $parent[UserControl].DataContext.PickTrashCommand}" CommandParameter="{Binding}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Classes="classroom-action quiet" IsVisible="{Binding TrashCanAcknowledge}"
+                            Content="已核对，结束查询" Command="{Binding TrashAcknowledgeCommand}"/>
+                </StackPanel>
+            </ScrollViewer>
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <Button x:Name="TrashCancel" Classes="classroom-action" Content="{Binding TrashCloseLabel}"
+                        AutomationProperties.AutomationId="TrashCancel" IsEnabled="{Binding !TrashBusy}"
+                        MinHeight="48" Command="{Binding CloseEntryCommand}"/>
+                <Button Grid.Column="1" Classes="classroom-action" Classes.warning="{Binding TrashDanger}"
+                        HorizontalAlignment="Right" AutomationProperties.AutomationId="TrashAction" MinHeight="48"
+                        Command="{Binding TrashActionCommand}" Content="{Binding TrashActionLabel}"/>
+            </Grid>
+        </Grid>
         <Grid IsVisible="{Binding ShowLocalReview}" RowDefinitions="Auto,*,Auto" Margin="18,12" RowSpacing="12">
             <TextBlock Text="{Binding ComparisonHeading}" FontSize="21" FontWeight="Bold" TextWrapping="Wrap"/>
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -789,6 +838,9 @@
                       Classes.stacked-footer="{Binding StackLiveFooter}" IsVisible="{Binding !SchoolEditDiscardConfirmationOpen}">
                     <DockPanel x:Name="SaveContext" VerticalAlignment="Center">
                         <WrapPanel x:Name="FooterWarnings">
+                            <Button Classes="classroom-action warning footer-gap" Content="{Binding DeleteHomeworkLabel}"
+                                    AutomationProperties.AutomationId="DeleteSchoolHomework" MinHeight="48"
+                                    IsVisible="{Binding ShowDeleteHomework}" Command="{Binding RequestDeleteCommand}"/>
                             <Button x:Name="SchoolEditDiscardDraft" Classes="classroom-action quiet" Padding="0,0,8,0"
                                     IsVisible="{Binding CanDiscardSchoolEditDraft}" Content="放弃本机草稿"
                                     Command="{Binding RequestSchoolEditDiscardCommand}"

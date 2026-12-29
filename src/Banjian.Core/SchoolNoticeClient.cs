@@ -38,6 +38,7 @@ public sealed record SchoolPreparation(string PublicationId, DateOnly BoardDate,
     string Subject, string CourseGroups, string Items)
 {
     // Only compare known single destinations within the current screen's scope.
+    internal int? Revision { get; init; }
     public string? SingleWorkspaceId { get; init; }
 }
 
@@ -62,6 +63,7 @@ public sealed class SchoolNoticeException(HttpStatusCode status, string code, Ti
     public string Code { get; } = code;
     public TimeSpan? RetryAfter { get; } = retryAfter;
     public bool IsBindingRevoked { get; internal init; }
+    internal JsonElement? TrashConflict { get; init; }
     public bool IsKvFailure { get; internal init; }
 }
 
@@ -185,7 +187,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     }
                     if (assignment.BringDate is { } day && day >= date && !string.IsNullOrWhiteSpace(assignment.Bring))
                         preparations.Add((new(id, sourceDate, day, assignment.Subject, assignment.CourseGroups,
-                            assignment.Bring) { SingleWorkspaceId = targets.Length == 1 ? targets[0] : null }, assignment.PublishAt));
+                            assignment.Bring) { Revision = assignment.Publication?.Revision, SingleWorkspaceId = targets.Length == 1 ? targets[0] : null }, assignment.PublishAt));
                 }
             }
             string? nextCursor = result.GetProperty("nextAfterId").GetString();
@@ -245,6 +247,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
         {
             string code = "NOTICE_HTTP_FAILED";
             bool kvFailure = false;
+            JsonElement? conflict = null;
             try
             {
                 using JsonDocument error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation),
@@ -255,6 +258,8 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
                     code = remoteCode.GetString() ?? code;
                     kvFailure = string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) &&
                         error.RootElement.TryGetProperty("success", out var successFlag) && successFlag.ValueKind == JsonValueKind.False;
+                    if (kvFailure && code == "HOMEWORK_TRASH_CONFLICT" &&
+                        error.RootElement.TryGetProperty("details", out var details)) conflict = details.Clone();
                 }
             }
             catch (JsonException) { }
@@ -263,6 +268,7 @@ public sealed partial class SchoolNoticeClient(HttpClient http, TimeProvider? ti
             if (retryDelay < TimeSpan.Zero) retryDelay = TimeSpan.Zero;
             throw new SchoolNoticeException(response.StatusCode, code, retryDelay)
             {
+                TrashConflict = conflict,
                 IsKvFailure = kvFailure,
                 IsBindingRevoked = kvFailure && token is not null && root == ScreenRoot &&
                     (response.StatusCode, code) is (HttpStatusCode.Unauthorized, "SCREEN_TOKEN_INVALID") or

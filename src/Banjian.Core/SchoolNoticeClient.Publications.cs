@@ -27,6 +27,7 @@ public sealed record SchoolPublicationVersion(int Revision, string Title, string
     string Bring, DateOnly? BringDate, string Submission, DateTimeOffset? DueAt,
     DateTimeOffset ChangedAt, string Actor, string Action, bool IsCertified)
 {
+    public bool TeacherManaged { get; internal init; }
     public bool IsPurged { get; init; }
     public SchoolPublicationIdentity? EditIdentity { get; internal init; }
     internal JsonElement? OriginalEditMetadata { get; init; }
@@ -58,6 +59,8 @@ public sealed partial class SchoolNoticeClient
             ? ReadActor(item, "latestScreenBinding", "班级大屏") : "";
         return ReadPublicationVersion(item, item, revision, "updatedAt", actor, "CURRENT") with
         {
+            TeacherManaged = OptionalString(item, "authorAccountId") is not null ||
+                OptionalString(item, "latestActorType") == "ACCOUNT",
             EditIdentity = identity with { Revision = revision, WorkspaceIds = Array.AsReadOnly(identity.WorkspaceIds.ToArray()) },
             OriginalEditMetadata = item.TryGetProperty("contentJson", out var metadata) ? metadata.Clone() : null,
         };

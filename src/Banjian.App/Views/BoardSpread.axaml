@@ -412,6 +412,9 @@
                           <Button Grid.Column="2" Classes="classroom-action menu-row" Content="后一天" Padding="6,0" Command="{Binding NextBoardDateCommand}" Click="CloseToolsAfterCommand"/>
                         </Grid>
                       </StackPanel>
+                      <Button Classes="classroom-action menu-row" Content="{Binding TrashMenuLabel}"
+                              AutomationProperties.AutomationId="ToolsTrash" IsVisible="{Binding ShowTrashMenu}"
+                              Command="{Binding OpenTrashCommand}" Click="CloseToolsAfterCommand"/>
                       <Button Classes="classroom-action menu-row" Content="通知中心" AutomationProperties.AutomationId="ToolsNotices" Click="OpenNoticesFromTools"/>
                     </StackPanel>
                     <Button Classes="classroom-action menu-row" Content="学校接入"
